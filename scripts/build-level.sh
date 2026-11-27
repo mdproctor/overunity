@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# build-level.sh — build steps for a pipeline level.
+#
+# Called by reactor.yml instead of the composite action (which can't be
+# referenced cross-repo from a reusable workflow).
+#
+# Handles: submodule init, provider resolution, base module install,
+# artifact validation, build, artifact collection.
+#
+# The caller (reactor.yml) handles the `uses:` steps (setup-java,
+# cache, download-artifact, upload-artifact) since those require
+# GitHub Actions context.
+#
+# Usage:
+#   bash .overunity/scripts/build-level.sh \
+#     --repos "engine work" \
+#     --name "engine" \
+#     --level "L3" \
+#     --provider "maven" \
+#     --base-modules "parent platform" \
+#     --artifact-group "io/casehub" \
+#     --cache-path "~/.m2/repository" \
+#     --scripts-path ".overunity/scripts" \
+#     --test-mode "skip" \
+#     --build-flags "--batch-mode -ntp" \
+#     --build-args "" \
+#     --build-extra "" \
+#     --test-only "false" \
+#     --skip-tests "false" \
+#     [--pom-overrides '{}']
+
+set -euo pipefail
+
+# Parse args
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repos) REPOS="$2"; shift 2 ;;
+    --name) NAME="$2"; shift 2 ;;
+    --level) LEVEL="$2"; shift 2 ;;
+    --provider) PROVIDER="$2"; shift 2 ;;
+    --base-modules) BASE_MODULES="$2"; shift 2 ;;
+    --artifact-group) ARTIFACT_GROUP="$2"; shift 2 ;;
+    --cache-path) CACHE_PATH="$2"; shift 2 ;;
+    --scripts-path) SCRIPTS_PATH="$2"; shift 2 ;;
+    --test-mode) TEST_MODE="$2"; shift 2 ;;
+    --build-flags) BUILD_FLAGS="$2"; shift 2 ;;
+    --build-args) BUILD_ARGS="$2"; shift 2 ;;
+    --build-extra) BUILD_EXTRA="$2"; shift 2 ;;
+    --test-only) TEST_ONLY="$2"; shift 2 ;;
+    --skip-tests) SKIP_TESTS="$2"; shift 2 ;;
+    --pom-overrides) POM_OVERRIDES="$2"; shift 2 ;;
+    *) echo "Unknown arg: $1"; exit 1 ;;
+  esac
+done
+
+CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+POM_OVERRIDES="${POM_OVERRIDES:-{}}"
+
+# Export for scripts
+export OVERUNITY_ARTIFACT_GROUP="${ARTIFACT_GROUP:-}"
+export OVERUNITY_CACHE_PATH="$CACHE_PATH"
+export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
+export MVN_COMMON="$BUILD_FLAGS"
+export MAVEN_ARGS="$BUILD_ARGS"
+
+# Source provider
+source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
+
+# Init submodules
+if [ "$TEST_MODE" != "dry" ]; then
+  git submodule update --init --depth=1 $BASE_MODULES $REPOS
+fi
+
+# Install base modules
+if [ "$TEST_MODE" != "dry" ] && [ -n "$BASE_MODULES" ]; then
+  export OVERUNITY_BASE_MODULES="$BASE_MODULES"
+  provider_install_base
+fi
+
+# Validate artifacts
+if [ "$TEST_MODE" != "dry" ]; then
+  ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
+  if [ -d "$ARTIFACT_PATH" ]; then
+    provider_validate_artifacts "$ARTIFACT_PATH"
+  fi
+fi
+
+# Snapshot before build
+ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
+EXTENSIONS=$(provider_artifact_extensions 2>/dev/null || echo ".jar .pom")
+FIND_ARGS=""
+for ext in $EXTENSIONS; do FIND_ARGS="$FIND_ARGS -name '*$ext' -o"; done
+FIND_ARGS="${FIND_ARGS% -o}"
+eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
+
+# Build
+SKIP_FLAG=""
+if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
+  SKIP_FLAG="$(provider_skip_tests_flag)"
+fi
+if [ "$SKIP_TESTS" = "true" ]; then
+  SKIP_FLAG="$(provider_skip_tests_flag)"
+fi
+
+BUILD_FILE="$(provider_build_file 2>/dev/null || echo 'pom.xml')"
+REPO_COUNT=$(echo $REPOS | wc -w)
+
+for repo in $REPOS; do
+  BF="$repo/$BUILD_FILE"
+  if [ "$POM_OVERRIDES" != "{}" ]; then
+    OVERRIDE=$(echo "$POM_OVERRIDES" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('$repo',''))" 2>/dev/null || true)
+    if [ -n "$OVERRIDE" ]; then BF="$OVERRIDE"; fi
+  fi
+
+  PHASE_NAME="$repo"
+  if [ "$REPO_COUNT" -eq 1 ] && [ "$NAME" != "$repo" ]; then
+    PHASE_NAME="$NAME"
+  fi
+
+  if [ "$TEST_ONLY" = "true" ]; then
+    BUILD_CMD=$(provider_test_cmd "$repo" "$BF")
+    SKIP_FLAG=""
+  else
+    BUILD_CMD=$(provider_build_cmd "$repo" "$BF")
+  fi
+
+  bash "$SCRIPTS_PATH/run-with-progress.sh" --parallel "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $MVN_COMMON $MAVEN_ARGS $BUILD_EXTRA
+done
+
+# Collect new artifacts
+eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-after.txt 2>/dev/null || touch /tmp/m2-after.txt
+mkdir -p /tmp/m2-upload
+comm -13 <(sort /tmp/m2-before.txt) <(sort /tmp/m2-after.txt) | while read f; do
+  rel="${f#$ARTIFACT_PATH/}"
+  mkdir -p "/tmp/m2-upload/$(dirname "$rel")"
+  cp "$f" "/tmp/m2-upload/$rel"
+done
+NEW=$(find /tmp/m2-upload -type f | wc -l)
+echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/m2-before.txt) before, $(wc -l < /tmp/m2-after.txt) after)"
