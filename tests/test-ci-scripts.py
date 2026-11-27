@@ -289,10 +289,11 @@ if os.path.exists(COMPOSITE_PATH):
         env = build_step.get('env', {})
         assert 'GH_PACKAGES_TOKEN' in env, 'Build step missing GH_PACKAGES_TOKEN'
 
-    @test('composite: has native library cache restore')
+    @test('composite: has extra cache restore step')
     def _():
         step_names = [s.get('name', '') for s in composite['runs']['steps']]
-        assert any('native' in n.lower() for n in step_names), 'Missing native library cache step'
+        assert any('extra cache' in n.lower() or 'extra-cache' in n.lower() for n in step_names), \
+            'Missing extra cache restore step'
 
     @test('composite: has setup-java step with GITHUB_TOKEN')
     def _():
@@ -304,19 +305,19 @@ if os.path.exists(COMPOSITE_PATH):
 
 # ── Category 2: Artifact integrity ────────────────────────────────
 
-    @test('composite: has JAR validation step')
+    @test('composite: has artifact validation step')
     def _():
         step_names = [s.get('name', '') for s in composite['runs']['steps']]
-        assert any('validate' in n.lower() and 'jar' in n.lower() for n in step_names), \
-            'Missing JAR validation step'
+        assert any('validate' in n.lower() and 'artifact' in n.lower() for n in step_names), \
+            'Missing artifact validation step'
 
-    @test('composite: JAR validation uses zipfile.testzip')
+    @test('composite: artifact validation uses provider_validate_artifacts')
     def _():
         validate_step = next((s for s in composite['runs']['steps']
-                             if 'validate' in s.get('name', '').lower() and 'jar' in s.get('name', '').lower()), None)
-        assert validate_step, 'JAR validation step not found'
+                             if 'validate' in s.get('name', '').lower() and 'artifact' in s.get('name', '').lower()), None)
+        assert validate_step, 'Artifact validation step not found'
         run_text = str(validate_step.get('run', ''))
-        assert 'testzip' in run_text, 'JAR validation should use zipfile.testzip()'
+        assert 'provider_validate_artifacts' in run_text, 'Artifact validation should use provider_validate_artifacts'
 
     @test('composite: non-overlapping artifact uploads (diff strategy)')
     def _():
@@ -437,10 +438,10 @@ if os.path.exists(WORKFLOW_PATH):
         fin = workflow['jobs']['finalize']
         restore_step = next((s for s in fin['steps']
                             if 'cache/restore' in str(s.get('uses', ''))
-                            and 'casehub' in str(s.get('with', {}).get('key', ''))), None)
+                            and 'latest' in str(s.get('with', {}).get('key', ''))), None)
         save_step = next((s for s in fin['steps']
                          if 'cache/save' in str(s.get('uses', ''))
-                         and 'casehub' in str(s.get('with', {}).get('key', ''))), None)
+                         and 'latest' in str(s.get('with', {}).get('key', ''))), None)
         assert restore_step and save_step, 'missing restore or save step'
         restore_key = restore_step['with']['key']
         save_key = save_step['with']['key']
@@ -451,7 +452,7 @@ if os.path.exists(WORKFLOW_PATH):
         fin = workflow['jobs']['finalize']
         save_step = next((s for s in fin['steps']
                          if 'cache/save' in str(s.get('uses', ''))
-                         and 'casehub' in str(s.get('with', {}).get('key', ''))), None)
+                         and 'latest' in str(s.get('with', {}).get('key', ''))), None)
         assert save_step, 'save step not found'
         key = save_step['with']['key']
         assert 'github.sha' not in key, f'cache key uses github.sha (creates unique entries that evict): {key}'
@@ -509,17 +510,19 @@ if os.path.exists(WORKFLOW_PATH):
 
 # ── Category 7: Warm cache completeness ───────────────────────────
 
-    @test('warm-cache: includes dependency:resolve-plugins')
+    @test('warm-cache: uses provider warm cache command')
     def _():
         warm = workflow['jobs'].get('warm-cache', {})
         steps_text = str(warm.get('steps', []))
-        assert 'resolve-plugins' in steps_text, 'warm-cache missing dependency:resolve-plugins'
+        assert 'provider_warm_cache_cmd' in steps_text or 'warm_cmd' in steps_text, \
+            'warm-cache should use provider warm cache command'
 
-    @test('warm-cache: resolves spotless dynamic deps')
+    @test('warm-cache: supports extra warm commands')
     def _():
         warm = workflow['jobs'].get('warm-cache', {})
         steps_text = str(warm.get('steps', []))
-        assert 'spotless' in steps_text, 'warm-cache missing spotless dynamic dep resolution'
+        assert 'EXTRA_WARM' in steps_text or 'extra-warm' in steps_text or 'extra_warm' in steps_text, \
+            'warm-cache should support extra warm commands from config'
 
 
 # ── Category 8: Sparse checkout completeness ──────────────────────
@@ -604,10 +607,10 @@ def _():
     assert not dupes, f'JOB_RESULTS has duplicate keys: {dupes}'
 
 
-@test('cross: level jobs pass maven-extra when pipeline has maven_extra')
+@test('cross: level jobs pass build-extra when pipeline has maven_extra')
 def _():
     """If pipeline.yaml defines maven_extra for a level, the workflow job
-    must pass it through to the composite action."""
+    must pass it through to the composite action as build-extra."""
     if not os.path.exists(WORKFLOW_PATH):
         return
     for level in pipeline['levels']:
@@ -622,9 +625,9 @@ def _():
             composite_step = next((s for s in steps if '.github/actions/build-level' in str(s.get('uses', ''))), None)
             if composite_step:
                 with_block = composite_step.get('with', {})
-                has_extra = 'maven-extra' in with_block or 'maven_extra' in with_block
+                has_extra = 'build-extra' in with_block or 'maven-extra' in with_block or 'maven_extra' in with_block
                 assert has_extra, \
-                    f'{level_id} has maven_extra in pipeline.yaml but job {job_key} does not pass maven-extra to composite action'
+                    f'{level_id} has maven_extra in pipeline.yaml but job {job_key} does not pass build-extra to composite action'
 
 
 @test('cross: level jobs pass pom-overrides when pipeline has pom')
