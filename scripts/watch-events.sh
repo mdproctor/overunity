@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # watch-events.sh — block until a matching CI event fires.
 #
+# Backend-agnostic: sources the configured events backend and calls
+# events_query in a loop. Works with any backend that implements query.
+#
 # Usage:
-#   bash scripts/watch-events.sh "build.*"                    # any build termination
-#   bash scripts/watch-events.sh "phase.failure"              # any phase failure
-#   bash scripts/watch-events.sh "phase.*:connectors"         # anything on connectors
-#   bash scripts/watch-events.sh "level.complete:L4,*.failure" # L4 done or any failure
+#   bash scripts/watch-events.sh "build.*"                     # any build termination
+#   bash scripts/watch-events.sh "phase.failure"               # any phase failure
+#   bash scripts/watch-events.sh "phase.*:connectors"          # anything on connectors
 #   bash scripts/watch-events.sh "build.success,build.failure" --poll=15
 #
 # Options:
-#   --poll=N   Poll interval in seconds (default: 30)
+#   --poll=N     Poll interval in seconds (default: 30)
 #   --timeout=N  Max wait in seconds (default: 7200 = 2 hours)
 #
 # Output: JSON array of matching events (one line per event).
@@ -28,13 +30,29 @@ for arg in "${@:2}"; do
   esac
 done
 
-WORKER_URL="${CI_DASHBOARD_URL:-https://casehub-ci-dashboard.casehub.workers.dev}"
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+EVENTS_BACKEND="${OVERUNITY_EVENTS_BACKEND:-cloudflare-kv}"
+
+# Source the events backend
+BACKEND_SH="$SCRIPTS_DIR/backends/events/$EVENTS_BACKEND/backend.sh"
+if [ ! -f "$BACKEND_SH" ]; then
+  if [ -n "${CI_DASHBOARD_URL:-}" ]; then
+    BACKEND_SH="$SCRIPTS_DIR/backends/events/cloudflare-kv/backend.sh"
+  else
+    echo "No events backend configured" >&2
+    exit 2
+  fi
+fi
+source "$BACKEND_SH"
+
 SINCE=$(python3 -c "import time; print(int(time.time() * 1000))")
 DEADLINE=$(($(date +%s) + TIMEOUT))
 
+echo "Watching for: $FILTER (backend=$EVENTS_BACKEND, poll=${POLL}s, timeout=${TIMEOUT}s)" >&2
+
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
-  RESPONSE=$(curl -sf "${WORKER_URL}/events?since=${SINCE}&filter=${FILTER}" 2>/dev/null || echo "[]")
-  COUNT=$(echo "$RESPONSE" | python3 -c "import json,sys; events=json.load(sys.stdin); print(len(events))" 2>/dev/null || echo "0")
+  RESPONSE=$(events_query "$SINCE" "$FILTER")
+  COUNT=$(echo "$RESPONSE" | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null || echo "0")
 
   if [ "$COUNT" -gt 0 ]; then
     echo "$RESPONSE" | python3 -c "

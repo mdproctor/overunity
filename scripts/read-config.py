@@ -54,6 +54,7 @@ def resolve_config(raw):
     build = raw.get('build', {})
     dashboard = raw.get('dashboard', {})
     publish = raw.get('publish', {})
+    events = raw.get('events', {})
 
     return {
         'OVERUNITY_ORG': raw.get('org', ''),
@@ -72,6 +73,8 @@ def resolve_config(raw):
         'OVERUNITY_PUBLISH_URL': publish.get('url', ''),
         'OVERUNITY_PUBLISH_TOKEN_SECRET': publish.get('token-secret', ''),
         'OVERUNITY_PUBLISH_REPOS': ' '.join(publish.get('repos', [])),
+        'OVERUNITY_EVENTS_BACKEND': events.get('backend', 'none'),
+        'OVERUNITY_EVENT_SUBSCRIBERS': json.dumps(events.get('subscribers', [])),
     }
 
 

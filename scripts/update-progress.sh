@@ -28,6 +28,14 @@ if [ ! -f "$BACKEND_SH" ]; then
 fi
 source "$BACKEND_SH"
 
+# Source the events backend
+EVENTS_BACKEND="${OVERUNITY_EVENTS_BACKEND:-none}"
+EVENTS_SH="$SCRIPTS_DIR/backends/events/$EVENTS_BACKEND/backend.sh"
+if [ ! -f "$EVENTS_SH" ]; then
+  EVENTS_SH="$SCRIPTS_DIR/backends/events/none/backend.sh"
+fi
+source "$EVENTS_SH"
+
 pipeline_phases() {
   local pipeline="${1:-${OVERUNITY_PIPELINE:-pipeline.yaml}}"
   python3 -c "
@@ -176,7 +184,7 @@ case "${1:-}" in
 
     # Read existing phase file to preserve started timestamp
     TMPDIR_PF=$(mktemp -d)
-    curl -sf "$WORKER_URL/phase-$SAFE_NAME" > "$TMPDIR_PF/existing.json" 2>/dev/null || echo '{}' > "$TMPDIR_PF/existing.json"
+    dashboard_read_phase "phase-$SAFE_NAME" > "$TMPDIR_PF/existing.json" 2>/dev/null || echo '{}' > "$TMPDIR_PF/existing.json"
     echo "$STATS" > "$TMPDIR_PF/stats.json"
 
     PHASE_DATA=$(python3 -c "
@@ -201,6 +209,17 @@ print(json.dumps(data, indent=2))
 ")
     rm -rf "$TMPDIR_PF"
     update_phase_file "$SAFE_NAME" "$PHASE_DATA"
+
+    # Emit event on state transition
+    EVENT_TYPE=""
+    case "$STATUS" in
+      in_progress) EVENT_TYPE="phase.started" ;;
+      success) EVENT_TYPE="phase.success" ;;
+      failure) EVENT_TYPE="phase.failure" ;;
+    esac
+    if [ -n "$EVENT_TYPE" ]; then
+      events_emit "$EVENT_TYPE" "{\"phase\":\"$NAME\",\"run_id\":$RUN_ID}" 2>/dev/null || true
+    fi
     ;;
 
   phase)

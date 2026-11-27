@@ -23,3 +23,10 @@ publish:
     - platform
     - engine
     - work
+
+events:
+  backend: cloudflare-kv
+  subscribers:
+    - name: failure-alerter
+      url: https://my-agent.workers.dev/webhook
+      filter: "*.failure"
