@@ -1,0 +1,184 @@
+# Getting Started
+
+Overunity orchestrates CI builds across multiple repos with dependency-aware
+parallelism, self-healing, resume from failure, and live dashboards. It runs
+on free GitHub Actions runners. You define the topology in YAML; overunity
+handles everything else.
+
+## Prerequisites
+
+- A GitHub org with multiple repos organized as git submodules in a parent repo
+- Repos with a build tool (Maven, npm, Gradle, Rust/Cargo, .NET, or custom)
+- GitHub Actions enabled on the parent repo
+
+## Setup — 3 Files
+
+### 1. The workflow file
+
+```yaml
+# .github/workflows/ci.yml
+name: CI
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@v1
+    with:
+      config_path: overunity.yaml
+    secrets: inherit
+```
+
+### 2. The config file
+
+```yaml
+# overunity.yaml
+org: myorg
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: [parent, platform]
+  artifact-group: io/myorg
+pipeline: pipeline.yaml
+```
+
+### 3. The topology file
+
+```yaml
+# pipeline.yaml
+levels:
+  - id: L0
+    stacks:
+      - [shared-lib]
+
+  - id: L1
+    resume: true
+    stacks:
+      - [service-a, service-b]
+      - [service-c]
+
+  - id: L2
+    stacks:
+      - [app-x, app-y]
+```
+
+Push these three files. Overunity runs the build: L0 first, then L1
+(service-a+b and service-c in parallel), then L2 after L1 succeeds.
+
+## Examples by Language
+
+### Maven/Java
+
+```yaml
+# overunity.yaml
+org: myorg
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: [parent, platform]
+  artifact-group: io/myorg
+pipeline: pipeline.yaml
+```
+
+### TypeScript/npm
+
+```yaml
+# overunity.yaml
+org: myorg
+build:
+  provider: npm
+  node-version: '22'
+  base-modules: [shared]
+pipeline: pipeline.yaml
+```
+
+### Rust
+
+```yaml
+# overunity.yaml
+org: myorg
+build:
+  provider: rust
+pipeline: pipeline.yaml
+```
+
+### .NET/C#
+
+```yaml
+# overunity.yaml
+org: myorg
+build:
+  provider: dotnet
+  base-modules: [shared-lib]
+  artifact-group: MyOrg
+pipeline: pipeline.yaml
+```
+
+### Gradle
+
+```yaml
+# overunity.yaml
+org: myorg
+build:
+  provider: gradle
+  java-version: '21'
+  base-modules: [platform]
+  artifact-group: com/myorg
+pipeline: pipeline.yaml
+```
+
+## Automated Setup (coming soon)
+
+```bash
+npx overunity init
+```
+
+Scans your GitHub org, discovers repos and dependencies, generates all
+three files, and optionally pushes.
+
+## Optional Features
+
+Add these sections to `overunity.yaml` to enable more features:
+
+```yaml
+# Live dashboard — real-time build visualization
+dashboard:
+  backend: cloudflare
+  url: https://my-dashboard.workers.dev
+  token-secret: CI_DASHBOARD_TOKEN
+
+# Artifact publishing — verified-green snapshots
+publish:
+  target: github-pages
+  format: maven
+  repo: myorg/packages
+
+# Event system — push-based monitoring for LLM agents
+events:
+  backend: webhook
+  subscribers:
+    - name: failure-alert
+      url: https://my-webhook.example.com
+      filter: "*.failure"
+```
+
+See [configuration.md](configuration.md) for the full reference.
+
+## What You Get
+
+| Feature | How |
+|---------|-----|
+| Parallel pipeline | Repos at the same dependency depth build simultaneously |
+| Self-healing | Corrupt artifacts, CDN failures, network errors — classified and repaired automatically |
+| Resume | Restart from the failed level — skip everything that already passed |
+| Auto-retry | Transient failures trigger an automatic resume build (up to 2 retries) |
+| Live dashboard | Real-time build visualization with per-repo status, test counts, timing |
+| Artifact publishing | Verified-green snapshots to GitHub Pages or R2 |
+| Event system | Subscribe to build/phase events — webhook push or poll-based |
+
+## Next Steps
+
+- [Configuration Reference](configuration.md) — all overunity.yaml options
+- [Pipeline Format](pipeline-format.md) — topology file reference
+- [Providers](providers.md) — build tool integration
+- [Backends](backends.md) — dashboard, publish, and events
+- [Self-Healing](self-healing.md) — how automatic repair works
+- [Architecture](architecture.md) — how the system is built

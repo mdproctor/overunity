@@ -1,0 +1,254 @@
+# Build Providers
+
+A build provider tells overunity how to compile, test, and cache
+artifacts for a specific build tool. Each provider is a folder under
+`scripts/providers/` containing a `provider.sh` with shell functions.
+
+## How It Works
+
+The orchestration layer sources the provider at the start of each job:
+
+```bash
+source ".overunity/scripts/providers/${BUILD_PROVIDER}/provider.sh"
+```
+
+A "Resolve provider" step exports key values to `$GITHUB_ENV` so all
+subsequent steps can read them without re-sourcing:
+
+```yaml
+- name: Resolve provider
+  run: |
+    source .overunity/scripts/providers/${{ inputs.build-provider }}/provider.sh
+    echo "PROVIDER_SKIP_TESTS_FLAG=$(provider_skip_tests_flag)" >> $GITHUB_ENV
+    echo "PROVIDER_BUILD_FILE=$(provider_build_file)" >> $GITHUB_ENV
+    echo "PROVIDER_ARTIFACT_EXTENSIONS=$(provider_artifact_extensions)" >> $GITHUB_ENV
+    echo "PROVIDER_CODE_FAILURE_PATTERNS=$(provider_code_failure_patterns)" >> $GITHUB_ENV
+    echo "PROVIDER_TEST_FAILURE_PATTERNS=$(provider_test_failure_patterns)" >> $GITHUB_ENV
+```
+
+## Provider Interface
+
+Every provider must implement these functions:
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `provider_build_cmd` | `repo [build-file]` | Command string | Build command for one repo |
+| `provider_test_cmd` | `repo [build-file]` | Command string | Test command for one repo |
+| `provider_skip_tests_flag` | — | Flag string | Flag to skip tests (e.g. `-DskipTests`) |
+| `provider_build_file` | — | Filename | Default build file name |
+| `provider_cache_paths` | — | Path(s) | Directories to cache between runs |
+| `provider_cache_key_files` | — | File list | Files that determine cache freshness |
+| `provider_artifact_paths` | — | Path(s) | Directories containing build outputs |
+| `provider_artifact_extensions` | — | Extension list | File extensions to track |
+| `provider_validate_artifacts` | `path` | (side effects) | Validate outputs, delete corrupt ones |
+| `provider_install_base` | — | (side effects) | Install base/parent modules |
+| `provider_code_failure_patterns` | — | Grep pattern | Patterns indicating real code failures |
+| `provider_test_failure_patterns` | — | Grep pattern | Patterns indicating test failures |
+| `provider_warm_cache_cmd` | — | Command string | Pre-download dependencies |
+
+## Provider Lifecycle
+
+Each build job runs these phases, calling provider functions at each step:
+
+```
+warm-cache:          provider_warm_cache_cmd
+                          │
+install-base:        provider_install_base
+                          │
+build (per repo):    provider_build_cmd  or  provider_test_cmd
+                          │
+collect-artifacts:   provider_artifact_extensions (file patterns)
+                          │
+validate:            provider_validate_artifacts
+                          │
+heal (on failure):   provider_code_failure_patterns (classify)
+                     provider_test_failure_patterns (classify)
+```
+
+## Built-in Providers
+
+### maven
+
+**Status:** Full implementation (production-tested, 100+ builds)
+**Build file:** `pom.xml`
+**Cache:** `~/.m2/repository`
+
+```yaml
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: [parent, platform]
+  artifact-group: io/myorg
+```
+
+Features:
+- Multi-threaded builds (`-T 1C`)
+- Fail-at-end (`-fae`) for maximum error reporting
+- Parent POM installation (`mvn install -N`)
+- JAR integrity validation (ZIP header + CRC check)
+- Self-healing: Jandex index corruption, `.lastUpdated` markers
+- Self-healing resume: `heal_resume.py` maps `ClassNotFoundException`
+  to upstream source repo and resumes from that level
+
+### npm
+
+**Status:** Working implementation
+**Build file:** `package.json`
+**Cache:** `~/.npm`
+
+```yaml
+build:
+  provider: npm
+  node-version: '22'
+  base-modules: [shared]
+```
+
+Features:
+- `npm run build` / `npm test`
+- Lock file-based cache keys (`package-lock.json`, `yarn.lock`)
+- Base module installation via `npm install --prefix`
+
+### gradle
+
+**Status:** Working implementation
+**Build file:** `build.gradle` (or `build.gradle.kts`)
+**Cache:** `~/.gradle/caches`
+
+```yaml
+build:
+  provider: gradle
+  java-version: '21'
+  base-modules: [platform]
+  artifact-group: com/myorg
+```
+
+Features:
+- `gradle build` / `gradle test`
+- Kotlin DSL support (`build.gradle.kts`)
+- Local maven publish for base modules (`publishToMavenLocal`)
+
+### rust
+
+**Status:** Working implementation
+**Build file:** `Cargo.toml`
+**Cache:** `~/.cargo/registry`, `~/.cargo/git`, `target`
+
+```yaml
+build:
+  provider: rust
+```
+
+Features:
+- `cargo build` / `cargo test`
+- Manifest-path builds for multi-crate repos
+- `Cargo.lock`-based cache keys
+- `cargo fetch` for dependency warming
+
+### dotnet
+
+**Status:** Working implementation
+**Build file:** `*.csproj` / `*.sln`
+**Cache:** `~/.nuget/packages`
+
+```yaml
+build:
+  provider: dotnet
+  base-modules: [shared-lib]
+  artifact-group: MyOrg
+```
+
+Features:
+- `dotnet build` / `dotnet test`
+- Solution file (`.sln`) auto-detection
+- F# project support (`.fsproj`)
+- Release configuration by default
+- `--no-build` for test phase (avoids recompilation)
+
+### custom
+
+**Status:** Escape hatch for any build system
+**Build file:** Configurable via env vars
+
+```yaml
+build:
+  provider: custom
+```
+
+Set build commands via environment variables:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OVERUNITY_CUSTOM_BUILD_CMD` | `make -C {repo}` | Build command (`{repo}` is replaced) |
+| `OVERUNITY_CUSTOM_TEST_CMD` | `make -C {repo} test` | Test command |
+| `OVERUNITY_CUSTOM_SKIP_TESTS_FLAG` | `""` | Skip tests flag |
+| `OVERUNITY_CUSTOM_CACHE_PATHS` | `.cache` | Cache directories |
+| `OVERUNITY_CUSTOM_ARTIFACT_PATHS` | `{repo}/build` | Artifact directories |
+
+## Writing a New Provider
+
+Create `scripts/providers/<name>/provider.sh` and implement all 13
+functions. Use an existing provider as a template.
+
+Example — a Bazel provider:
+
+```bash
+#!/usr/bin/env bash
+# Bazel build provider for overunity.
+
+provider_build_cmd() {
+  local repo="$1"
+  echo "bazel build //$repo/..."
+}
+
+provider_test_cmd() {
+  local repo="$1"
+  echo "bazel test //$repo/..."
+}
+
+provider_skip_tests_flag() {
+  echo "--build_tests_only"
+}
+
+provider_build_file() {
+  echo "BUILD"
+}
+
+provider_cache_paths() {
+  echo "$HOME/.cache/bazel"
+}
+
+provider_cache_key_files() {
+  echo "WORKSPACE MODULE.bazel"
+}
+
+provider_artifact_paths() {
+  echo "bazel-bin"
+}
+
+provider_artifact_extensions() {
+  echo ".jar .so .a"
+}
+
+provider_validate_artifacts() {
+  :
+}
+
+provider_install_base() {
+  :
+}
+
+provider_code_failure_patterns() {
+  echo "ERROR:|FAILED: Build"
+}
+
+provider_test_failure_patterns() {
+  echo "FAILED|There were test failures"
+}
+
+provider_warm_cache_cmd() {
+  echo "bazel fetch //..."
+}
+```
+
+Then set `build.provider: bazel` in `overunity.yaml`. No changes to the
+orchestration layer needed.

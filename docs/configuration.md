@@ -1,0 +1,214 @@
+# Configuration Reference
+
+All configuration lives in `overunity.yaml` at the root of your repo.
+The `read-config` job parses this file and exports values to all
+subsequent jobs.
+
+## Complete Example
+
+```yaml
+# overunity.yaml — annotated with all options
+
+# GitHub org name (used for project identification)
+org: myorg
+
+# Build tool configuration
+build:
+  # Build provider — determines how repos are compiled and tested
+  # Options: maven | npm | gradle | rust | dotnet | custom
+  provider: maven
+
+  # Toolchain versions (provider-specific)
+  java-version: '22'       # maven, gradle
+  node-version: '22'       # npm
+
+  # Base modules — installed before any level builds.
+  # These are your shared parent POMs, platform libraries, or root packages.
+  base-modules:
+    - parent
+    - platform
+
+  # Artifact group path — scopes the artifact cache.
+  # Maven: matches your groupId with dots replaced by slashes (io.myorg → io/myorg)
+  # npm: used as the registry scope
+  # Other providers: used for cache directory naming
+  artifact-group: io/myorg
+
+# Path to the pipeline topology file (relative to repo root)
+pipeline: pipeline.yaml
+
+# Dashboard — live build visualization
+dashboard:
+  # Backend implementation
+  # Options: cloudflare | github-pages | none
+  backend: cloudflare
+
+  # Cloudflare backend: Worker URL
+  url: https://my-dashboard.workers.dev
+
+  # Name of the GitHub Actions secret containing the write token
+  token-secret: CI_DASHBOARD_TOKEN
+
+  # GitHub Pages backend: repo and branch for JSON data
+  # repo: myorg/ci-dashboard
+  # branch: gh-pages
+
+# Artifact publishing — upload verified-green build outputs
+publish:
+  # Target backend
+  # Options: github-pages | r2 | none
+  target: github-pages
+
+  # Artifact format — how artifacts are laid out
+  # Options: maven | npm | generic
+  format: maven
+
+  # GitHub Pages target: the repo to push to
+  repo: myorg/packages
+
+  # R2 target: Worker URL and auth secret
+  # url: https://packages.myorg.com
+  # token-secret: R2_PACKAGES_TOKEN
+
+  # Which repos to publish (default: all repos in pipeline.yaml)
+  repos:
+    - platform
+    - engine
+    - work
+
+# Event system — push-based CI monitoring
+events:
+  # Backend implementation
+  # Options: cloudflare-kv | webhook | github-artifacts | none
+  backend: cloudflare-kv
+
+  # Webhook subscribers (only for webhook backend)
+  subscribers:
+    - name: failure-alerter
+      url: https://my-agent.workers.dev/webhook
+      filter: "*.failure"
+    - name: build-monitor
+      url: https://slack-webhook-url
+      filter: "build.*"
+
+# Per-repo overrides — exceptions to the defaults
+overrides:
+  legacy-service:
+    pom: server/pom.xml      # non-standard build file path
+    skip_tests: true          # exclude from test runs
+    timeout: 60               # needs more than the default 30 min
+```
+
+## Section Reference
+
+### `org`
+
+**Type:** string
+**Required:** yes
+
+GitHub organization name. Used for project identification and as the
+default project key for cache naming.
+
+### `build`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `provider` | string | `maven` | Build provider: `maven`, `npm`, `gradle`, `rust`, `dotnet`, `custom` |
+| `java-version` | string | `22` | Java version for maven/gradle providers |
+| `node-version` | string | `22` | Node.js version for npm provider |
+| `base-modules` | list | `[]` | Directories to install before level builds |
+| `artifact-group` | string | `""` | Artifact group path for cache scoping |
+
+### `pipeline`
+
+**Type:** string
+**Default:** `pipeline.yaml`
+
+Path to the pipeline topology file, relative to the repo root.
+See [pipeline-format.md](pipeline-format.md).
+
+### `dashboard`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `backend` | string | `none` | Backend: `cloudflare`, `github-pages`, `none` |
+| `url` | string | `""` | Worker URL (cloudflare backend) |
+| `token-secret` | string | `""` | Secret name for write auth |
+
+### `publish`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `target` | string | `none` | Backend: `github-pages`, `r2`, `none` |
+| `format` | string | `maven` | Artifact layout: `maven`, `npm`, `generic` |
+| `repo` | string | `""` | Target repo (github-pages) |
+| `url` | string | `""` | Target URL (r2) |
+| `token-secret` | string | `""` | Secret name for write auth |
+| `repos` | list | all | Repos to publish (default: all from pipeline.yaml) |
+
+### `events`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `backend` | string | `none` | Backend: `cloudflare-kv`, `webhook`, `github-artifacts`, `none` |
+| `subscribers` | list | `[]` | Webhook subscriber list (webhook backend only) |
+
+Each subscriber:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `name` | string | Display name for logging |
+| `url` | string | POST target URL |
+| `filter` | string | Event filter pattern (see [backends.md](backends.md#event-filter-patterns)) |
+
+### `overrides`
+
+Per-repo overrides. Keys are repo directory names. Values:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `pom` | string | Override build file path |
+| `skip_tests` | boolean | Skip tests for this repo |
+| `timeout` | integer | Build timeout in minutes (default: 30) |
+
+## Environment Variables
+
+`read-config.py` exports these variables for use by all jobs:
+
+| Variable | Source |
+|----------|--------|
+| `OVERUNITY_ORG` | `org` |
+| `OVERUNITY_BUILD_PROVIDER` | `build.provider` |
+| `OVERUNITY_JAVA_VERSION` | `build.java-version` |
+| `OVERUNITY_NODE_VERSION` | `build.node-version` |
+| `OVERUNITY_BASE_MODULES` | `build.base-modules` (space-separated) |
+| `OVERUNITY_ARTIFACT_GROUP` | `build.artifact-group` |
+| `OVERUNITY_PIPELINE` | `pipeline` |
+| `OVERUNITY_DASHBOARD_BACKEND` | `dashboard.backend` |
+| `OVERUNITY_DASHBOARD_URL` | `dashboard.url` |
+| `OVERUNITY_DASHBOARD_TOKEN_SECRET` | `dashboard.token-secret` |
+| `OVERUNITY_PUBLISH_TARGET` | `publish.target` |
+| `OVERUNITY_PUBLISH_FORMAT` | `publish.format` |
+| `OVERUNITY_PUBLISH_REPO` | `publish.repo` |
+| `OVERUNITY_PUBLISH_URL` | `publish.url` |
+| `OVERUNITY_PUBLISH_TOKEN_SECRET` | `publish.token-secret` |
+| `OVERUNITY_PUBLISH_REPOS` | `publish.repos` (space-separated) |
+| `OVERUNITY_EVENTS_BACKEND` | `events.backend` |
+| `OVERUNITY_EVENT_SUBSCRIBERS` | `events.subscribers` (JSON) |
+
+## Workflow Dispatch Inputs
+
+When triggered manually via `workflow_dispatch`, these inputs are
+available:
+
+| Input | Type | Default | Description |
+|-------|------|---------|-------------|
+| `config_path` | string | `overunity.yaml` | Path to config file |
+| `test_mode` | choice | `skip` | `dry` / `skip` / `compile` / `run` |
+| `build_args` | string | `""` | Extra build args (escape hatch) |
+| `resume_from` | choice | `""` | Resume from level (L1–L6) |
+| `resume_repos` | string | `""` | Only rebuild these repos at resume level |
+| `submodule_update` | choice | `pinned` | `pinned` / `all` / `list` |
+| `submodule_list` | string | `""` | Repos to update (when `submodule_update=list`) |
+| `if_running` | choice | `abort` | `abort` / `cancel_existing` |
+| `retry_count` | number | `0` | Auto-retry counter (internal) |
