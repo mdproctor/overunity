@@ -1,0 +1,20 @@
+# Self-test config — allows the reactor workflow to run from overunity's
+# own repo for validation. Uses the test fixture pipeline.
+org: mdproctor
+
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: []
+  artifact-group: ''
+
+pipeline: tests/fixtures/sample-pipeline.yaml
+
+dashboard:
+  backend: none
+
+publish:
+  target: none
+
+events:
+  backend: none

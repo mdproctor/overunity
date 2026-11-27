@@ -66,9 +66,13 @@ export MAVEN_ARGS="$BUILD_ARGS"
 # Source provider
 source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
 
-# Init submodules
-if [ "$TEST_MODE" != "dry" ]; then
-  git submodule update --init --depth=1 $BASE_MODULES $REPOS
+# Init submodules (skip if no .gitmodules — not a submodule repo)
+if [ "$TEST_MODE" != "dry" ] && [ -f .gitmodules ]; then
+  SUBMODULE_ARGS="$BASE_MODULES $REPOS"
+  SUBMODULE_ARGS=$(echo "$SUBMODULE_ARGS" | xargs)
+  if [ -n "$SUBMODULE_ARGS" ]; then
+    git submodule update --init --depth=1 $SUBMODULE_ARGS
+  fi
 fi
 
 # Install base modules

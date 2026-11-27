@@ -401,9 +401,16 @@ jobs:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
       - name: Init submodules
         run: |
-          git submodule update --init --depth=1 ${{ needs.read-config.outputs.base-modules }}
-          if [ "${{ inputs.submodule_update }}" = "all" ]; then
-            git submodule update --init --depth=1
+          if [ -f .gitmodules ]; then
+            BASE_MODS="${{ needs.read-config.outputs.base-modules }}"
+            if [ -n "$BASE_MODS" ]; then
+              git submodule update --init --depth=1 $BASE_MODS
+            fi
+            if [ "${{ inputs.submodule_update }}" = "all" ]; then
+              git submodule update --init --depth=1
+            fi
+          else
+            echo "::notice::No .gitmodules — skipping submodule init"
           fi
 
       - name: Check dependency graph for cycles
@@ -415,10 +422,12 @@ jobs:
         continue-on-error: true
 
       - name: Update submodules
+        if: hashFiles('.gitmodules') != ''
         run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
         timeout-minutes: 5
 
       - name: Record SHA manifest
+        if: hashFiles('.gitmodules') != ''
         run: |
           echo "::group::SHA manifest (pin these to reproduce this build)"
           git submodule status | sort
