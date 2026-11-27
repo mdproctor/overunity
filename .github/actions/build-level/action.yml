@@ -65,6 +65,12 @@ inputs:
   cache-key-files:
     description: 'Files that determine cache key (space-separated)'
     default: ''
+  extra-cache-path:
+    description: 'Additional path to cache (e.g. native libraries)'
+    default: ''
+  extra-cache-key:
+    description: 'Cache key for extra-cache-path'
+    default: ''
 
 runs:
   using: 'composite'
@@ -131,6 +137,14 @@ runs:
         path: ${{ env.RESOLVED_CACHE_PATH }}
         key: deps-${{ runner.os }}-${{ inputs.project-key }}-${{ hashFiles(inputs.cache-key-files || '**/*.xml') }}
         restore-keys: deps-${{ runner.os }}-${{ inputs.project-key }}-
+
+    - name: Restore extra cache
+      if: github.event.inputs.test_mode != 'dry' && inputs.extra-cache-path != ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ inputs.extra-cache-path }}
+        key: ${{ inputs.extra-cache-key }}-${{ runner.os }}
+        restore-keys: ${{ inputs.extra-cache-key }}-${{ runner.os }}-
 
     - name: Install base modules
       if: github.event.inputs.test_mode != 'dry' && inputs.base-modules != ''

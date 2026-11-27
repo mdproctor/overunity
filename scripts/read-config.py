@@ -73,6 +73,9 @@ def resolve_config(raw):
         'OVERUNITY_PUBLISH_URL': publish.get('url', ''),
         'OVERUNITY_PUBLISH_TOKEN_SECRET': publish.get('token-secret', ''),
         'OVERUNITY_PUBLISH_REPOS': ' '.join(publish.get('repos', [])),
+        'OVERUNITY_EXTRA_CACHE_PATH': build.get('extra-cache-path', ''),
+        'OVERUNITY_EXTRA_CACHE_KEY': build.get('extra-cache-key', ''),
+        'OVERUNITY_EXTRA_WARM_COMMANDS': '|'.join(build.get('extra-warm-commands', [])),
         'OVERUNITY_EVENTS_BACKEND': events.get('backend', 'none'),
         'OVERUNITY_EVENT_SUBSCRIBERS': json.dumps(events.get('subscribers', [])),
     }

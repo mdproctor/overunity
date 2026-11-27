@@ -136,6 +136,8 @@ jobs:
       publish-target: ${{ steps.config.outputs.OVERUNITY_PUBLISH_TARGET }}
       publish-repo: ${{ steps.config.outputs.OVERUNITY_PUBLISH_REPO }}
       project-key: ${{ steps.config.outputs.project_key }}
+      extra-cache-path: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_PATH }}
+      extra-cache-key: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_KEY }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -248,6 +250,16 @@ jobs:
             fi
           done
           wait
+          # Run extra warm commands (project-specific plugin resolution etc.)
+          EXTRA_WARM="${OVERUNITY_EXTRA_WARM_COMMANDS:-}"
+          if [ -n "$EXTRA_WARM" ]; then
+            echo "Running extra warm commands..."
+            echo "$EXTRA_WARM" | tr '|' '\n' | while read -r cmd; do
+              [ -z "$cmd" ] && continue
+              echo "  → $cmd"
+              eval "$cmd" 2>/dev/null || true
+            done
+          fi
           ELAPSED=$(( $(date +%s) - START ))
           CACHE_SIZE_AFTER=$(du -s "$CACHE_PATH" 2>/dev/null | cut -f1 || echo 0)
           DELTA=$(( CACHE_SIZE_AFTER - CACHE_SIZE_BEFORE ))
@@ -256,6 +268,7 @@ jobs:
           echo "delta=$DELTA" >> "$GITHUB_OUTPUT"
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
+          OVERUNITY_EXTRA_WARM_COMMANDS: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS || '' }}
       - name: Save dependency cache
         if: always() && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -520,6 +533,8 @@ jobs:
           base-modules: ${{ needs.read-config.outputs.base-modules }}
           artifact-group: ${{ needs.read-config.outputs.artifact-group }}
           project-key: ${{ needs.read-config.outputs.project-key }}
+          extra-cache-path: ${{ needs.read-config.outputs.extra-cache-path }}
+          extra-cache-key: ${{ needs.read-config.outputs.extra-cache-key }}
 
   level2:
     name: "L2: ${{ matrix.name }}"
@@ -564,6 +579,8 @@ jobs:
           base-modules: ${{ needs.read-config.outputs.base-modules }}
           artifact-group: ${{ needs.read-config.outputs.artifact-group }}
           project-key: ${{ needs.read-config.outputs.project-key }}
+          extra-cache-path: ${{ needs.read-config.outputs.extra-cache-path }}
+          extra-cache-key: ${{ needs.read-config.outputs.extra-cache-key }}
 
   level3:
     name: "L3: ${{ matrix.name }}"
@@ -608,6 +625,8 @@ jobs:
           base-modules: ${{ needs.read-config.outputs.base-modules }}
           artifact-group: ${{ needs.read-config.outputs.artifact-group }}
           project-key: ${{ needs.read-config.outputs.project-key }}
+          extra-cache-path: ${{ needs.read-config.outputs.extra-cache-path }}
+          extra-cache-key: ${{ needs.read-config.outputs.extra-cache-key }}
 
   level4:
     name: "L4: ${{ matrix.name }}"
@@ -652,6 +671,8 @@ jobs:
           base-modules: ${{ needs.read-config.outputs.base-modules }}
           artifact-group: ${{ needs.read-config.outputs.artifact-group }}
           project-key: ${{ needs.read-config.outputs.project-key }}
+          extra-cache-path: ${{ needs.read-config.outputs.extra-cache-path }}
+          extra-cache-key: ${{ needs.read-config.outputs.extra-cache-key }}
 
   level5:
     name: "L5: ${{ matrix.name }}"
@@ -697,6 +718,8 @@ jobs:
           base-modules: ${{ needs.read-config.outputs.base-modules }}
           artifact-group: ${{ needs.read-config.outputs.artifact-group }}
           project-key: ${{ needs.read-config.outputs.project-key }}
+          extra-cache-path: ${{ needs.read-config.outputs.extra-cache-path }}
+          extra-cache-key: ${{ needs.read-config.outputs.extra-cache-key }}
 
   level6:
     name: "L6: ${{ matrix.name }}"
@@ -741,6 +764,8 @@ jobs:
           base-modules: ${{ needs.read-config.outputs.base-modules }}
           artifact-group: ${{ needs.read-config.outputs.artifact-group }}
           project-key: ${{ needs.read-config.outputs.project-key }}
+          extra-cache-path: ${{ needs.read-config.outputs.extra-cache-path }}
+          extra-cache-key: ${{ needs.read-config.outputs.extra-cache-key }}
 
   level7:
     name: "L7: ${{ matrix.name }}"
