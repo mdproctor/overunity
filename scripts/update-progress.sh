@@ -20,7 +20,6 @@ DASHBOARD_BACKEND="${OVERUNITY_DASHBOARD_BACKEND:-none}"
 # Source the dashboard backend
 BACKEND_SH="$SCRIPTS_DIR/backends/dashboard/$DASHBOARD_BACKEND/backend.sh"
 if [ ! -f "$BACKEND_SH" ]; then
-  # Fallback: if no backend configured but CI_DASHBOARD_URL is set, use cloudflare
   if [ -n "${CI_DASHBOARD_URL:-}" ]; then
     BACKEND_SH="$SCRIPTS_DIR/backends/dashboard/cloudflare/backend.sh"
   else
@@ -112,6 +111,7 @@ try:
     if mod_lines:
         by_time = sorted(mod_lines, key=lambda x: float(x[1]), reverse=True)
         stats['slowest_modules'] = [{'name': m[0].strip(), 'seconds': round(float(m[1]),1)} for m in by_time[:5]]
+        stats['all_module_times'] = {m[0].strip(): round(float(m[1]),1) for m in mod_lines}
 except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
 
 try:
@@ -176,7 +176,7 @@ case "${1:-}" in
 
     # Read existing phase file to preserve started timestamp
     TMPDIR_PF=$(mktemp -d)
-    dashboard_read_phase "phase-$SAFE_NAME" > "$TMPDIR_PF/existing.json" 2>/dev/null || echo '{}' > "$TMPDIR_PF/existing.json"
+    curl -sf "$WORKER_URL/phase-$SAFE_NAME" > "$TMPDIR_PF/existing.json" 2>/dev/null || echo '{}' > "$TMPDIR_PF/existing.json"
     echo "$STATS" > "$TMPDIR_PF/stats.json"
 
     PHASE_DATA=$(python3 -c "
