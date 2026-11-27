@@ -7,8 +7,8 @@ Called by the 'config' job in mvn-all.yml. Each output is a JSON string
 suitable for fromJSON() in a matrix: definition.
 
 Usage:
-  python3 docs/compute-matrices.py >> "$GITHUB_OUTPUT"
-  python3 docs/compute-matrices.py --preview     # print without GITHUB_OUTPUT format
+  python3 scripts/compute-matrices.py >> "$GITHUB_OUTPUT"
+  python3 scripts/compute-matrices.py --preview     # print without GITHUB_OUTPUT format
 """
 
 import json

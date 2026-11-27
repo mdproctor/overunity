@@ -14,13 +14,20 @@
 
 set -euo pipefail
 
-WORKER_URL="${CI_DASHBOARD_URL:-}"
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DASHBOARD_BACKEND="${OVERUNITY_DASHBOARD_BACKEND:-none}"
 
-# If no dashboard URL configured, all operations are no-ops
-if [ -z "$WORKER_URL" ]; then
-  exit 0
+# Source the dashboard backend
+BACKEND_SH="$SCRIPTS_DIR/backends/dashboard/$DASHBOARD_BACKEND/backend.sh"
+if [ ! -f "$BACKEND_SH" ]; then
+  # Fallback: if no backend configured but CI_DASHBOARD_URL is set, use cloudflare
+  if [ -n "${CI_DASHBOARD_URL:-}" ]; then
+    BACKEND_SH="$SCRIPTS_DIR/backends/dashboard/cloudflare/backend.sh"
+  else
+    BACKEND_SH="$SCRIPTS_DIR/backends/dashboard/none/backend.sh"
+  fi
 fi
-WORKER_TOKEN="${CI_DASHBOARD_TOKEN:-}"
+source "$BACKEND_SH"
 
 pipeline_phases() {
   local pipeline="${1:-${OVERUNITY_PIPELINE:-pipeline.yaml}}"
@@ -40,29 +47,17 @@ for lv in p['levels']:
 }
 
 fetch_progress() {
-  curl -sf "$WORKER_URL/progress" 2>/dev/null || echo '{}'
+  dashboard_read_progress
 }
 
 update_progress() {
-  local tmpfile
-  tmpfile=$(mktemp)
-  echo "$1" > "$tmpfile"
-  curl -sf -X PUT "$WORKER_URL/progress" \
-    -H "Authorization: Bearer $WORKER_TOKEN" \
-    -H "Content-Type: application/json" \
-    -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
-    -d @"$tmpfile" > /dev/null
-  rm -f "$tmpfile"
+  dashboard_write_progress "$1"
 }
 
 update_phase_file() {
   local safe_name="$1"
   local content="$2"
-  curl -sf -X PUT "$WORKER_URL/phase-$safe_name" \
-    -H "Authorization: Bearer $WORKER_TOKEN" \
-    -H "Content-Type: application/json" \
-    -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
-    -d "$content" > /dev/null
+  dashboard_write_phase "phase-$safe_name" "$content"
 }
 
 parse_maven_stats() {
@@ -181,7 +176,7 @@ case "${1:-}" in
 
     # Read existing phase file to preserve started timestamp
     TMPDIR_PF=$(mktemp -d)
-    curl -sf "$WORKER_URL/phase-$SAFE_NAME" > "$TMPDIR_PF/existing.json" 2>/dev/null || echo '{}' > "$TMPDIR_PF/existing.json"
+    dashboard_read_phase "phase-$SAFE_NAME" > "$TMPDIR_PF/existing.json" 2>/dev/null || echo '{}' > "$TMPDIR_PF/existing.json"
     echo "$STATS" > "$TMPDIR_PF/stats.json"
 
     PHASE_DATA=$(python3 -c "
@@ -262,7 +257,7 @@ print(json.dumps(data, indent=2))
       while IFS= read -r phase_display_name; do
         [ -z "$phase_display_name" ] && continue
         phase_name=$(echo "$phase_display_name" | tr ' :+/()' '------' | tr '[:upper:]' '[:lower:]')
-        curl -sf "$WORKER_URL/phase-${RUN_ID}-${phase_name}" > "$TMPDIR/phases/${phase_name}.json" 2>/dev/null || echo "{}" > "$TMPDIR/phases/${phase_name}.json"
+        dashboard_read_phase "phase-${RUN_ID}-${phase_name}" > "$TMPDIR/phases/${phase_name}.json" 2>/dev/null || echo "{}" > "$TMPDIR/phases/${phase_name}.json"
       done < <(pipeline_phases)
     fi
 

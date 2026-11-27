@@ -56,7 +56,7 @@
 #   Detect:  Maven output contains:
 #              "Corrupt Jandex"
 #              "IllegalArgumentException" near "jandex"
-#   Repair:  Delete all jandex.idx files from ~/.m2/repository/io/casehub.
+#   Repair:  Delete all jandex.idx files from the artifact cache.
 #   Retry:   Maven regenerates the index during the next build.
 #
 # ── Network / Runner Failures ─────────────────────────────────────

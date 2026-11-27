@@ -2,7 +2,7 @@
 # auto-retry.sh — dispatch a resume build when the current run fails.
 # Called by finalize when build_ok=false and retry_count < 2.
 #
-# Usage: bash docs/auto-retry.sh <retry_count> <test_mode> <submodule_update> <submodule_list>
+# Usage: bash scripts/auto-retry.sh <retry_count> <test_mode> <submodule_update> <submodule_list>
 #   Reads JOB_RESULTS env var: space-separated "job=result" pairs.
 #   Requires GH_TOKEN in env.
 
@@ -39,7 +39,7 @@ else
   echo "::warning::Build failed at L0 (attempt $RETRY/2). Full rebuild required."
 fi
 
-gh workflow run mvn-all.yml \
+gh workflow run reactor.yml \
   -f test_mode="$TEST_MODE" \
   -f submodule_update="$SUBMODULE_UPDATE" \
   -f submodule_list="$SUBMODULE_LIST" \

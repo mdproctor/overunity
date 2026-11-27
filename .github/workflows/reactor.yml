@@ -131,24 +131,31 @@ jobs:
       artifact-group: ${{ steps.config.outputs.OVERUNITY_ARTIFACT_GROUP }}
       pipeline-path: ${{ steps.config.outputs.OVERUNITY_PIPELINE }}
       dashboard-url: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_URL }}
+      dashboard-backend: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_BACKEND }}
       dashboard-token-secret: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_TOKEN_SECRET }}
       publish-target: ${{ steps.config.outputs.OVERUNITY_PUBLISH_TARGET }}
       publish-repo: ${{ steps.config.outputs.OVERUNITY_PUBLISH_REPO }}
       project-key: ${{ steps.config.outputs.project_key }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
         with:
           sparse-checkout: |
             ${{ inputs.config_path || 'overunity.yaml' }}
-            scripts/read-config.py
           sparse-checkout-cone-mode: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - id: config
         run: |
           pip install --user pyyaml 2>&1 || true
-          python3 scripts/read-config.py --config "${{ inputs.config_path || 'overunity.yaml' }}" | while IFS='=' read -r key value; do
+          python3 .overunity/scripts/read-config.py --config "${{ inputs.config_path || 'overunity.yaml' }}" | while IFS='=' read -r key value; do
             echo "$key=$value" >> "$GITHUB_OUTPUT"
           done
-          echo "project_key=$(python3 scripts/read-config.py --config "${{ inputs.config_path || 'overunity.yaml' }}" --get ORG)" >> "$GITHUB_OUTPUT"
+          echo "project_key=$(python3 .overunity/scripts/read-config.py --config "${{ inputs.config_path || 'overunity.yaml' }}" --get ORG)" >> "$GITHUB_OUTPUT"
 
   # Gate: abort this run if another is already in progress (default)
   gate:
@@ -180,10 +187,17 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
         with:
           submodules: recursive
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with:
@@ -259,15 +273,19 @@ jobs:
       matrices: ${{ steps.matrices.outputs.matrices }}
       timeouts: ${{ steps.matrices.outputs.timeouts }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
         with:
           sparse-checkout: |
             ${{ needs.read-config.outputs.pipeline-path }}
-            scripts/compute-matrices.py
-            scripts/init-dashboard.py
             ${{ inputs.config_path || 'overunity.yaml' }}
-            scripts/read-config.py
           sparse-checkout-cone-mode: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - name: Initialize CI dashboard
         if: needs.read-config.outputs.dashboard-url != ''
         env:
@@ -277,7 +295,7 @@ jobs:
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           curl -sf "$CI_DASHBOARD_URL/progress" 2>/dev/null > /tmp/old-progress.json || echo '{}' > /tmp/old-progress.json
           pip install --user pyyaml 2>&1 || echo "::warning::pip install pyyaml failed — may already be available"
-          python3 scripts/init-dashboard.py --run-id $GITHUB_RUN_ID --run-url "$RUN_URL" --commit "${GITHUB_SHA:0:7}" --resume-from "${{ inputs.resume_from }}" --retry-count ${{ inputs.retry_count || 0 }} --test-mode "${{ inputs.test_mode }}" --pipeline "${{ needs.read-config.outputs.pipeline-path }}" --old-progress /tmp/old-progress.json > /tmp/dashboard-init.json
+          python3 .overunity/scripts/init-dashboard.py --run-id $GITHUB_RUN_ID --run-url "$RUN_URL" --commit "${GITHUB_SHA:0:7}" --resume-from "${{ inputs.resume_from }}" --retry-count ${{ inputs.retry_count || 0 }} --test-mode "${{ inputs.test_mode }}" --pipeline "${{ needs.read-config.outputs.pipeline-path }}" --old-progress /tmp/old-progress.json > /tmp/dashboard-init.json
           echo "::notice::Dashboard init payload: $(wc -c < /tmp/dashboard-init.json) bytes, phases: $(python3 -c 'import json; d=json.load(open("/tmp/dashboard-init.json")); print(len(d["current"]["phases"]))' 2>/dev/null || echo 'parse error')"
           curl -sf -X PUT "$CI_DASHBOARD_URL/progress" -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" -H "Content-Type: application/json" -H "X-Run-Id: ${GITHUB_RUN_ID}" -H "X-Init: true" -d @/tmp/dashboard-init.json || echo "::warning::Dashboard init PUT failed"
         continue-on-error: true
@@ -303,7 +321,7 @@ jobs:
         run: |
           pip install --user pyyaml 2>&1 || true
           RESUME_REPOS="${{ inputs.resume_repos || steps.detect-failed.outputs.repos }}"
-          python3 scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --test-mode="${{ inputs.test_mode }}" >> "$GITHUB_OUTPUT"
+          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --test-mode="${{ inputs.test_mode }}" >> "$GITHUB_OUTPUT"
       - name: Compute build flags
         id: flags
         run: |
@@ -329,12 +347,20 @@ jobs:
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       OVERUNITY_CACHE_PATH: '~/.m2/repository'
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
       DRY_RUN: ${{ inputs.test_mode == 'dry' }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
         with:
           submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - name: Init submodules
         run: |
           git submodule update --init --depth=1 ${{ needs.read-config.outputs.base-modules }}
@@ -343,15 +369,15 @@ jobs:
           fi
 
       - name: Check dependency graph for cycles
-        run: python3 scripts/check-cycles.py
+        run: python3 .overunity/scripts/check-cycles.py
         continue-on-error: true
 
       - name: Validate pipeline consistency
-        run: python3 scripts/check-pipeline-consistency.py --pipeline "${{ needs.read-config.outputs.pipeline-path }}" || echo "::warning::Pipeline consistency check found issues"
+        run: python3 .overunity/scripts/check-pipeline-consistency.py --pipeline "${{ needs.read-config.outputs.pipeline-path }}" || echo "::warning::Pipeline consistency check found issues"
         continue-on-error: true
 
       - name: Update submodules
-        run: bash docs/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
         timeout-minutes: 5
 
       - name: Record SHA manifest
@@ -398,7 +424,7 @@ jobs:
             if [ "${{ inputs.test_mode }}" = "skip" ] || [ "${{ inputs.test_mode }}" = "compile" ]; then
               MVN_COMMON="$MVN_COMMON -DskipTests"
             fi
-            SKIP_VERIFY=true bash scripts/run-with-progress.sh --parallel "$FIRST_BASE" mvn install -T 1C -f "$FIRST_BASE/pom.xml" $MVN_COMMON ${{ inputs.build_args }}
+            SKIP_VERIFY=true bash .overunity/scripts/run-with-progress.sh --parallel "$FIRST_BASE" mvn install -T 1C -f "$FIRST_BASE/pom.xml" $MVN_COMMON ${{ inputs.build_args }}
           fi
         timeout-minutes: 20
 
@@ -443,10 +469,17 @@ jobs:
     env:
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - uses: ./.github/actions/build-level
         with:
           repos: ${{ matrix.repos }}
@@ -460,7 +493,7 @@ jobs:
           build-extra: ${{ matrix.maven_extra }}
           test-only: ${{ matrix.test_only || 'false' }}
           skip-tests: ${{ matrix.skip_tests || 'false' }}
-          scripts-path: scripts
+          scripts-path: .overunity/scripts
           build-provider: ${{ needs.read-config.outputs.build-provider }}
           java-version: ${{ needs.read-config.outputs.java-version }}
           node-version: ${{ needs.read-config.outputs.node-version }}
@@ -480,10 +513,17 @@ jobs:
     env:
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - uses: ./.github/actions/build-level
         with:
           repos: ${{ matrix.repos }}
@@ -497,7 +537,7 @@ jobs:
           build-extra: ${{ matrix.maven_extra }}
           test-only: ${{ matrix.test_only || 'false' }}
           skip-tests: ${{ matrix.skip_tests || 'false' }}
-          scripts-path: scripts
+          scripts-path: .overunity/scripts
           build-provider: ${{ needs.read-config.outputs.build-provider }}
           java-version: ${{ needs.read-config.outputs.java-version }}
           node-version: ${{ needs.read-config.outputs.node-version }}
@@ -517,10 +557,17 @@ jobs:
     env:
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - uses: ./.github/actions/build-level
         with:
           repos: ${{ matrix.repos }}
@@ -534,7 +581,7 @@ jobs:
           build-extra: ${{ matrix.maven_extra }}
           test-only: ${{ matrix.test_only || 'false' }}
           skip-tests: ${{ matrix.skip_tests || 'false' }}
-          scripts-path: scripts
+          scripts-path: .overunity/scripts
           build-provider: ${{ needs.read-config.outputs.build-provider }}
           java-version: ${{ needs.read-config.outputs.java-version }}
           node-version: ${{ needs.read-config.outputs.node-version }}
@@ -554,10 +601,17 @@ jobs:
     env:
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - uses: ./.github/actions/build-level
         with:
           repos: ${{ matrix.repos }}
@@ -571,7 +625,7 @@ jobs:
           build-extra: ${{ matrix.maven_extra }}
           test-only: ${{ matrix.test_only || 'false' }}
           skip-tests: ${{ matrix.skip_tests || 'false' }}
-          scripts-path: scripts
+          scripts-path: .overunity/scripts
           build-provider: ${{ needs.read-config.outputs.build-provider }}
           java-version: ${{ needs.read-config.outputs.java-version }}
           node-version: ${{ needs.read-config.outputs.node-version }}
@@ -591,10 +645,17 @@ jobs:
     env:
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - uses: ./.github/actions/build-level
         with:
           repos: ${{ matrix.repos }}
@@ -609,7 +670,7 @@ jobs:
           pom-overrides: ${{ matrix.pom_overrides || '{}' }}
           test-only: ${{ matrix.test_only || 'false' }}
           skip-tests: ${{ matrix.skip_tests || 'false' }}
-          scripts-path: scripts
+          scripts-path: .overunity/scripts
           build-provider: ${{ needs.read-config.outputs.build-provider }}
           java-version: ${{ needs.read-config.outputs.java-version }}
           node-version: ${{ needs.read-config.outputs.node-version }}
@@ -629,10 +690,17 @@ jobs:
     env:
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - uses: ./.github/actions/build-level
         with:
           repos: ${{ matrix.repos }}
@@ -646,7 +714,7 @@ jobs:
           build-extra: ${{ matrix.maven_extra }}
           test-only: ${{ matrix.test_only || 'false' }}
           skip-tests: ${{ matrix.skip_tests || 'false' }}
-          scripts-path: scripts
+          scripts-path: .overunity/scripts
           build-provider: ${{ needs.read-config.outputs.build-provider }}
           java-version: ${{ needs.read-config.outputs.java-version }}
           node-version: ${{ needs.read-config.outputs.node-version }}
@@ -666,10 +734,17 @@ jobs:
     env:
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - uses: ./.github/actions/build-level
         with:
           repos: ${{ matrix.repos }}
@@ -682,7 +757,7 @@ jobs:
           build-args: ${{ needs.config.outputs.build-args }}
           test-only: ${{ matrix.test_only || 'false' }}
           skip-tests: ${{ matrix.skip_tests || 'false' }}
-          scripts-path: scripts
+          scripts-path: .overunity/scripts
           build-provider: ${{ needs.read-config.outputs.build-provider }}
           java-version: ${{ needs.read-config.outputs.java-version }}
           node-version: ${{ needs.read-config.outputs.node-version }}
@@ -704,18 +779,27 @@ jobs:
       OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       OVERUNITY_CACHE_PATH: '~/.m2/repository'
       OVERUNITY_PUBLISH_REPO: ${{ needs.read-config.outputs.publish-repo }}
+      OVERUNITY_PUBLISH_TARGET: ${{ needs.read-config.outputs.publish-target }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
         with:
           submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
       - name: Configure git
         run: |
           git config user.email "github-actions@github.com"
           git config user.name "GitHub Actions"
       - name: Update submodules
-        run: bash docs/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
         timeout-minutes: 5
       - name: Compute build result
         id: result
@@ -740,9 +824,9 @@ jobs:
         if: always() && steps.result.outputs.cancelled != 'true' && needs.read-config.outputs.dashboard-url != ''
         run: |
           if [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
-            bash scripts/update-progress.sh finish success || true
+            bash .overunity/scripts/update-progress.sh finish success || true
           else
-            bash scripts/update-progress.sh finish failure || true
+            bash .overunity/scripts/update-progress.sh finish failure || true
           fi
       - name: Advance submodule pointers
         if: steps.result.outputs.build_ok == 'true'
@@ -790,7 +874,7 @@ jobs:
         if: steps.result.outputs.build_ok == 'true' && needs.read-config.outputs.publish-target != 'none' && needs.read-config.outputs.publish-target != ''
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
-        run: bash scripts/publish-packages.sh
+        run: bash .overunity/scripts/publish-packages.sh
         continue-on-error: true
       - name: Build summary
         if: always()
@@ -823,4 +907,4 @@ jobs:
             level3=${{ needs.level3.result }}
             level2=${{ needs.level2.result }}
             level1=${{ needs.level1.result }}
-        run: bash scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.test_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        run: bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.test_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"

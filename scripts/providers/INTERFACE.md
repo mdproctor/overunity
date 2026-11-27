@@ -1,0 +1,49 @@
+# Build Provider Interface
+
+Each provider is a folder under `providers/` containing a `provider.sh` that
+exports shell functions. The orchestration layer sources the provider:
+
+```bash
+source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
+```
+
+## Required Functions
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `provider_build_cmd` | `repo [build-file]` | Command string | Build command for a repo |
+| `provider_test_cmd` | `repo [build-file]` | Command string | Test command for a repo |
+| `provider_skip_tests_flag` | — | Flag string | Flag to skip tests |
+| `provider_cache_paths` | — | Path string | Paths to cache between runs |
+| `provider_cache_key_files` | — | File list | Files that determine cache key |
+| `provider_artifact_paths` | — | Path string | Paths to upload between levels |
+| `provider_validate_artifacts` | `path` | (side effects) | Validate build outputs, delete corrupt ones |
+| `provider_install_base` | — | (side effects) | Install base/parent modules |
+| `provider_code_failure_patterns` | — | Grep pattern | Patterns that indicate real code failures |
+| `provider_test_failure_patterns` | — | Grep pattern | Patterns that indicate test failures |
+| `provider_warm_cache_cmd` | — | Command string | Pre-download dependencies |
+
+## Adding a New Provider
+
+1. Create `providers/<name>/provider.sh`
+2. Implement all functions from the table above
+3. Users select it with `build.provider: <name>` in `overunity.yaml`
+
+## Environment
+
+Providers can read these env vars set by the orchestration layer:
+
+- `OVERUNITY_ARTIFACT_GROUP` — artifact group path (e.g. `io/myorg`)
+- `OVERUNITY_BASE_MODULES` — space-separated base module directories
+- `OVERUNITY_CACHE_PATH` — resolved cache path
+
+## Direct Invocation
+
+Providers may also support direct invocation for computing build flags:
+
+```bash
+bash scripts/providers/maven/provider.sh <test_mode> [build_args]
+```
+
+This is optional — only needed for backward compatibility with existing
+workflows that call the flag computation script directly.

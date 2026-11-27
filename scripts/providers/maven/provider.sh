@@ -5,7 +5,7 @@
 #   1. Sourced by other scripts for provider functions
 #   2. Called directly to compute build flags (backward compat with casehub-all)
 #
-# Direct usage: bash scripts/providers/maven.sh <test_mode> [build_args]
+# Direct usage: bash scripts/providers/maven/provider.sh <test_mode> [build_args]
 #   --env    also write to GITHUB_ENV
 #
 # Outputs (to GITHUB_OUTPUT when called directly):

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Cloudflare KV dashboard backend.
+#
+# Implements the dashboard interface via HTTP calls to a Cloudflare Worker.
+# The Worker source is in ./worker/ — deploy with `npx wrangler deploy`.
+#
+# Required env:
+#   CI_DASHBOARD_URL   — Worker URL (e.g. https://my-dashboard.workers.dev)
+#   CI_DASHBOARD_TOKEN — write auth token (set via wrangler secret)
+
+dashboard_read_progress() {
+  curl -sf "$CI_DASHBOARD_URL/progress" 2>/dev/null || echo '{}'
+}
+
+dashboard_write_progress() {
+  local body="$1"
+  local tmpfile
+  tmpfile=$(mktemp)
+  echo "$body" > "$tmpfile"
+  curl -sf -X PUT "$CI_DASHBOARD_URL/progress" \
+    -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" \
+    -H "Content-Type: application/json" \
+    -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
+    -d @"$tmpfile" > /dev/null
+  rm -f "$tmpfile"
+}
+
+dashboard_read_phase() {
+  local phase_key="$1"
+  curl -sf "$CI_DASHBOARD_URL/$phase_key" 2>/dev/null || echo '{}'
+}
+
+dashboard_write_phase() {
+  local phase_key="$1"
+  local body="$2"
+  curl -sf -X PUT "$CI_DASHBOARD_URL/$phase_key" \
+    -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" \
+    -H "Content-Type: application/json" \
+    -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
+    -d "$body" > /dev/null
+}
+
+dashboard_write_init() {
+  local body="$1"
+  local tmpfile
+  tmpfile=$(mktemp)
+  echo "$body" > "$tmpfile"
+  curl -sf -X PUT "$CI_DASHBOARD_URL/progress" \
+    -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" \
+    -H "Content-Type: application/json" \
+    -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
+    -H "X-Init: true" \
+    -d @"$tmpfile" > /dev/null
+  rm -f "$tmpfile"
+}
