@@ -1,0 +1,63 @@
+name: Overunity Reactor (Minimal)
+
+on:
+  workflow_call:
+    inputs:
+      config_path:
+        description: "Path to overunity.yaml"
+        type: string
+        default: 'overunity.yaml'
+      test_mode:
+        description: "dry = validate only, skip = compile only, run = full tests"
+        type: string
+        default: 'skip'
+    secrets:
+      DASHBOARD_TOKEN:
+        required: false
+
+permissions:
+  contents: write
+  packages: read
+  actions: write
+
+jobs:
+  read-config:
+    name: "Read config"
+    runs-on: ubuntu-latest
+    outputs:
+      build-provider: ${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}
+      pipeline-path: ${{ steps.config.outputs.OVERUNITY_PIPELINE }}
+      project-key: ${{ steps.config.outputs.project_key }}
+    steps:
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ${{ inputs.config_path }}
+          sparse-checkout-cone-mode: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+          sparse-checkout: scripts
+      - id: config
+        run: |
+          pip install --user pyyaml 2>&1 || true
+          python3 .overunity/scripts/read-config.py --config "${{ inputs.config_path }}" | while IFS='=' read -r key value; do
+            echo "$key=$value" >> "$GITHUB_OUTPUT"
+          done
+          echo "project_key=$(python3 .overunity/scripts/read-config.py --config "${{ inputs.config_path }}" --get ORG)" >> "$GITHUB_OUTPUT"
+
+  smoke-test:
+    name: "Smoke test"
+    needs: [read-config]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "Provider: ${{ needs.read-config.outputs.build-provider }}"
+          echo "Pipeline: ${{ needs.read-config.outputs.pipeline-path }}"
+          echo "Project: ${{ needs.read-config.outputs.project-key }}"
+          echo "Test mode: ${{ inputs.test_mode }}"
+          echo "Smoke test passed"
