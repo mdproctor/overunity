@@ -1,0 +1,19 @@
+name: CI Infrastructure Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/reactor.yml'
+      - '.github/actions/build-level/action.yml'
+
+jobs:
+  test:
+    name: CI infrastructure tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --user pyyaml
+      - run: python3 tests/test-ci-scripts.py

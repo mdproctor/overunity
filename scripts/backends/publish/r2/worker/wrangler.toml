@@ -1,0 +1,14 @@
+name = "overunity-packages"
+main = "src/index.js"
+compatibility_date = "2026-11-26"
+
+# R2 bucket binding — create with: npx wrangler r2 bucket create overunity-packages
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "overunity-packages"
+
+# Custom domain: configure in Cloudflare dashboard
+# Workers & Pages → overunity-packages → Settings → Domains
+
+# Secrets (set via `npx wrangler secret put WRITE_TOKEN`):
+#   WRITE_TOKEN — auth token for publish uploads

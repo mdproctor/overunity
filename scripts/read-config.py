@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""
+read-config.py — parse overunity.yaml and output shell-sourceable config.
+
+Called by the reactor workflow and composite actions to resolve build
+provider, dashboard backend, publish backend, and all config values.
+
+Usage:
+  eval "$(python3 scripts/read-config.py)"                    # source into shell
+  python3 scripts/read-config.py --json                       # JSON output
+  python3 scripts/read-config.py --config path/to/overunity.yaml
+
+Outputs (shell variables):
+  OVERUNITY_ORG                 — GitHub org name
+  OVERUNITY_BUILD_PROVIDER      — maven | npm | gradle | custom
+  OVERUNITY_JAVA_VERSION        — Java version (provider-specific)
+  OVERUNITY_NODE_VERSION        — Node version (provider-specific)
+  OVERUNITY_BASE_MODULES        — space-separated base module dirs
+  OVERUNITY_ARTIFACT_GROUP      — artifact group path (e.g. io/casehub)
+  OVERUNITY_PIPELINE            — path to pipeline.yaml
+  OVERUNITY_DASHBOARD_BACKEND   — cloudflare | github-pages | none
+  OVERUNITY_DASHBOARD_URL       — dashboard worker URL (cloudflare)
+  OVERUNITY_DASHBOARD_TOKEN_SECRET — secret name for dashboard auth
+  OVERUNITY_PUBLISH_TARGET      — github-pages | r2 | none
+  OVERUNITY_PUBLISH_FORMAT      — maven | npm | generic
+  OVERUNITY_PUBLISH_REPO        — target repo (github-pages)
+  OVERUNITY_PUBLISH_URL         — target URL (r2)
+  OVERUNITY_PUBLISH_TOKEN_SECRET — secret name for publish auth
+  OVERUNITY_PUBLISH_REPOS       — space-separated repos to publish
+"""
+
+import argparse
+import json
+import os
+import sys
+
+
+def load_config(path):
+    try:
+        import yaml
+    except ImportError:
+        print('ERROR: PyYAML required. pip install pyyaml', file=sys.stderr)
+        sys.exit(1)
+
+    if not os.path.exists(path):
+        print(f'ERROR: Config file not found: {path}', file=sys.stderr)
+        sys.exit(1)
+
+    with open(path) as f:
+        return yaml.safe_load(f) or {}
+
+
+def resolve_config(raw):
+    build = raw.get('build', {})
+    dashboard = raw.get('dashboard', {})
+    publish = raw.get('publish', {})
+
+    return {
+        'OVERUNITY_ORG': raw.get('org', ''),
+        'OVERUNITY_BUILD_PROVIDER': build.get('provider', 'maven'),
+        'OVERUNITY_JAVA_VERSION': str(build.get('java-version', '22')),
+        'OVERUNITY_NODE_VERSION': str(build.get('node-version', '22')),
+        'OVERUNITY_BASE_MODULES': ' '.join(build.get('base-modules', [])),
+        'OVERUNITY_ARTIFACT_GROUP': build.get('artifact-group', ''),
+        'OVERUNITY_PIPELINE': raw.get('pipeline', 'pipeline.yaml'),
+        'OVERUNITY_DASHBOARD_BACKEND': dashboard.get('backend', 'none'),
+        'OVERUNITY_DASHBOARD_URL': dashboard.get('url', ''),
+        'OVERUNITY_DASHBOARD_TOKEN_SECRET': dashboard.get('token-secret', ''),
+        'OVERUNITY_PUBLISH_TARGET': publish.get('target', 'none'),
+        'OVERUNITY_PUBLISH_FORMAT': publish.get('format', 'maven'),
+        'OVERUNITY_PUBLISH_REPO': publish.get('repo', ''),
+        'OVERUNITY_PUBLISH_URL': publish.get('url', ''),
+        'OVERUNITY_PUBLISH_TOKEN_SECRET': publish.get('token-secret', ''),
+        'OVERUNITY_PUBLISH_REPOS': ' '.join(publish.get('repos', [])),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--config', default='overunity.yaml',
+                        help='Path to overunity.yaml')
+    parser.add_argument('--json', action='store_true',
+                        help='Output as JSON instead of shell variables')
+    parser.add_argument('--get', default=None,
+                        help='Get a single config value')
+    args = parser.parse_args()
+
+    raw = load_config(args.config)
+    config = resolve_config(raw)
+
+    if args.get:
+        key = args.get
+        if not key.startswith('OVERUNITY_'):
+            key = 'OVERUNITY_' + key.upper()
+        print(config.get(key, ''))
+        return
+
+    if args.json:
+        print(json.dumps(config, indent=2))
+        return
+
+    for key, value in sorted(config.items()):
+        print(f'{key}={value}')
+
+
+if __name__ == '__main__':
+    main()

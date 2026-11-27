@@ -1,0 +1,25 @@
+org: testorg
+
+build:
+  provider: maven
+  java-version: '22'
+  base-modules:
+    - parent
+    - platform
+  artifact-group: io/testorg
+
+pipeline: pipeline.yaml
+
+dashboard:
+  backend: cloudflare
+  url: https://test-dashboard.workers.dev
+  token-secret: CI_DASHBOARD_TOKEN
+
+publish:
+  target: github-pages
+  format: maven
+  repo: testorg/packages
+  repos:
+    - platform
+    - engine
+    - work

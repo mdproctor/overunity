@@ -1,0 +1,98 @@
+# Pipeline topology — single source of truth for the CI build.
+# generate-workflow.py, dashboard, and resume options all derive from this.
+#
+# stacks: outer = parallel runners, inner = sequential phases per runner
+# base:   optional phase before stacks fan out
+# convergence: optional phase after all stacks complete
+# resume: marks valid resume_from targets
+# repos:  optional — repo directories when phase names don't match
+#         (e.g. L0 phases are "Platform A" but the repo is "platform").
+#         Omit when stack entries ARE directory names (most levels).
+# slices: when set, generate-slices.py auto-assigns modules to N parallel
+#         aggregator POMs at build time. Replaces static slice assignments.
+#         Requires repos: [single-repo]. Base modules (depended on by others)
+#         are assigned automatically — no manual base/slice split needed.
+# timeout: build step timeout in minutes (default: 30)
+# pom:    override POM path for a repo (default: $repo/pom.xml)
+# maven_extra: per-repo extra Maven args (e.g. "-pl !npm-packages")
+# test_slices: compile once at this level, fan out test slices to the NEXT level
+#   When test_mode=run: repo compiles with -DskipTests here, test slices
+#   are injected into the next level's matrix running mvn test -pl <modules>.
+#   When test_mode!=run: test_slices are ignored, repo builds normally.
+#
+# Dashboard rendering rules (derived from structure):
+#   base present        → base shown first, then fan-out to stacks
+#   convergence present → convergence shown after stacks fan-in
+#   3+ stacks           → rendered with fan connectors (visual spread)
+#   2 stacks            → parallel, no fan connectors
+#   1 stack             → single column
+
+levels:
+  - id: L0
+    stacks:
+      - [platform]
+
+  - id: L1
+    resume: true
+    timeout: 35
+    maven_extra:
+      qhorus: "-pl api -am"
+    names:
+      qhorus: qhorus-api
+    stacks:
+      - [ledger, eidos]
+      - [connectors]
+      - [worker, pages]
+      - [qhorus]
+
+  - id: L2
+    resume: true
+    timeout: 25
+    stacks:
+      - [neocortex]
+      - [qhorus]
+      - repos: [work]
+        test_slices:
+          - name: work-tests-a
+            modules: "api,core,client,test-support,annotations,work-support-core,runtime-core,runtime,rest,queues,reports"
+          - name: work-tests-b
+            modules: "progress-api,progress-core,progress-memory,progress-deployment,progress-rest,progress-runtime,ledger,persistence-memory,persistence-mongodb,persistence-mongodb-core,persistence-spring-mongodb,federation,flow,graphql,issue-tracker,deployment,qhorus,spring-integration-test"
+
+  - id: L3
+    resume: true
+    timeout: 45
+    stacks:
+      - [engine]
+
+  - id: L4
+    resume: true
+    timeout: 25
+    stacks:
+      - [ras, desiredstate]
+      - [claudony]
+      - [agency]
+      - [casehub-langchain4j, workers]
+
+  - id: L5
+    timeout: 25
+    maven_extra:
+      casehub-mosaic: "-pl !npm-packages"
+    pom:
+      drafthouse: drafthouse/server/pom.xml
+    stacks:
+      - [ops]
+      - [casehub-mosaic]
+      - [drafthouse]
+
+  - id: L6
+    resume: true
+    stacks:
+      - [life]
+      - [iot]
+      - [quarkmind]
+      - [devtown, aml, soc]
+      - [chat-app, clinical, openclaw]
+
+  - id: L7
+    stacks:
+      - [scaffold, fsitrading]

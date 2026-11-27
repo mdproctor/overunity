@@ -1,0 +1,185 @@
+name: 'Build Sliced Level'
+description: 'Shared build steps for a sliced level (base or slice mode)'
+
+inputs:
+  repo:
+    description: 'Repo name'
+    required: true
+  level:
+    description: 'Level identifier (L3, L4) for artifact naming'
+    required: true
+  mode:
+    description: 'base = build aggregator-base.xml, slice = build aggregator-slice-{slice}.xml'
+    required: true
+  slice:
+    description: 'Slice label (a, b, c) — required when mode=slice'
+    default: ''
+  display-name:
+    description: 'Dashboard display name'
+    required: true
+  github-token:
+    description: 'GitHub token for checkout and packages'
+    required: true
+  gh-token:
+    description: 'PAT for cross-repo operations'
+    required: true
+  dashboard-token:
+    description: 'CI dashboard auth token'
+    required: true
+  build-flags:
+    description: 'Common build flags'
+    required: true
+  build-args:
+    description: 'Extra build args from workflow dispatch'
+    default: ''
+  scripts-path:
+    description: 'Path to overunity scripts directory'
+    default: 'scripts'
+  build-provider:
+    description: 'Build provider (maven, npm, gradle, custom)'
+    default: 'maven'
+  java-version:
+    description: 'Java version'
+    default: '22'
+  base-modules:
+    description: 'Space-separated base module directories'
+    default: ''
+  artifact-group:
+    description: 'Artifact group path (e.g. io/casehub)'
+    default: ''
+  cache-path:
+    description: 'Build cache path'
+    default: '~/.m2/repository'
+  project-key:
+    description: 'Project key for cache naming'
+    default: 'overunity'
+  cache-key-files:
+    description: 'Files that determine cache key'
+    default: ''
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Init submodules
+      if: github.event.inputs.test_mode != 'dry'
+      shell: bash
+      run: git submodule update --init --depth=1 ${{ inputs.base-modules }} ${{ inputs.repo }}
+
+    - name: Pull latest submodules (resume)
+      if: github.event.inputs.resume_from != '' && github.event.inputs.submodule_update != 'pinned' && github.event.inputs.test_mode != 'dry' && inputs.mode == 'base'
+      shell: bash
+      run: git submodule update --remote ${{ inputs.repo }}
+
+    - name: Set up Java
+      if: github.event.inputs.test_mode != 'dry' && (inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
+      uses: actions/setup-java@v4
+      with:
+        java-version: ${{ inputs.java-version }}
+        distribution: 'temurin'
+        server-id: github
+        server-username: GITHUB_ACTOR
+        server-password: GITHUB_TOKEN
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+
+    - name: Restore build cache
+      if: github.event.inputs.test_mode != 'dry'
+      uses: actions/cache@v4
+      with:
+        path: ${{ inputs.cache-path }}
+        key: deps-${{ runner.os }}-${{ inputs.project-key }}-${{ hashFiles(inputs.cache-key-files || '**/*.xml') }}
+        restore-keys: deps-${{ runner.os }}-${{ inputs.project-key }}-
+
+    - name: Restore project snapshot cache
+      if: github.event.inputs.test_mode != 'dry'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.cache-path }}/${{ inputs.artifact-group }}
+        key: ${{ inputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+        restore-keys: ${{ inputs.project-key }}-${{ runner.os }}-
+
+    - name: Install base modules
+      if: github.event.inputs.test_mode != 'dry' && inputs.base-modules != ''
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        BASE_MODULES="${{ inputs.base-modules }}"
+        for mod in $BASE_MODULES; do
+          if [ -f "$mod/pom.xml" ]; then
+            mvn install -N -f "$mod/pom.xml" --batch-mode -q
+          elif [ -f "$mod/package.json" ]; then
+            npm install --prefix "$mod"
+          fi
+        done
+
+    - name: Download build artifacts
+      if: github.event.inputs.test_mode != 'dry'
+      uses: actions/download-artifact@v4
+      continue-on-error: ${{ github.event.inputs.resume_from != '' }}
+      with:
+        pattern: "m2-*"
+        path: ${{ inputs.cache-path }}/${{ inputs.artifact-group }}
+        merge-multiple: true
+
+    - name: Validate downloaded artifacts
+      if: github.event.inputs.test_mode != 'dry'
+      shell: bash
+      run: |
+        ARTIFACT_PATH="${{ inputs.cache-path }}/${{ inputs.artifact-group }}"
+        ARTIFACT_PATH="${ARTIFACT_PATH/#\~/$HOME}"
+        python3 -c "
+        import zipfile, os, sys
+        bad = 0
+        artifact_path = '$ARTIFACT_PATH'
+        if not os.path.isdir(artifact_path):
+            print(f'::notice::No artifacts to validate at {artifact_path}')
+        else:
+            for root, dirs, files in os.walk(artifact_path):
+                for f in files:
+                    if f.endswith('.jar'):
+                        path = os.path.join(root, f)
+                        try:
+                            with zipfile.ZipFile(path) as z:
+                                if z.testzip() is not None:
+                                    raise zipfile.BadZipFile('CRC mismatch')
+                        except (zipfile.BadZipFile, Exception) as e:
+                            print(f'::warning::Corrupt artifact (deleted): {path} — {e}')
+                            os.remove(path)
+                            bad += 1
+        if bad: print(f'::warning::{bad} corrupt artifact(s) deleted — build tool will re-resolve')
+        print(f'Validated {bad} bad / scanned')
+        "
+
+    - name: Build
+      shell: bash
+      env:
+        MVN_COMMON: ${{ inputs.build-flags }}
+        MAVEN_ARGS: ${{ inputs.build-args }}
+        GH_TOKEN: ${{ inputs.gh-token }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GH_PACKAGES_TOKEN: ${{ inputs.github-token }}
+        CI_DASHBOARD_TOKEN: ${{ inputs.dashboard-token }}
+        CI_DASHBOARD_URL: ${{ env.CI_DASHBOARD_URL }}
+        OVERUNITY_ARTIFACT_GROUP: ${{ inputs.artifact-group }}
+        OVERUNITY_CACHE_PATH: ${{ inputs.cache-path }}
+      run: |
+        SKIP_FLAG=""
+        TEST_MODE="${{ github.event.inputs.test_mode }}"
+        if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
+          SKIP_FLAG="-DskipTests"
+        fi
+        if [ "${{ inputs.mode }}" = "base" ]; then
+          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-base.xml $MVN_COMMON $MAVEN_ARGS
+        else
+          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-slice-${{ inputs.slice }}.xml $MVN_COMMON $MAVEN_ARGS
+        fi
+
+    - name: Upload artifacts
+      if: github.event.inputs.test_mode != 'dry'
+      uses: actions/upload-artifact@v4
+      with:
+        name: "m2-${{ inputs.level }}-${{ inputs.repo }}-${{ inputs.mode == 'base' && 'base' || format('slice-{0}', inputs.slice) }}"
+        path: ${{ inputs.cache-path }}/${{ inputs.artifact-group }}/${{ inputs.repo }}*
+        retention-days: 1
+        compression-level: 1

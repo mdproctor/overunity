@@ -1,0 +1,29 @@
+name: 'Overunity'
+description: 'Multi-repo CI orchestrator — parallel pipelines, self-healing builds, resume from failure, live dashboard. Zero infrastructure cost.'
+author: 'Mark Proctor'
+
+branding:
+  icon: 'zap'
+  color: 'orange'
+
+inputs:
+  config-path:
+    description: 'Path to overunity.yaml configuration file'
+    default: 'overunity.yaml'
+    required: false
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Overunity
+      shell: bash
+      run: |
+        echo "::notice::Overunity is a reusable workflow, not a composite action."
+        echo "::notice::Add this to your CI workflow:"
+        echo ""
+        echo "  uses: mdproctor/overunity/.github/workflows/reactor.yml@v1"
+        echo "  with:"
+        echo "    config-path: ${{ inputs.config-path }}"
+        echo "  secrets: inherit"
+        echo ""
+        echo "::notice::See https://github.com/mdproctor/overunity for full documentation."

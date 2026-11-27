@@ -1,0 +1,826 @@
+name: Overunity Reactor
+
+on:
+  workflow_call:
+    inputs:
+      config_path:
+        description: "Path to overunity.yaml"
+        type: string
+        default: 'overunity.yaml'
+      test_mode:
+        description: "dry = validate only (no compile), skip = compile (no tests), run = compile + test"
+        type: string
+        default: 'skip'
+      build_args:
+        description: "Extra build args (escape hatch)"
+        type: string
+        default: ''
+      resume_from:
+        description: "Resume from level. Skips earlier levels — uses cache."
+        type: string
+        default: ''
+      resume_repos:
+        description: "Only rebuild these repos at the resume level (comma-separated)"
+        type: string
+        default: ''
+      submodule_update:
+        description: "pinned = use committed SHAs, all = pull latest main, list = named repos only"
+        type: string
+        default: 'pinned'
+      submodule_list:
+        description: "Comma-separated repo names to update (only when submodule_update=list)"
+        type: string
+        default: ''
+      if_running:
+        description: "abort = cancel this run if one is in progress, cancel_existing = stop existing"
+        type: string
+        default: 'abort'
+      retry_count:
+        description: "Auto-retry counter (0 = first attempt, max 2 retries)"
+        type: number
+        default: 0
+    secrets:
+      DASHBOARD_TOKEN:
+        required: false
+      GH_PAT:
+        required: false
+
+  workflow_dispatch:
+    inputs:
+      config_path:
+        description: "Path to overunity.yaml"
+        type: string
+        default: 'overunity.yaml'
+      test_mode:
+        description: "dry = validate only (no compile), skip = compile (no tests), run = compile + test"
+        type: choice
+        options:
+          - dry
+          - skip
+          - compile
+          - run
+        default: skip
+      build_args:
+        description: "Extra build args (escape hatch)"
+        type: string
+        default: ''
+      resume_from:
+        description: "Resume from level. Skips earlier levels — uses cache."
+        type: choice
+        options:
+          - ''
+          - L1
+          - L2
+          - L3
+          - L4
+          - L5
+          - L6
+        default: ''
+      resume_repos:
+        description: "Only rebuild these repos at the resume level (comma-separated). Empty = all repos at that level."
+        type: string
+        default: ''
+      submodule_update:
+        description: "pinned = use committed SHAs, all = pull latest main for all repos, list = pull latest only for named repos"
+        type: choice
+        options:
+          - pinned
+          - all
+          - list
+        default: pinned
+      submodule_list:
+        description: "Comma-separated repo names to update (only when submodule_update=list)"
+        type: string
+        default: ''
+      if_running:
+        description: "If a build is already running: cancel_existing = stop it and start this one, abort = cancel this run instead"
+        type: choice
+        options:
+          - abort
+          - cancel_existing
+        default: abort
+      retry_count:
+        description: "Auto-retry counter (0 = first attempt, max 2 retries)"
+        type: number
+        default: 0
+
+concurrency:
+  group: overunity-reactor
+  cancel-in-progress: ${{ inputs.if_running == 'cancel_existing' }}
+
+permissions:
+  contents: write
+  packages: read
+  actions: write
+
+env:
+  RESUME_FROM: ${{ inputs.resume_from }}
+  DRY_RUN: ${{ inputs.test_mode == 'dry' }}
+
+jobs:
+
+  # Read overunity.yaml and export config values for all subsequent jobs
+  read-config:
+    name: "Read config"
+    runs-on: ubuntu-latest
+    outputs:
+      build-provider: ${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}
+      java-version: ${{ steps.config.outputs.OVERUNITY_JAVA_VERSION }}
+      node-version: ${{ steps.config.outputs.OVERUNITY_NODE_VERSION }}
+      base-modules: ${{ steps.config.outputs.OVERUNITY_BASE_MODULES }}
+      artifact-group: ${{ steps.config.outputs.OVERUNITY_ARTIFACT_GROUP }}
+      pipeline-path: ${{ steps.config.outputs.OVERUNITY_PIPELINE }}
+      dashboard-url: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_URL }}
+      dashboard-token-secret: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_TOKEN_SECRET }}
+      publish-target: ${{ steps.config.outputs.OVERUNITY_PUBLISH_TARGET }}
+      publish-repo: ${{ steps.config.outputs.OVERUNITY_PUBLISH_REPO }}
+      project-key: ${{ steps.config.outputs.project_key }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ${{ inputs.config_path || 'overunity.yaml' }}
+            scripts/read-config.py
+          sparse-checkout-cone-mode: false
+      - id: config
+        run: |
+          pip install --user pyyaml 2>&1 || true
+          python3 scripts/read-config.py --config "${{ inputs.config_path || 'overunity.yaml' }}" | while IFS='=' read -r key value; do
+            echo "$key=$value" >> "$GITHUB_OUTPUT"
+          done
+          echo "project_key=$(python3 scripts/read-config.py --config "${{ inputs.config_path || 'overunity.yaml' }}" --get ORG)" >> "$GITHUB_OUTPUT"
+
+  # Gate: abort this run if another is already in progress (default)
+  gate:
+    name: "Concurrency gate"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for in-progress runs
+        if: inputs.if_running == 'abort'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IN_PROGRESS=$(gh api repos/${{ github.repository }}/actions/workflows/reactor.yml/runs \
+            --jq '[.workflow_runs[] | select(.status == "in_progress" and .id != '${{ github.run_id }}')] | length')
+          if [ "$IN_PROGRESS" -gt 0 ]; then
+            echo "::error::Another reactor run is already in progress. This run will be cancelled (if_running=abort)."
+            gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+            sleep 5
+            exit 1
+          fi
+          echo "No other runs in progress — proceeding."
+
+  # Dependency cache — download all third-party deps once, cache between runs
+  warm-cache:
+    name: "Warm dependency cache"
+    needs: [read-config, gate]
+    if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.test_mode != 'dry' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          distribution: 'temurin'
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+      - name: Restore dependency cache
+        id: cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
+      - name: Verify and complete dependencies
+        id: download
+        if: steps.cache-restore.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        continue-on-error: true
+        run: |
+          START=$(date +%s)
+          CACHE_SIZE_BEFORE=$(du -s ~/.m2/repository 2>/dev/null | cut -f1 || echo 0)
+          echo "Cache MISS — downloading dependencies..."
+          BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
+          PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
+          for mod in $BASE_MODULES; do
+            if [ -f "$mod/pom.xml" ]; then
+              mvn install -N -f "$mod/pom.xml" --batch-mode -q
+            fi
+          done
+          FIRST_BASE=$(echo "$BASE_MODULES" | awk '{print $1}')
+          if [ -n "$FIRST_BASE" ] && [ -f "$FIRST_BASE/pom.xml" ]; then
+            mvn dependency:go-offline dependency:resolve-plugins -f "$FIRST_BASE/pom.xml" --batch-mode -ntp || true
+          fi
+          for repo in $(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in _s])))))"); do
+            if [ -f "$repo/pom.xml" ]; then
+              ( mvn dependency:go-offline dependency:resolve-plugins -f "$repo/pom.xml" --batch-mode -ntp -q 2>/dev/null || mvn dependency:go-offline -f "$repo/pom.xml" --batch-mode -ntp -q 2>/dev/null; echo "  ✓ $repo" ) &
+            fi
+          done
+          wait
+          ELAPSED=$(( $(date +%s) - START ))
+          CACHE_SIZE_AFTER=$(du -s ~/.m2/repository 2>/dev/null | cut -f1 || echo 0)
+          DELTA=$(( CACHE_SIZE_AFTER - CACHE_SIZE_BEFORE ))
+          echo "Dependencies resolved — $(du -sh ~/.m2/repository | cut -f1) in ${ELAPSED}s (delta: ${DELTA}KB)"
+          echo "elapsed=$ELAPSED" >> "$GITHUB_OUTPUT"
+          echo "delta=$DELTA" >> "$GITHUB_OUTPUT"
+      - name: Save dependency cache
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/pom.xml') }}
+      - name: Report cache status
+        if: always()
+        run: |
+          DELTA="${{ steps.download.outputs.delta }}"
+          if [ "${DELTA:-0}" -gt 10240 ]; then
+            echo "::notice::Cache grew by ${DELTA}KB — was incomplete, now saved for next run"
+          else
+            echo "::notice::Cache verified — delta ${DELTA:-0}KB"
+          fi
+
+  # Config: always runs (even on resume), reads pipeline.yaml, outputs matrices
+  config:
+    name: "Build config"
+    needs: [read-config, gate]
+    if: always() && !cancelled() && needs.gate.result == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      build-flags: ${{ steps.flags.outputs.build-flags }}
+      build-args: ${{ steps.flags.outputs.build-args }}
+      matrices: ${{ steps.matrices.outputs.matrices }}
+      timeouts: ${{ steps.matrices.outputs.timeouts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ${{ needs.read-config.outputs.pipeline-path }}
+            scripts/compute-matrices.py
+            scripts/init-dashboard.py
+            ${{ inputs.config_path || 'overunity.yaml' }}
+            scripts/read-config.py
+          sparse-checkout-cone-mode: false
+      - name: Initialize CI dashboard
+        if: needs.read-config.outputs.dashboard-url != ''
+        env:
+          CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+          CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          curl -sf "$CI_DASHBOARD_URL/progress" 2>/dev/null > /tmp/old-progress.json || echo '{}' > /tmp/old-progress.json
+          pip install --user pyyaml 2>&1 || echo "::warning::pip install pyyaml failed — may already be available"
+          python3 scripts/init-dashboard.py --run-id $GITHUB_RUN_ID --run-url "$RUN_URL" --commit "${GITHUB_SHA:0:7}" --resume-from "${{ inputs.resume_from }}" --retry-count ${{ inputs.retry_count || 0 }} --test-mode "${{ inputs.test_mode }}" --pipeline "${{ needs.read-config.outputs.pipeline-path }}" --old-progress /tmp/old-progress.json > /tmp/dashboard-init.json
+          echo "::notice::Dashboard init payload: $(wc -c < /tmp/dashboard-init.json) bytes, phases: $(python3 -c 'import json; d=json.load(open("/tmp/dashboard-init.json")); print(len(d["current"]["phases"]))' 2>/dev/null || echo 'parse error')"
+          curl -sf -X PUT "$CI_DASHBOARD_URL/progress" -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" -H "Content-Type: application/json" -H "X-Run-Id: ${GITHUB_RUN_ID}" -H "X-Init: true" -d @/tmp/dashboard-init.json || echo "::warning::Dashboard init PUT failed"
+        continue-on-error: true
+      - name: Auto-detect failed repos from previous run
+        if: inputs.resume_from != '' && inputs.resume_repos == ''
+        id: detect-failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LEVEL="${{ inputs.resume_from }}"
+          PREV_RUN=$(gh run list --workflow=reactor.yml --repo ${{ github.repository }} --limit 10 --json databaseId,status --jq "[.[] | select(.status == \"completed\" and .databaseId != ${{ github.run_id }})][0].databaseId")
+          if [ -n "$PREV_RUN" ]; then
+            FAILED=$(gh run view "$PREV_RUN" --repo ${{ github.repository }} --json jobs --jq "[.jobs[] | select(.name | startswith(\"${LEVEL}:\")) | select(.conclusion != \"success\") | .name | split(\": \")[1]] | join(\",\")")
+            if [ -n "$FAILED" ]; then
+              echo "repos=$FAILED" >> "$GITHUB_OUTPUT"
+              echo "::notice::Auto-detected failed repos at $LEVEL: $FAILED"
+            else
+              echo "::notice::No failed jobs found at $LEVEL in previous run — rebuilding all"
+            fi
+          fi
+      - name: Compute matrices from pipeline.yaml
+        id: matrices
+        run: |
+          pip install --user pyyaml 2>&1 || true
+          RESUME_REPOS="${{ inputs.resume_repos || steps.detect-failed.outputs.repos }}"
+          python3 scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --test-mode="${{ inputs.test_mode }}" >> "$GITHUB_OUTPUT"
+      - name: Compute build flags
+        id: flags
+        run: |
+          FLAGS="--batch-mode -ntp"
+          TEST_MODE="${{ inputs.test_mode }}"
+          if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
+            FLAGS="$FLAGS -DskipTests"
+          fi
+          echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
+          echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
+
+  # Phase 0: Prepare — checkout, submodule update, base module build
+  prepare:
+    name: "Prepare + base build"
+    needs: [read-config, gate, warm-cache]
+    if: ${{ always() && !cancelled() && needs.gate.result == 'success' && inputs.resume_from == '' }}
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
+      OVERUNITY_CACHE_PATH: '~/.m2/repository'
+      DRY_RUN: ${{ inputs.test_mode == 'dry' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth=1 ${{ needs.read-config.outputs.base-modules }}
+          if [ "${{ inputs.submodule_update }}" = "all" ]; then
+            git submodule update --init --depth=1
+          fi
+
+      - name: Check dependency graph for cycles
+        run: python3 scripts/check-cycles.py
+        continue-on-error: true
+
+      - name: Validate pipeline consistency
+        run: python3 scripts/check-pipeline-consistency.py --pipeline "${{ needs.read-config.outputs.pipeline-path }}" || echo "::warning::Pipeline consistency check found issues"
+        continue-on-error: true
+
+      - name: Update submodules
+        run: bash docs/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        timeout-minutes: 5
+
+      - name: Record SHA manifest
+        run: |
+          echo "::group::SHA manifest (pin these to reproduce this build)"
+          git submodule status | sort
+          echo "::endgroup::"
+
+      - name: Set up Java
+        if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          distribution: 'temurin'
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+
+      - name: Restore build cache
+        if: inputs.test_mode != 'dry'
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
+
+      - name: Install base modules
+        if: inputs.test_mode != 'dry'
+        run: |
+          BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
+          for mod in $BASE_MODULES; do
+            if [ -f "$mod/pom.xml" ]; then
+              mvn install -N -f "$mod/pom.xml" --batch-mode -q
+            elif [ -f "$mod/package.json" ]; then
+              npm install --prefix "$mod"
+            fi
+          done
+
+      - name: "Base: build"
+        run: |
+          FIRST_BASE=$(echo "${{ needs.read-config.outputs.base-modules }}" | awk '{print $NF}')
+          if [ -n "$FIRST_BASE" ] && [ -f "$FIRST_BASE/pom.xml" ]; then
+            MVN_COMMON="--batch-mode -ntp"
+            if [ "${{ inputs.test_mode }}" = "skip" ] || [ "${{ inputs.test_mode }}" = "compile" ]; then
+              MVN_COMMON="$MVN_COMMON -DskipTests"
+            fi
+            SKIP_VERIFY=true bash scripts/run-with-progress.sh --parallel "$FIRST_BASE" mvn install -T 1C -f "$FIRST_BASE/pom.xml" $MVN_COMMON ${{ inputs.build_args }}
+          fi
+        timeout-minutes: 20
+
+      - name: Validate produced artifacts
+        if: inputs.test_mode != 'dry'
+        run: |
+          ARTIFACT_PATH="$HOME/.m2/repository/${{ needs.read-config.outputs.artifact-group }}"
+          BAD=0
+          if [ -d "$ARTIFACT_PATH" ]; then
+            while IFS= read -r -d '' jar; do
+              if ! jar tf "$jar" > /dev/null 2>&1; then
+                echo "::error::Corrupt artifact produced: $jar"
+                BAD=$((BAD + 1))
+              fi
+            done < <(find "$ARTIFACT_PATH" -name '*.jar' -print0)
+          fi
+          if [ "$BAD" -gt 0 ]; then exit 1; fi
+
+      - name: Upload base artifacts
+        if: inputs.test_mode != 'dry'
+        uses: actions/upload-artifact@v4
+        with:
+          name: m2-L0-base
+          path: ~/.m2/repository/${{ needs.read-config.outputs.artifact-group }}
+          retention-days: 1
+          compression-level: 1
+
+  # Levels 1-7: data-driven from pipeline.yaml via config job outputs.
+  # Shared build steps live in .github/actions/build-level/action.yml.
+  # To change repo assignments, edit pipeline.yaml — matrices are
+  # computed at runtime by scripts/compute-matrices.py.
+
+  level1:
+    name: "L1: ${{ matrix.name }}"
+    needs: [read-config, config, prepare]
+    if: always() && !cancelled() && (inputs.resume_from == '' || inputs.resume_from == 'L1')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.timeouts).l1 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.config.outputs.matrices).l1 }}
+    env:
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: ./.github/actions/build-level
+        with:
+          repos: ${{ matrix.repos }}
+          level: L1
+          name: ${{ matrix.name }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-token: ${{ secrets.GH_PAT }}
+          dashboard-token: ${{ secrets.DASHBOARD_TOKEN }}
+          build-flags: ${{ needs.config.outputs.build-flags }}
+          build-args: ${{ needs.config.outputs.build-args }}
+          build-extra: ${{ matrix.maven_extra }}
+          test-only: ${{ matrix.test_only || 'false' }}
+          skip-tests: ${{ matrix.skip_tests || 'false' }}
+          scripts-path: scripts
+          build-provider: ${{ needs.read-config.outputs.build-provider }}
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          node-version: ${{ needs.read-config.outputs.node-version }}
+          base-modules: ${{ needs.read-config.outputs.base-modules }}
+          artifact-group: ${{ needs.read-config.outputs.artifact-group }}
+          project-key: ${{ needs.read-config.outputs.project-key }}
+
+  level2:
+    name: "L2: ${{ matrix.name }}"
+    needs: [read-config, config, prepare, level1]
+    if: always() && !cancelled() && (needs.level1.result == 'success' || inputs.resume_from == 'L2')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.timeouts).l2 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.config.outputs.matrices).l2 }}
+    env:
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: ./.github/actions/build-level
+        with:
+          repos: ${{ matrix.repos }}
+          level: L2
+          name: ${{ matrix.name }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-token: ${{ secrets.GH_PAT }}
+          dashboard-token: ${{ secrets.DASHBOARD_TOKEN }}
+          build-flags: ${{ needs.config.outputs.build-flags }}
+          build-args: ${{ needs.config.outputs.build-args }}
+          build-extra: ${{ matrix.maven_extra }}
+          test-only: ${{ matrix.test_only || 'false' }}
+          skip-tests: ${{ matrix.skip_tests || 'false' }}
+          scripts-path: scripts
+          build-provider: ${{ needs.read-config.outputs.build-provider }}
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          node-version: ${{ needs.read-config.outputs.node-version }}
+          base-modules: ${{ needs.read-config.outputs.base-modules }}
+          artifact-group: ${{ needs.read-config.outputs.artifact-group }}
+          project-key: ${{ needs.read-config.outputs.project-key }}
+
+  level3:
+    name: "L3: ${{ matrix.name }}"
+    needs: [read-config, config, prepare, level2]
+    if: always() && !cancelled() && (needs.level2.result == 'success' || inputs.resume_from == 'L3')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.timeouts).l3 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.config.outputs.matrices).l3 }}
+    env:
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: ./.github/actions/build-level
+        with:
+          repos: ${{ matrix.repos }}
+          level: L3
+          name: ${{ matrix.name }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-token: ${{ secrets.GH_PAT }}
+          dashboard-token: ${{ secrets.DASHBOARD_TOKEN }}
+          build-flags: ${{ needs.config.outputs.build-flags }}
+          build-args: ${{ needs.config.outputs.build-args }}
+          build-extra: ${{ matrix.maven_extra }}
+          test-only: ${{ matrix.test_only || 'false' }}
+          skip-tests: ${{ matrix.skip_tests || 'false' }}
+          scripts-path: scripts
+          build-provider: ${{ needs.read-config.outputs.build-provider }}
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          node-version: ${{ needs.read-config.outputs.node-version }}
+          base-modules: ${{ needs.read-config.outputs.base-modules }}
+          artifact-group: ${{ needs.read-config.outputs.artifact-group }}
+          project-key: ${{ needs.read-config.outputs.project-key }}
+
+  level4:
+    name: "L4: ${{ matrix.name }}"
+    needs: [read-config, config, prepare, level3]
+    if: always() && !cancelled() && (needs.level3.result == 'success' || inputs.resume_from == 'L4')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.timeouts).l4 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.config.outputs.matrices).l4 }}
+    env:
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: ./.github/actions/build-level
+        with:
+          repos: ${{ matrix.repos }}
+          level: L4
+          name: ${{ matrix.name }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-token: ${{ secrets.GH_PAT }}
+          dashboard-token: ${{ secrets.DASHBOARD_TOKEN }}
+          build-flags: ${{ needs.config.outputs.build-flags }}
+          build-args: ${{ needs.config.outputs.build-args }}
+          build-extra: ${{ matrix.maven_extra }}
+          test-only: ${{ matrix.test_only || 'false' }}
+          skip-tests: ${{ matrix.skip_tests || 'false' }}
+          scripts-path: scripts
+          build-provider: ${{ needs.read-config.outputs.build-provider }}
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          node-version: ${{ needs.read-config.outputs.node-version }}
+          base-modules: ${{ needs.read-config.outputs.base-modules }}
+          artifact-group: ${{ needs.read-config.outputs.artifact-group }}
+          project-key: ${{ needs.read-config.outputs.project-key }}
+
+  level5:
+    name: "L5: ${{ matrix.name }}"
+    needs: [read-config, config, prepare, level4]
+    if: always() && !cancelled() && (needs.level4.result == 'success' || inputs.resume_from == 'L5')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.timeouts).l5 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.config.outputs.matrices).l5 }}
+    env:
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: ./.github/actions/build-level
+        with:
+          repos: ${{ matrix.repos }}
+          level: L5
+          name: ${{ matrix.name }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-token: ${{ secrets.GH_PAT }}
+          dashboard-token: ${{ secrets.DASHBOARD_TOKEN }}
+          build-flags: ${{ needs.config.outputs.build-flags }}
+          build-args: ${{ needs.config.outputs.build-args }}
+          build-extra: ${{ matrix.maven_extra }}
+          pom-overrides: ${{ matrix.pom_overrides || '{}' }}
+          test-only: ${{ matrix.test_only || 'false' }}
+          skip-tests: ${{ matrix.skip_tests || 'false' }}
+          scripts-path: scripts
+          build-provider: ${{ needs.read-config.outputs.build-provider }}
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          node-version: ${{ needs.read-config.outputs.node-version }}
+          base-modules: ${{ needs.read-config.outputs.base-modules }}
+          artifact-group: ${{ needs.read-config.outputs.artifact-group }}
+          project-key: ${{ needs.read-config.outputs.project-key }}
+
+  level6:
+    name: "L6: ${{ matrix.name }}"
+    needs: [read-config, config, prepare, level5]
+    if: always() && !cancelled() && (needs.level5.result == 'success' || inputs.resume_from == 'L6')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.timeouts).l6 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.config.outputs.matrices).l6 }}
+    env:
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: ./.github/actions/build-level
+        with:
+          repos: ${{ matrix.repos }}
+          level: L6
+          name: ${{ matrix.name }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-token: ${{ secrets.GH_PAT }}
+          dashboard-token: ${{ secrets.DASHBOARD_TOKEN }}
+          build-flags: ${{ needs.config.outputs.build-flags }}
+          build-args: ${{ needs.config.outputs.build-args }}
+          build-extra: ${{ matrix.maven_extra }}
+          test-only: ${{ matrix.test_only || 'false' }}
+          skip-tests: ${{ matrix.skip_tests || 'false' }}
+          scripts-path: scripts
+          build-provider: ${{ needs.read-config.outputs.build-provider }}
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          node-version: ${{ needs.read-config.outputs.node-version }}
+          base-modules: ${{ needs.read-config.outputs.base-modules }}
+          artifact-group: ${{ needs.read-config.outputs.artifact-group }}
+          project-key: ${{ needs.read-config.outputs.project-key }}
+
+  level7:
+    name: "L7: ${{ matrix.name }}"
+    needs: [read-config, config, prepare, level6]
+    if: always() && !cancelled() && needs.level6.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.timeouts).l7 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.config.outputs.matrices).l7 }}
+    env:
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: ./.github/actions/build-level
+        with:
+          repos: ${{ matrix.repos }}
+          level: L7
+          name: ${{ matrix.name }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-token: ${{ secrets.GH_PAT }}
+          dashboard-token: ${{ secrets.DASHBOARD_TOKEN }}
+          build-flags: ${{ needs.config.outputs.build-flags }}
+          build-args: ${{ needs.config.outputs.build-args }}
+          test-only: ${{ matrix.test_only || 'false' }}
+          skip-tests: ${{ matrix.skip_tests || 'false' }}
+          scripts-path: scripts
+          build-provider: ${{ needs.read-config.outputs.build-provider }}
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          node-version: ${{ needs.read-config.outputs.node-version }}
+          base-modules: ${{ needs.read-config.outputs.base-modules }}
+          artifact-group: ${{ needs.read-config.outputs.artifact-group }}
+          project-key: ${{ needs.read-config.outputs.project-key }}
+
+  # Finalize — dashboard + pointer advance
+  finalize:
+    name: "Finalize"
+    needs: [read-config, config, prepare, level1, level2, level3, level4, level5, level6, level7]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
+      OVERUNITY_CACHE_PATH: '~/.m2/repository'
+      OVERUNITY_PUBLISH_REPO: ${{ needs.read-config.outputs.publish-repo }}
+      OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Configure git
+        run: |
+          git config user.email "github-actions@github.com"
+          git config user.name "GitHub Actions"
+      - name: Update submodules
+        run: bash docs/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        timeout-minutes: 5
+      - name: Compute build result
+        id: result
+        if: always()
+        run: |
+          BUILD_OK=true
+          CANCELLED=false
+          for result in "${{ needs.prepare.result }}" "${{ needs.level1.result }}" "${{ needs.level2.result }}" "${{ needs.level3.result }}" "${{ needs.level4.result }}" "${{ needs.level5.result }}" "${{ needs.level6.result }}" "${{ needs.level7.result }}"; do
+            if [ "$result" = "failure" ]; then
+              BUILD_OK=false
+              break
+            fi
+            if [ "$result" = "cancelled" ]; then
+              CANCELLED=true
+              BUILD_OK=false
+            fi
+          done
+          echo "build_ok=$BUILD_OK" >> "$GITHUB_OUTPUT"
+          echo "cancelled=$CANCELLED" >> "$GITHUB_OUTPUT"
+          echo "Build result: build_ok=$BUILD_OK cancelled=$CANCELLED"
+      - name: Finalize CI dashboard
+        if: always() && steps.result.outputs.cancelled != 'true' && needs.read-config.outputs.dashboard-url != ''
+        run: |
+          if [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
+            bash scripts/update-progress.sh finish success || true
+          else
+            bash scripts/update-progress.sh finish failure || true
+          fi
+      - name: Advance submodule pointers
+        if: steps.result.outputs.build_ok == 'true'
+        run: |
+          git add -u
+          git diff --staged --quiet || {
+            git commit -m "chore: advance pointers to verified main SHAs (overunity)"
+            git pull --rebase origin main || true
+            git push
+          }
+      - name: Restore snapshot cache baseline
+        if: steps.result.outputs.build_ok == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository/${{ needs.read-config.outputs.artifact-group }}
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+      - name: Download all build artifacts for cache
+        if: steps.result.outputs.build_ok == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "m2-*"
+          path: ~/.m2/repository/${{ needs.read-config.outputs.artifact-group }}
+          merge-multiple: true
+        continue-on-error: true
+      - name: Count artifacts for publish
+        if: steps.result.outputs.build_ok == 'true'
+        id: artifacts
+        run: |
+          ARTIFACT_PATH="$HOME/.m2/repository/${{ needs.read-config.outputs.artifact-group }}"
+          COUNT=$(find "$ARTIFACT_PATH" -name '*.jar' 2>/dev/null | wc -l | tr -d ' ')
+          echo "jar_count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "::notice::Artifact count: $COUNT JARs in cache"
+      - name: Delete old snapshot cache
+        if: steps.result.outputs.build_ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: gh cache delete "${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest" --repo ${{ github.repository }} 2>/dev/null || true
+      - name: Save project snapshot cache
+        if: steps.result.outputs.build_ok == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository/${{ needs.read-config.outputs.artifact-group }}
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+      - name: Publish artifacts
+        if: steps.result.outputs.build_ok == 'true' && needs.read-config.outputs.publish-target != 'none' && needs.read-config.outputs.publish-target != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: bash scripts/publish-packages.sh
+        continue-on-error: true
+      - name: Build summary
+        if: always()
+        run: |
+          {
+            echo "# Overunity Reactor"
+            echo ""
+            echo "_$(date -u '+%Y-%m-%d %H:%M UTC') | Tests: \`${{ inputs.test_mode }}\` | Resume: \`${{ inputs.resume_from || 'none' }}\`_"
+            echo ""
+            if [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
+              echo "✅ **Reactor build passed — pointers advanced.**"
+            else
+              echo "❌ **Reactor build failed — pointers unchanged.**"
+            fi
+            echo ""
+            echo "## SHA Manifest"
+            echo '```'
+            git submodule status | sort
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Auto-retry on transient failure
+        if: steps.result.outputs.build_ok != 'true' && inputs.retry_count < 2
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          JOB_RESULTS: >-
+            level7=${{ needs.level7.result }}
+            level6=${{ needs.level6.result }}
+            level5=${{ needs.level5.result }}
+            level4=${{ needs.level4.result }}
+            level3=${{ needs.level3.result }}
+            level2=${{ needs.level2.result }}
+            level1=${{ needs.level1.result }}
+        run: bash scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.test_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
