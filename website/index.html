@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overunity — More CI than you put in</title>
+  <meta name="description" content="Multi-repo CI orchestrator for GitHub Actions. Parallel pipelines, self-healing builds, live dashboard. Zero infrastructure cost.">
+  <meta property="og:title" content="Overunity — More CI than you put in">
+  <meta property="og:description" content="Multi-repo CI orchestrator for GitHub Actions. Parallel pipelines, self-healing builds, live dashboard. Zero infrastructure cost.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mdproctor.github.io/overunity/">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- NAV -->
+<header class="nav">
+  <a href="/" class="nav-brand"><span class="zap">&#9889;</span> overunity</a>
+  <ul class="nav-links">
+    <li><a href="#features">Features</a></li>
+    <li><a href="#how-it-works">How It Works</a></li>
+    <li><a href="#plugins">Plugins</a></li>
+    <li><a href="docs/">Docs</a></li>
+    <li><a href="https://github.com/mdproctor/overunity">GitHub</a></li>
+  </ul>
+  <button class="hamburger" onclick="document.querySelector('.nav-links').classList.toggle('open')">&#9776;</button>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <h1 class="hero-tagline">More <span class="highlight">CI</span> than you put in.</h1>
+  <p class="hero-subtitle">
+    Multi-repo CI orchestrator for GitHub Actions. Parallel pipelines,
+    self-healing builds, live dashboard. Zero infrastructure cost.
+  </p>
+  <div class="hero-ctas">
+    <a href="docs/" class="btn btn-primary">Get Started</a>
+    <a href="https://github.com/mdproctor/overunity" class="btn btn-secondary">View on GitHub</a>
+  </div>
+  <div class="hero-code">
+    <div class="terminal-bar">
+      <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+      <span style="margin-left: 0.5rem">.github/workflows/ci.yml</span>
+    </div>
+    <pre><code><span style="color:#8b949e"># That's it. Three lines.</span>
+<span style="color:#f0883e">name:</span> CI
+<span style="color:#f0883e">on:</span> [push]
+<span style="color:#f0883e">jobs:</span>
+  <span style="color:#f0883e">build:</span>
+    <span style="color:#f0883e">uses:</span> mdproctor/overunity/.github/workflows/reactor.yml@v1
+    <span style="color:#f0883e">secrets:</span> inherit</code></pre>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section id="how-it-works">
+  <h2><span class="accent">//</span> How it works</h2>
+  <p class="section-subtitle">Three files. Push. Done.</p>
+  <div class="steps">
+    <div class="step">
+      <div class="step-number">01 &mdash; CONFIGURE</div>
+      <h3>overunity.yaml</h3>
+      <p>Describe your build: provider, dashboard, publish strategy. Everything else is auto-discovered.</p>
+      <pre><code><span style="color:#f0883e">build:</span>
+  <span style="color:#f0883e">provider:</span> maven
+  <span style="color:#f0883e">java-version:</span> '22'
+  <span style="color:#f0883e">base-modules:</span> [parent, platform]
+  <span style="color:#f0883e">artifact-group:</span> io/myorg</code></pre>
+    </div>
+    <div class="step">
+      <div class="step-number">02 &mdash; DEFINE TOPOLOGY</div>
+      <h3>pipeline.yaml</h3>
+      <p>Declare your dependency levels. Repos at the same level build in parallel.</p>
+      <pre><code><span style="color:#f0883e">levels:</span>
+  - <span style="color:#f0883e">id:</span> L0
+    <span style="color:#f0883e">stacks:</span> [[platform]]
+  - <span style="color:#f0883e">id:</span> L1
+    <span style="color:#f0883e">stacks:</span>
+      - [ledger, eidos]
+      - [connectors]</code></pre>
+    </div>
+    <div class="step">
+      <div class="step-number">03 &mdash; PUSH</div>
+      <h3>Overunity runs</h3>
+      <p>Parallel builds across levels. Self-healing on infrastructure failures. Resume from where it failed. Live dashboard.</p>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURES -->
+<section id="features">
+  <h2><span class="accent">//</span> Features</h2>
+  <p class="section-subtitle">Battle-tested on a 30+ repo, 90,000+ test pipeline.</p>
+  <div class="features">
+    <div class="feature">
+      <div class="feature-icon">&#9881;</div>
+      <h3>Parallel Pipelines</h3>
+      <p>Dependency-aware levels. Repos at the same depth build simultaneously. Topological sort into optimal parallel execution.</p>
+    </div>
+    <div class="feature">
+      <div class="feature-icon">&#128737;</div>
+      <h3>Self-Healing</h3>
+      <p>Corrupt artifacts, CDN failures, network issues, OOM, disk space, lock contention &mdash; diagnosed and repaired automatically. Only real code failures stop the build.</p>
+    </div>
+    <div class="feature">
+      <div class="feature-icon">&#9654;</div>
+      <h3>Resume</h3>
+      <p>Per-repo resume with auto-detect. Only rebuild what failed. Self-healing resume maps errors to their upstream source level.</p>
+    </div>
+    <div class="feature">
+      <div class="feature-icon">&#128200;</div>
+      <h3>Live Dashboard</h3>
+      <p>Real-time build visualization &mdash; per-repo status, test counts, timing, LOC. Pluggable backends: Cloudflare or GitHub Pages.</p>
+    </div>
+    <div class="feature">
+      <div class="feature-icon">&#128268;</div>
+      <h3>6 Build Providers</h3>
+      <p>Maven, npm, Gradle, Rust, .NET, custom. Each is a drop-in folder with 12 shell functions. Add your own in minutes.</p>
+    </div>
+    <div class="feature">
+      <div class="feature-icon">&#128225;</div>
+      <h3>Event System</h3>
+      <p>Subscribe at any granularity &mdash; build, phase, repo. Webhook push, Cloudflare KV poll, or GitHub Artifacts. LLM-ready monitoring.</p>
+    </div>
+  </div>
+</section>
+
+<!-- PLUGINS -->
+<section id="plugins">
+  <h2><span class="accent">//</span> Plugin Architecture</h2>
+  <p class="section-subtitle">Four extension points. Each is a drop-in folder.</p>
+  <div class="plugin-grid">
+    <div class="plugin-card">
+      <h4>Build Providers</h4>
+      <div class="plugin-tags">
+        <span class="plugin-tag">maven</span>
+        <span class="plugin-tag">npm</span>
+        <span class="plugin-tag">gradle</span>
+        <span class="plugin-tag">rust</span>
+        <span class="plugin-tag">dotnet</span>
+        <span class="plugin-tag">custom</span>
+      </div>
+    </div>
+    <div class="plugin-card">
+      <h4>Dashboard</h4>
+      <div class="plugin-tags">
+        <span class="plugin-tag">cloudflare</span>
+        <span class="plugin-tag">github-pages</span>
+        <span class="plugin-tag">none</span>
+      </div>
+    </div>
+    <div class="plugin-card">
+      <h4>Publish</h4>
+      <div class="plugin-tags">
+        <span class="plugin-tag">github-pages</span>
+        <span class="plugin-tag">r2</span>
+        <span class="plugin-tag">none</span>
+      </div>
+    </div>
+    <div class="plugin-card">
+      <h4>Events</h4>
+      <div class="plugin-tags">
+        <span class="plugin-tag">cloudflare-kv</span>
+        <span class="plugin-tag">webhook</span>
+        <span class="plugin-tag">github-artifacts</span>
+        <span class="plugin-tag">none</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout">
+    <h3>&#128176; Zero infrastructure cost</h3>
+    <p>Runs entirely on GitHub Actions free runners and Cloudflare's free tier. No servers, no subscriptions, no per-seat pricing.</p>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <div>Apache 2.0 &middot; Created by Mark Proctor</div>
+  <div class="footer-links">
+    <a href="https://github.com/mdproctor/overunity">GitHub</a>
+    <a href="docs/">Documentation</a>
+    <a href="https://github.com/mdproctor/overunity/issues">Issues</a>
+  </div>
+</footer>
+
+</body>
+</html>

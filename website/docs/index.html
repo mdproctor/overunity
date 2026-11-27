@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation — Overunity</title>
+  <meta name="description" content="Overunity documentation — configuration, providers, backends, self-healing, architecture.">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<!-- NAV -->
+<header class="nav">
+  <a href="../" class="nav-brand"><span class="zap">&#9889;</span> overunity</a>
+  <ul class="nav-links">
+    <li><a href="../#features">Features</a></li>
+    <li><a href="./" class="active">Docs</a></li>
+    <li><a href="https://github.com/mdproctor/overunity">GitHub</a></li>
+  </ul>
+  <button class="hamburger" onclick="document.querySelector('.docs-sidebar').classList.toggle('open')">&#9776;</button>
+</header>
+
+<div class="docs-layout">
+
+  <!-- SIDEBAR -->
+  <aside class="docs-sidebar">
+    <nav>
+      <ul>
+        <li><a href="#getting-started" class="active">Getting Started</a></li>
+        <li><a href="#configuration">Configuration</a></li>
+        <li><a href="#pipeline-format">Pipeline Format</a></li>
+        <li>
+          <div class="section-label">Providers</div>
+          <ul>
+            <li><a href="#providers">Overview</a></li>
+            <li><a href="#provider-maven">Maven</a></li>
+            <li><a href="#provider-npm">npm / TypeScript</a></li>
+            <li><a href="#provider-gradle">Gradle</a></li>
+            <li><a href="#provider-rust">Rust</a></li>
+            <li><a href="#provider-dotnet">.NET / C#</a></li>
+            <li><a href="#provider-custom">Custom</a></li>
+          </ul>
+        </li>
+        <li>
+          <div class="section-label">Backends</div>
+          <ul>
+            <li><a href="#dashboard-backends">Dashboard</a></li>
+            <li><a href="#cloudflare-dashboard">Cloudflare</a></li>
+            <li><a href="#publish-backends">Publish</a></li>
+            <li><a href="#events-backends">Events</a></li>
+          </ul>
+        </li>
+        <li><a href="#self-healing">Self-Healing</a></li>
+        <li><a href="#architecture">Architecture</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <!-- CONTENT -->
+  <main class="docs-content">
+
+    <!-- GETTING STARTED -->
+    <h1 id="getting-started">Getting Started</h1>
+    <p>Overunity orchestrates CI for multi-repo projects on GitHub Actions. You define your repo topology, pick a build provider, and push. Overunity handles parallel execution, caching, self-healing, resume, dashboard, and artifact publishing.</p>
+
+    <h3>Step 1: Add the workflow</h3>
+    <p>Create <code>.github/workflows/ci.yml</code> in your repo:</p>
+    <pre><code>name: CI
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@v1
+    with:
+      config_path: overunity.yaml
+    secrets: inherit</code></pre>
+
+    <h3>Step 2: Write your config</h3>
+    <p>Create <code>overunity.yaml</code> at the repo root:</p>
+
+    <h4>Maven project</h4>
+    <pre><code>org: myorg
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: [parent, platform]
+  artifact-group: io/myorg
+pipeline: pipeline.yaml</code></pre>
+
+    <h4>TypeScript / npm project</h4>
+    <pre><code>org: myorg
+build:
+  provider: npm
+  node-version: '22'
+pipeline: pipeline.yaml</code></pre>
+
+    <h4>Rust project</h4>
+    <pre><code>org: myorg
+build:
+  provider: rust
+pipeline: pipeline.yaml</code></pre>
+
+    <h3>Step 3: Define your pipeline</h3>
+    <p>Create <code>pipeline.yaml</code> describing your dependency levels:</p>
+    <pre><code>levels:
+  - id: L0
+    stacks:
+      - [core-lib]
+
+  - id: L1
+    resume: true
+    stacks:
+      - [api-client, utils]
+      - [data-layer]
+
+  - id: L2
+    stacks:
+      - [web-app]
+      - [mobile-api]</code></pre>
+
+    <p>Push. Overunity discovers the topology, computes parallel matrices, and runs your builds.</p>
+
+    <!-- CONFIGURATION -->
+    <h2 id="configuration">Configuration</h2>
+    <p>The <code>overunity.yaml</code> file is the single configuration file. Everything is optional except <code>pipeline</code>.</p>
+
+    <pre><code>org: myorg                          # GitHub org name
+
+build:
+  provider: maven                    # maven | npm | gradle | rust | dotnet | custom
+  java-version: '22'                 # For maven/gradle providers
+  node-version: '22'                 # For npm provider
+  base-modules:                      # Modules installed before level builds
+    - parent
+    - platform
+  artifact-group: io/myorg           # Artifact namespace for caching
+
+pipeline: pipeline.yaml              # Path to topology file
+
+dashboard:
+  backend: cloudflare                # cloudflare | github-pages | none
+  url: https://my-ci.workers.dev     # Worker URL (cloudflare)
+  token-secret: CI_DASHBOARD_TOKEN   # GitHub secret name for auth
+
+publish:
+  target: github-pages               # github-pages | r2 | none
+  format: maven                      # maven | npm | generic
+  repo: myorg/packages               # Target repo (github-pages)
+  url: https://packages.myorg.com    # Worker URL (r2)
+  token-secret: R2_TOKEN             # Secret name for publish auth
+  repos: [core, api, engine]         # Which repos to publish (default: all)
+
+events:
+  backend: cloudflare-kv             # cloudflare-kv | webhook | github-artifacts | none
+  subscribers:                       # Webhook subscribers (webhook backend)
+    - name: failure-alert
+      url: https://my-webhook.com/ci
+      filter: "*.failure"
+
+overrides:                           # Per-repo overrides
+  legacy-service:
+    pom: server/pom.xml              # Non-standard build file path
+    skip_tests: true
+    timeout: 60                      # Minutes</code></pre>
+
+    <!-- PIPELINE FORMAT -->
+    <h2 id="pipeline-format">Pipeline Format</h2>
+    <p><code>pipeline.yaml</code> declares your build topology. Each level runs after the previous level completes. Repos within a level build in parallel.</p>
+
+    <h3>Level structure</h3>
+    <table>
+      <tr><th>Field</th><th>Type</th><th>Description</th></tr>
+      <tr><td><code>id</code></td><td>string</td><td>Level identifier (L0, L1, L2, ...)</td></tr>
+      <tr><td><code>stacks</code></td><td>list</td><td>Groups of repos to build in parallel</td></tr>
+      <tr><td><code>resume</code></td><td>bool</td><td>Allow resuming from this level on failure</td></tr>
+      <tr><td><code>timeout</code></td><td>int</td><td>Build timeout in minutes (default: 30)</td></tr>
+      <tr><td><code>maven_extra</code></td><td>map</td><td>Per-repo extra build args</td></tr>
+      <tr><td><code>names</code></td><td>map</td><td>Display name overrides</td></tr>
+      <tr><td><code>pom</code></td><td>map</td><td>Build file path overrides</td></tr>
+      <tr><td><code>test_slices</code></td><td>int/list</td><td>Split tests across parallel jobs</td></tr>
+    </table>
+
+    <h3>Stack types</h3>
+    <p><strong>Simple list</strong> &mdash; repos build sequentially within the stack, stacks run in parallel:</p>
+    <pre><code>stacks:
+  - [ledger, eidos]       # sequential within stack
+  - [connectors]          # parallel with above
+  - [worker, pages]</code></pre>
+
+    <p><strong>Object stack</strong> &mdash; for extra config per stack:</p>
+    <pre><code>stacks:
+  - repos: [work]
+    test_slices: 2         # auto-distribute tests across 2 jobs</code></pre>
+
+    <h3>Auto test slicing</h3>
+    <p>Large repos can split tests across parallel jobs. Set <code>test_slices</code> to an integer for auto-distribution, or a list for manual assignment:</p>
+    <pre><code># Auto: overunity discovers modules and distributes
+test_slices: 3
+
+# Manual: explicit module assignment
+test_slices:
+  - name: tests-a
+    modules: "api,core,client"
+  - name: tests-b
+    modules: "rest,queues,reports"</code></pre>
+
+    <!-- PROVIDERS -->
+    <h2 id="providers">Build Providers</h2>
+    <p>A provider is a folder at <code>scripts/providers/&lt;name&gt;/provider.sh</code> that exports shell functions. The orchestration layer sources the provider and calls these functions to build, test, cache, and heal.</p>
+
+    <h3>Provider interface</h3>
+    <table>
+      <tr><th>Function</th><th>Purpose</th></tr>
+      <tr><td><code>provider_build_cmd</code></td><td>Build command for a repo</td></tr>
+      <tr><td><code>provider_test_cmd</code></td><td>Test command for a repo</td></tr>
+      <tr><td><code>provider_skip_tests_flag</code></td><td>Flag to skip tests</td></tr>
+      <tr><td><code>provider_build_file</code></td><td>Default build file name</td></tr>
+      <tr><td><code>provider_cache_paths</code></td><td>Paths to cache between runs</td></tr>
+      <tr><td><code>provider_cache_key_files</code></td><td>Files that determine cache key</td></tr>
+      <tr><td><code>provider_artifact_paths</code></td><td>Paths to upload between levels</td></tr>
+      <tr><td><code>provider_artifact_extensions</code></td><td>File extensions to track</td></tr>
+      <tr><td><code>provider_validate_artifacts</code></td><td>Validate build outputs</td></tr>
+      <tr><td><code>provider_install_base</code></td><td>Install base/parent modules</td></tr>
+      <tr><td><code>provider_code_failure_patterns</code></td><td>Grep pattern for code failures</td></tr>
+      <tr><td><code>provider_test_failure_patterns</code></td><td>Grep pattern for test failures</td></tr>
+      <tr><td><code>provider_warm_cache_cmd</code></td><td>Pre-download dependencies</td></tr>
+    </table>
+
+    <h3 id="provider-maven">Maven</h3>
+    <p>Full production provider. Includes self-healing for Jandex indexes and <code>.lastUpdated</code> markers. <code>heal_resume.py</code> maps <code>ClassNotFoundException</code> to upstream source repos.</p>
+    <pre><code>build:
+  provider: maven
+  java-version: '22'
+  base-modules: [parent, platform]
+  artifact-group: io/myorg</code></pre>
+
+    <h3 id="provider-npm">npm / TypeScript</h3>
+    <pre><code>build:
+  provider: npm
+  node-version: '22'</code></pre>
+    <table>
+      <tr><th>Function</th><th>Value</th></tr>
+      <tr><td>build_cmd</td><td><code>npm run build --prefix $repo</code></td></tr>
+      <tr><td>test_cmd</td><td><code>npm test --prefix $repo</code></td></tr>
+      <tr><td>cache_paths</td><td><code>node_modules</code></td></tr>
+      <tr><td>build_file</td><td><code>package.json</code></td></tr>
+      <tr><td>code_failure</td><td><code>error TS|ERR!</code></td></tr>
+      <tr><td>test_failure</td><td><code>FAIL|Tests:.*failed</code></td></tr>
+    </table>
+
+    <h3 id="provider-gradle">Gradle</h3>
+    <pre><code>build:
+  provider: gradle
+  java-version: '22'</code></pre>
+
+    <h3 id="provider-rust">Rust</h3>
+    <pre><code>build:
+  provider: rust</code></pre>
+    <table>
+      <tr><th>Function</th><th>Value</th></tr>
+      <tr><td>build_cmd</td><td><code>cargo build --manifest-path $repo/Cargo.toml</code></td></tr>
+      <tr><td>test_cmd</td><td><code>cargo test --manifest-path $repo/Cargo.toml</code></td></tr>
+      <tr><td>cache_paths</td><td><code>~/.cargo/registry ~/.cargo/git target</code></td></tr>
+      <tr><td>build_file</td><td><code>Cargo.toml</code></td></tr>
+      <tr><td>warm_cache</td><td><code>cargo fetch</code></td></tr>
+    </table>
+
+    <h3 id="provider-dotnet">.NET / C#</h3>
+    <pre><code>build:
+  provider: dotnet</code></pre>
+    <table>
+      <tr><th>Function</th><th>Value</th></tr>
+      <tr><td>build_cmd</td><td><code>dotnet build --configuration Release</code></td></tr>
+      <tr><td>test_cmd</td><td><code>dotnet test --configuration Release --no-build</code></td></tr>
+      <tr><td>cache_paths</td><td><code>~/.nuget/packages</code></td></tr>
+      <tr><td>build_file</td><td><code>*.csproj</code></td></tr>
+      <tr><td>code_failure</td><td><code>Build FAILED|error CS|error FS</code></td></tr>
+    </table>
+
+    <h3 id="provider-custom">Custom</h3>
+    <p>Escape hatch for any build system. All commands come from environment variables:</p>
+    <pre><code>build:
+  provider: custom
+  custom:
+    build-cmd: "make -C {repo}"
+    test-cmd: "make -C {repo} test"
+    cache-paths: ".cache"</code></pre>
+
+    <h3>Writing a new provider</h3>
+    <ol>
+      <li>Create <code>scripts/providers/&lt;name&gt;/provider.sh</code></li>
+      <li>Implement all functions from the interface table</li>
+      <li>Set <code>build.provider: &lt;name&gt;</code> in <code>overunity.yaml</code></li>
+    </ol>
+
+    <!-- DASHBOARD BACKENDS -->
+    <h2 id="dashboard-backends">Dashboard Backends</h2>
+    <p>The dashboard stores build progress (phases, timing, test counts) and serves it to a live frontend. Each backend is a folder at <code>scripts/backends/dashboard/&lt;name&gt;/backend.sh</code>.</p>
+
+    <table>
+      <tr><th>Backend</th><th>Storage</th><th>Real-time</th><th>Cost</th><th>Setup</th></tr>
+      <tr><td><code>cloudflare</code></td><td>KV namespace</td><td>Yes (15s cache)</td><td>Free tier</td><td>Deploy Worker</td></tr>
+      <tr><td><code>github-pages</code></td><td>JSON in git repo</td><td>No (polling)</td><td>Free</td><td>None</td></tr>
+      <tr><td><code>none</code></td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>None</td></tr>
+    </table>
+
+    <!-- CLOUDFLARE DASHBOARD (FULL) -->
+    <h2 id="cloudflare-dashboard">Cloudflare Dashboard Backend</h2>
+    <p>The recommended dashboard backend. A Cloudflare Worker + KV store handles progress data, event emission, run ownership, and GitHub API proxying &mdash; all within Cloudflare's free tier.</p>
+
+    <h3>Deploy the Worker</h3>
+    <pre><code>cd scripts/backends/dashboard/cloudflare/worker
+npm install
+npx wrangler kv namespace create "DASHBOARD"
+# Copy the namespace ID into wrangler.toml
+npx wrangler deploy
+npx wrangler secret put WRITE_TOKEN
+# Paste your CI_DASHBOARD_TOKEN value</code></pre>
+
+    <p>Then set your config:</p>
+    <pre><code>dashboard:
+  backend: cloudflare
+  url: https://your-worker.workers.dev
+  token-secret: CI_DASHBOARD_TOKEN</code></pre>
+
+    <h3>Free-tier techniques</h3>
+    <p>The Worker is designed to stay within Cloudflare's free tier limits. Here's every technique used:</p>
+
+    <h4>1. TTL-based expiry instead of deletes</h4>
+    <p>Phase files (<code>phase-{runId}-{name}</code>) accumulate per build. The original design deleted them in the finalize step &mdash; 32+ deletes per build. With multiple builds per day, this hit the 1,000 delete/day limit.</p>
+    <p><strong>Fix:</strong> All phase file PUTs include <code>expirationTtl: 86400</code>. They self-expire after 24 hours. The DELETE endpoint was removed entirely.</p>
+    <pre><code>const kvOptions = key.startsWith('phase-') ? { expirationTtl: 86400 } : {};
+await env.KV.put(key, body, kvOptions);</code></pre>
+
+    <h4>2. Parallel-safe phase files</h4>
+    <p>Multiple parallel jobs (e.g., 5 L6 jobs) can't safely read-modify-write a shared progress KV key &mdash; race conditions corrupt data.</p>
+    <p><strong>Fix:</strong> Each phase writes its OWN KV key. The Worker merges them on read:</p>
+    <pre><code>// On GET /progress: merge phase files into base progress
+const phases = data.current.phases.filter(p => p.status !== 'success');
+await Promise.all(phases.map(async p => {
+    const phaseKey = `phase-${runId}-${p.name.toLowerCase()}`;
+    const pd = await env.KV.get(phaseKey);
+    if (pd) Object.assign(match, JSON.parse(pd));
+}));</code></pre>
+    <p>This turns N parallel writes into N independent KV PUTs (no contention) and one read-time merge.</p>
+
+    <h4>3. Worker-side response caching</h4>
+    <p>The dashboard polls every 10 seconds. 6 users watching = 86,400 KV reads/day just from polling.</p>
+    <p><strong>Fix:</strong> Worker caches GET responses using Cloudflare's Cache API. Cache TTL is 15 seconds. PUT operations invalidate the cache:</p>
+    <pre><code>// GET: check cache first
+const cached = await cache.match(cacheKey);
+if (cached) return cached;
+// ... read from KV, build response ...
+await cache.put(cacheKey, response.clone());
+
+// PUT: invalidate cache
+await cache.delete(new Request(progressUrl));</code></pre>
+    <p>Most dashboard polls hit the cache (0 KV reads). KV is only read after a PUT invalidation.</p>
+
+    <h4>4. Run ID ownership enforcement</h4>
+    <p>When a new build starts, the old build's in-flight requests arrive AFTER the new build's init &mdash; corrupting the new build's data.</p>
+    <p><strong>Fix:</strong> Worker enforces ownership via <code>X-Run-Id</code> header. Init writes (<code>X-Init: true</code>) always succeed. All other writes must match the current owner or get rejected with 409:</p>
+    <pre><code>if (runId && !isInit) {
+    const ownerRunId = p?.current?.run_id;
+    if (parseInt(runId) !== ownerRunId) {
+        return new Response(
+            JSON.stringify({ error: 'stale_run' }),
+            { status: 409 }
+        );
+    }
+}</code></pre>
+
+    <h4>5. Batch init payload</h4>
+    <p>Initializing 32 phases as individual writes = 32 KV writes just for init.</p>
+    <p><strong>Fix:</strong> <code>init-dashboard.py</code> builds the entire progress object (current build + all phases + history) as one JSON blob. Single KV PUT:</p>
+    <pre><code>python3 scripts/init-dashboard.py \
+    --run-id $RUN_ID --run-url "$RUN_URL" \
+    --commit "${GITHUB_SHA:0:7}" \
+    --pipeline pipeline.yaml \
+    --old-progress /tmp/old-progress.json \
+    > /tmp/dashboard-init.json
+
+# One write instead of 32
+curl -X PUT "$WORKER_URL/progress" -d @/tmp/dashboard-init.json</code></pre>
+
+    <h4>6. Event log in a single KV key</h4>
+    <p>Events are appended to a single KV key <code>event-log</code> (JSON array, capped at 500 entries, 24h TTL):</p>
+    <pre><code>async function emitEvent(env, type, data) {
+    const events = JSON.parse(
+        await env.KV.get('event-log') || '[]'
+    );
+    events.push({ type, ts: Date.now(), ...data });
+    if (events.length > 500) events.splice(0, events.length - 500);
+    await env.KV.put('event-log',
+        JSON.stringify(events),
+        { expirationTtl: 86400 }
+    );
+}</code></pre>
+
+    <h4>Daily budget</h4>
+    <table>
+      <tr><th>Operation</th><th>Per build</th><th>10 builds/day</th><th>Free limit</th></tr>
+      <tr><td>Init PUT (progress)</td><td>1</td><td>10 writes</td><td rowspan="4">1,000 writes/day</td></tr>
+      <tr><td>Phase file PUTs</td><td>~64</td><td>640 writes</td></tr>
+      <tr><td>Event emissions</td><td>~35</td><td>350 writes</td></tr>
+      <tr><td><strong>Total writes</strong></td><td></td><td><strong>1,000</strong></td></tr>
+      <tr><td>Cache-miss GETs</td><td>~100</td><td>~1,000 reads</td><td>100,000 reads/day</td></tr>
+      <tr><td>Deletes</td><td>0</td><td>0</td><td>1,000/day</td></tr>
+    </table>
+
+    <!-- PUBLISH BACKENDS -->
+    <h2 id="publish-backends">Publish Backends</h2>
+    <p>Publish uploads verified-green artifacts after a successful build. Each backend is a folder at <code>scripts/backends/publish/&lt;name&gt;/backend.sh</code>.</p>
+
+    <table>
+      <tr><th>Backend</th><th>Method</th><th>Cost</th><th>Setup</th></tr>
+      <tr><td><code>github-pages</code></td><td>Orphan push to repo</td><td>Free</td><td>Set <code>publish.repo</code></td></tr>
+      <tr><td><code>r2</code></td><td>PUT to Cloudflare R2</td><td>Free tier</td><td>Deploy R2 Worker</td></tr>
+      <tr><td><code>none</code></td><td>Disabled</td><td>&mdash;</td><td>None</td></tr>
+    </table>
+
+    <h3>Deploy the R2 Worker</h3>
+    <pre><code>cd scripts/backends/publish/r2/worker
+npm install
+npx wrangler r2 bucket create overunity-packages
+npx wrangler deploy
+npx wrangler secret put WRITE_TOKEN</code></pre>
+
+    <!-- EVENTS BACKENDS -->
+    <h2 id="events-backends">Events Backends</h2>
+    <p>The event system notifies subscribers on build state transitions. Each backend is a folder at <code>scripts/backends/events/&lt;name&gt;/backend.sh</code>.</p>
+
+    <table>
+      <tr><th>Backend</th><th>Emit</th><th>Query</th><th>Latency</th></tr>
+      <tr><td><code>cloudflare-kv</code></td><td>Server-side (Worker)</td><td>GET /events</td><td>~1s</td></tr>
+      <tr><td><code>webhook</code></td><td>POST to URLs</td><td>N/A (push-only)</td><td>Instant</td></tr>
+      <tr><td><code>github-artifacts</code></td><td>Append to JSON file</td><td>Download + parse</td><td>~30s</td></tr>
+      <tr><td><code>none</code></td><td>No-op</td><td>Empty</td><td>&mdash;</td></tr>
+    </table>
+
+    <h3>Event types</h3>
+    <table>
+      <tr><th>Event</th><th>Fires when</th><th>Data</th></tr>
+      <tr><td><code>build.started</code></td><td>Init payload written</td><td>run_id, commit, test_mode</td></tr>
+      <tr><td><code>build.success</code></td><td>Build archived green</td><td>run_id, duration_s, total_tests</td></tr>
+      <tr><td><code>build.failure</code></td><td>Build archived red</td><td>run_id, duration_s, total_tests</td></tr>
+      <tr><td><code>build.cancelled</code></td><td>Build cancelled</td><td>run_id</td></tr>
+      <tr><td><code>phase.started</code></td><td>Phase begins</td><td>phase, run_id</td></tr>
+      <tr><td><code>phase.success</code></td><td>Phase passes</td><td>phase, run_id, duration_s, tests_run</td></tr>
+      <tr><td><code>phase.failure</code></td><td>Phase fails</td><td>phase, run_id, duration_s, tests_failed</td></tr>
+    </table>
+
+    <h3>Filter patterns</h3>
+    <p>Glob-style with optional phase targeting. Comma separates alternatives (OR):</p>
+    <pre><code>build.*                    # any build termination
+build.success              # only green builds
+*.failure                  # any failure (build or phase)
+phase.*:connectors         # anything on connectors
+phase.failure:engine       # engine failing
+build.success,*.failure    # green builds OR any failure</code></pre>
+
+    <h3>LLM integration</h3>
+    <p>Run <code>watch-events.sh</code> in the background from a Claude Code session. Zero tokens while waiting &mdash; task-notification fires when a matching event arrives:</p>
+    <pre><code># Watch for build completion (run in background)
+bash scripts/watch-events.sh "build.success,build.failure" --poll=30
+
+# Watch a specific flaky repo
+bash scripts/watch-events.sh "phase.*:connectors" --poll=15
+
+# Full observability
+bash scripts/watch-events.sh "phase.*" --poll=10</code></pre>
+
+    <!-- SELF-HEALING -->
+    <h2 id="self-healing">Self-Healing</h2>
+    <p>Philosophy: only compilation errors and test failures are real. Everything else is infrastructure &mdash; diagnose it, fix it, retry.</p>
+
+    <h3>Detection flow</h3>
+    <ol>
+      <li>Build fails</li>
+      <li>Check for code failures (compilation errors, test failures) &mdash; if found, fail immediately</li>
+      <li>Check for corrupt archives masquerading as compilation errors (ZipException) &mdash; treat as infrastructure</li>
+      <li>Classify as infrastructure failure &mdash; diagnose the class, repair surgically, retry once</li>
+    </ol>
+
+    <h3>Universal healing rules (all providers)</h3>
+    <table>
+      <tr><th>Class</th><th>Detect</th><th>Repair</th></tr>
+      <tr><td>Corrupt archives</td><td>ZLIB errors, bad LOC header</td><td>Delete corrupt file</td></tr>
+      <tr><td>CDN resolution</td><td>"Could not find artifact"</td><td>Clear .lastUpdated markers</td></tr>
+      <tr><td>Network</td><td>Connection reset, timeout</td><td>Clear cached errors</td></tr>
+      <tr><td>OOM</td><td>OutOfMemoryError</td><td>Free disk space</td></tr>
+      <tr><td>Disk full</td><td>No space left on device</td><td>Purge build outputs</td></tr>
+      <tr><td>Lock contention</td><td>OverlappingFileLockException</td><td>Clear lock files</td></tr>
+    </table>
+
+    <h3>Provider-specific healing</h3>
+    <p>Providers can add their own healing rules. Maven adds Jandex index corruption repair. The <code>heal_resume.py</code> module maps <code>ClassNotFoundException</code> to the upstream source repo, so the auto-retry resumes from the correct level.</p>
+
+    <h3>Auto-retry</h3>
+    <p>When a build fails and <code>retry_count &lt; 2</code>, the finalize job dispatches a resume build from the optimal level. The heal system analyses error messages to find the upstream source of the failure.</p>
+
+    <!-- ARCHITECTURE -->
+    <h2 id="architecture">Architecture</h2>
+
+    <h3>Four-layer architecture</h3>
+    <pre><code>&#9484;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9488;
+&#9474;  Orchestration Layer (build-tool agnostic)       &#9474;
+&#9474;  &#9472; topology engine (pipeline.yaml &#8594; matrices)    &#9474;
+&#9474;  &#9472; level runner (parallel jobs, dependencies)    &#9474;
+&#9474;  &#9472; self-healing (detect &#8594; repair &#8594; retry)        &#9474;
+&#9474;  &#9472; resume / auto-retry                           &#9474;
+&#9474;  &#9472; artifact flow between levels                  &#9474;
+&#9500;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9508;
+&#9474;  Providers      Dashboard    Publish    Events   &#9474;
+&#9474;  maven          cloudflare   gh-pages   cf-kv    &#9474;
+&#9474;  npm            gh-pages     r2         webhook  &#9474;
+&#9474;  gradle         none         none       gh-art.  &#9474;
+&#9474;  rust                                   none     &#9474;
+&#9474;  dotnet                                          &#9474;
+&#9474;  custom                                          &#9474;
+&#9492;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9472;&#9496;</code></pre>
+
+    <h3>Build flow</h3>
+    <pre><code>read-config &#8594; gate &#8594; warm-cache &#8594; config &#8594; prepare
+  &#8594; level1 &#8594; level2 &#8594; ... &#8594; levelN &#8594; finalize</code></pre>
+    <ol>
+      <li><strong>read-config</strong> &mdash; parse overunity.yaml, export config to all jobs</li>
+      <li><strong>gate</strong> &mdash; concurrency control (abort or cancel existing)</li>
+      <li><strong>warm-cache</strong> &mdash; download dependencies (provider-specific)</li>
+      <li><strong>config</strong> &mdash; compute matrices from pipeline.yaml, init dashboard</li>
+      <li><strong>prepare</strong> &mdash; install base modules, build foundation</li>
+      <li><strong>levels</strong> &mdash; parallel builds per level, artifacts flow between</li>
+      <li><strong>finalize</strong> &mdash; dashboard archive, artifact publish, auto-retry</li>
+    </ol>
+
+    <h3>Self-bootstrapping</h3>
+    <p>The reusable workflow checks out its own scripts from the overunity repo into <code>.overunity/</code>. Consumers don't need any overunity files locally &mdash; just the workflow reference and <code>overunity.yaml</code>.</p>
+
+    <h3>Adding a new extension</h3>
+    <ol>
+      <li>Create a folder: <code>scripts/providers/&lt;name&gt;/</code> or <code>scripts/backends/&lt;type&gt;/&lt;name&gt;/</code></li>
+      <li>Add <code>provider.sh</code> or <code>backend.sh</code> implementing the interface</li>
+      <li>Set the name in <code>overunity.yaml</code></li>
+      <li>Push. Done.</li>
+    </ol>
+
+  </main>
+
+</div>
+
+<!-- SCROLL SPY -->
+<script>
+(function() {
+  const links = document.querySelectorAll('.docs-sidebar nav a');
+  const sections = [];
+
+  links.forEach(link => {
+    const id = link.getAttribute('href');
+    if (id && id.startsWith('#')) {
+      const el = document.getElementById(id.slice(1));
+      if (el) sections.push({ el, link });
+    }
+  });
+
+  function update() {
+    let current = sections[0];
+    const offset = window.scrollY + 100;
+
+    for (const s of sections) {
+      if (s.el.offsetTop <= offset) current = s;
+    }
+
+    links.forEach(l => l.classList.remove('active'));
+    if (current) current.link.classList.add('active');
+  }
+
+  window.addEventListener('scroll', update, { passive: true });
+  update();
+})();
+</script>
+
+</body>
+</html>
