@@ -14,9 +14,11 @@ source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
 | `provider_build_cmd` | `repo [build-file]` | Command string | Build command for a repo |
 | `provider_test_cmd` | `repo [build-file]` | Command string | Test command for a repo |
 | `provider_skip_tests_flag` | — | Flag string | Flag to skip tests |
+| `provider_build_file` | — | Filename | Default build file (pom.xml, package.json, Cargo.toml) |
 | `provider_cache_paths` | — | Path string | Paths to cache between runs |
 | `provider_cache_key_files` | — | File list | Files that determine cache key |
 | `provider_artifact_paths` | — | Path string | Paths to upload between levels |
+| `provider_artifact_extensions` | — | Extension list | File extensions to track (e.g. `.jar .pom`) |
 | `provider_validate_artifacts` | `path` | (side effects) | Validate build outputs, delete corrupt ones |
 | `provider_install_base` | — | (side effects) | Install base/parent modules |
 | `provider_code_failure_patterns` | — | Grep pattern | Patterns that indicate real code failures |
@@ -28,6 +30,16 @@ source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
 1. Create `providers/<name>/provider.sh`
 2. Implement all functions from the table above
 3. Users select it with `build.provider: <name>` in `overunity.yaml`
+
+## Available Providers
+
+| Provider | Language | Build file | Cache path |
+|----------|----------|-----------|------------|
+| `maven` | Java | pom.xml | ~/.m2/repository |
+| `gradle` | Java/Kotlin | build.gradle | ~/.gradle/caches |
+| `npm` | TypeScript/JS | package.json | ~/.npm |
+| `rust` | Rust | Cargo.toml | ~/.cargo |
+| `custom` | Any | Configurable | Configurable |
 
 ## Environment
 

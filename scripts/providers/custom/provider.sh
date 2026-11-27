@@ -38,3 +38,35 @@ provider_artifact_paths() {
   local path="${OVERUNITY_CUSTOM_ARTIFACT_PATHS:-$repo/build}"
   echo "${path//\{repo\}/$repo}"
 }
+
+provider_build_file() {
+  echo "${OVERUNITY_CUSTOM_BUILD_FILE:-Makefile}"
+}
+
+provider_artifact_extensions() {
+  echo "${OVERUNITY_CUSTOM_ARTIFACT_EXTENSIONS:-}"
+}
+
+provider_cache_key_files() {
+  echo "${OVERUNITY_CUSTOM_CACHE_KEY_FILES:-}"
+}
+
+provider_validate_artifacts() {
+  :
+}
+
+provider_install_base() {
+  :
+}
+
+provider_code_failure_patterns() {
+  echo "${OVERUNITY_CUSTOM_CODE_FAILURE_PATTERNS:-error|Error}"
+}
+
+provider_test_failure_patterns() {
+  echo "${OVERUNITY_CUSTOM_TEST_FAILURE_PATTERNS:-FAIL|FAILED}"
+}
+
+provider_warm_cache_cmd() {
+  echo "${OVERUNITY_CUSTOM_WARM_CACHE_CMD:-}"
+}

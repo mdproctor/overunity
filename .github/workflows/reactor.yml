@@ -206,12 +206,21 @@ jobs:
           server-id: github
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
+      - name: Resolve provider
+        id: provider
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
+          echo "warm_cmd=$(provider_warm_cache_cmd)" >> $GITHUB_OUTPUT
+          echo "build_file=$(provider_build_file)" >> $GITHUB_OUTPUT
+        env:
+          OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
       - name: Restore dependency cache
         id: cache-restore
         uses: actions/cache/restore@v4
         with:
-          path: ~/.m2/repository
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/pom.xml') }}
+          path: ${{ steps.provider.outputs.cache_path }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(format('**/{0}', steps.provider.outputs.build_file)) }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Verify and complete dependencies
         id: download
@@ -219,38 +228,40 @@ jobs:
         timeout-minutes: 20
         continue-on-error: true
         run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           START=$(date +%s)
-          CACHE_SIZE_BEFORE=$(du -s ~/.m2/repository 2>/dev/null | cut -f1 || echo 0)
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_SIZE_BEFORE=$(du -s "$CACHE_PATH" 2>/dev/null | cut -f1 || echo 0)
           echo "Cache MISS — downloading dependencies..."
-          BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
+          export OVERUNITY_BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
+          provider_install_base
+          WARM_CMD="${{ steps.provider.outputs.warm_cmd }}"
+          BUILD_FILE="${{ steps.provider.outputs.build_file }}"
           PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
-          for mod in $BASE_MODULES; do
-            if [ -f "$mod/pom.xml" ]; then
-              mvn install -N -f "$mod/pom.xml" --batch-mode -q
-            fi
-          done
-          FIRST_BASE=$(echo "$BASE_MODULES" | awk '{print $1}')
-          if [ -n "$FIRST_BASE" ] && [ -f "$FIRST_BASE/pom.xml" ]; then
-            mvn dependency:go-offline dependency:resolve-plugins -f "$FIRST_BASE/pom.xml" --batch-mode -ntp || true
+          FIRST_BASE=$(echo "$OVERUNITY_BASE_MODULES" | awk '{print $1}')
+          if [ -n "$FIRST_BASE" ] && [ -n "$WARM_CMD" ] && [ -f "$FIRST_BASE/$BUILD_FILE" ]; then
+            $WARM_CMD -f "$FIRST_BASE/$BUILD_FILE" --batch-mode -ntp 2>/dev/null || true
           fi
           for repo in $(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in _s])))))"); do
-            if [ -f "$repo/pom.xml" ]; then
-              ( mvn dependency:go-offline dependency:resolve-plugins -f "$repo/pom.xml" --batch-mode -ntp -q 2>/dev/null || mvn dependency:go-offline -f "$repo/pom.xml" --batch-mode -ntp -q 2>/dev/null; echo "  ✓ $repo" ) &
+            if [ -f "$repo/$BUILD_FILE" ]; then
+              ( $WARM_CMD -f "$repo/$BUILD_FILE" --batch-mode -ntp -q 2>/dev/null || true; echo "  ✓ $repo" ) &
             fi
           done
           wait
           ELAPSED=$(( $(date +%s) - START ))
-          CACHE_SIZE_AFTER=$(du -s ~/.m2/repository 2>/dev/null | cut -f1 || echo 0)
+          CACHE_SIZE_AFTER=$(du -s "$CACHE_PATH" 2>/dev/null | cut -f1 || echo 0)
           DELTA=$(( CACHE_SIZE_AFTER - CACHE_SIZE_BEFORE ))
-          echo "Dependencies resolved — $(du -sh ~/.m2/repository | cut -f1) in ${ELAPSED}s (delta: ${DELTA}KB)"
+          echo "Dependencies resolved in ${ELAPSED}s (delta: ${DELTA}KB)"
           echo "elapsed=$ELAPSED" >> "$GITHUB_OUTPUT"
           echo "delta=$DELTA" >> "$GITHUB_OUTPUT"
+        env:
+          OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
       - name: Save dependency cache
         if: always() && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: ~/.m2/repository
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/pom.xml') }}
+          path: ${{ steps.provider.outputs.cache_path }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(format('**/{0}', steps.provider.outputs.build_file)) }}
       - name: Report cache status
         if: always()
         run: |
@@ -325,10 +336,12 @@ jobs:
       - name: Compute build flags
         id: flags
         run: |
-          FLAGS="--batch-mode -ntp"
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          SKIP_FLAG=$(provider_skip_tests_flag)
+          FLAGS=""
           TEST_MODE="${{ inputs.test_mode }}"
           if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
-            FLAGS="$FLAGS -DskipTests"
+            FLAGS="$SKIP_FLAG"
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
@@ -346,7 +359,7 @@ jobs:
       CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
-      OVERUNITY_CACHE_PATH: '~/.m2/repository'
+      OVERUNITY_BUILD_PROVIDER: ${{ needs.read-config.outputs.build-provider }}
       OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
       DRY_RUN: ${{ inputs.test_mode == 'dry' }}
     steps:
@@ -361,6 +374,16 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           sparse-checkout: scripts
+      - name: Resolve provider
+        if: inputs.test_mode != 'dry'
+        id: provider
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
+          echo "build_file=$(provider_build_file)" >> $GITHUB_OUTPUT
+          echo "skip_tests_flag=$(provider_skip_tests_flag)" >> $GITHUB_OUTPUT
+        env:
+          OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
       - name: Init submodules
         run: |
           git submodule update --init --depth=1 ${{ needs.read-config.outputs.base-modules }}
@@ -400,55 +423,52 @@ jobs:
         if: inputs.test_mode != 'dry'
         uses: actions/cache@v4
         with:
-          path: ~/.m2/repository
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/pom.xml') }}
+          path: ${{ steps.provider.outputs.cache_path }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(format('**/{0}', steps.provider.outputs.build_file)) }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
 
       - name: Install base modules
         if: inputs.test_mode != 'dry'
         run: |
-          BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
-          for mod in $BASE_MODULES; do
-            if [ -f "$mod/pom.xml" ]; then
-              mvn install -N -f "$mod/pom.xml" --batch-mode -q
-            elif [ -f "$mod/package.json" ]; then
-              npm install --prefix "$mod"
-            fi
-          done
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          export OVERUNITY_BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
+          provider_install_base
 
       - name: "Base: build"
         run: |
-          FIRST_BASE=$(echo "${{ needs.read-config.outputs.base-modules }}" | awk '{print $NF}')
-          if [ -n "$FIRST_BASE" ] && [ -f "$FIRST_BASE/pom.xml" ]; then
-            MVN_COMMON="--batch-mode -ntp"
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          LAST_BASE=$(echo "${{ needs.read-config.outputs.base-modules }}" | awk '{print $NF}')
+          BUILD_FILE=$(provider_build_file)
+          if [ -n "$LAST_BASE" ] && [ -f "$LAST_BASE/$BUILD_FILE" ]; then
+            BUILD_CMD=$(provider_build_cmd "$LAST_BASE" "$LAST_BASE/$BUILD_FILE")
+            SKIP_FLAG=""
             if [ "${{ inputs.test_mode }}" = "skip" ] || [ "${{ inputs.test_mode }}" = "compile" ]; then
-              MVN_COMMON="$MVN_COMMON -DskipTests"
+              SKIP_FLAG="$(provider_skip_tests_flag)"
             fi
-            SKIP_VERIFY=true bash .overunity/scripts/run-with-progress.sh --parallel "$FIRST_BASE" mvn install -T 1C -f "$FIRST_BASE/pom.xml" $MVN_COMMON ${{ inputs.build_args }}
+            export OVERUNITY_CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+            SKIP_VERIFY=true bash .overunity/scripts/run-with-progress.sh --parallel "$LAST_BASE" $BUILD_CMD $SKIP_FLAG ${{ inputs.build_args }}
           fi
         timeout-minutes: 20
 
       - name: Validate produced artifacts
         if: inputs.test_mode != 'dry'
         run: |
-          ARTIFACT_PATH="$HOME/.m2/repository/${{ needs.read-config.outputs.artifact-group }}"
-          BAD=0
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+          ARTIFACT_PATH="$CACHE_PATH/${{ needs.read-config.outputs.artifact-group }}"
           if [ -d "$ARTIFACT_PATH" ]; then
-            while IFS= read -r -d '' jar; do
-              if ! jar tf "$jar" > /dev/null 2>&1; then
-                echo "::error::Corrupt artifact produced: $jar"
-                BAD=$((BAD + 1))
-              fi
-            done < <(find "$ARTIFACT_PATH" -name '*.jar' -print0)
+            provider_validate_artifacts "$ARTIFACT_PATH"
           fi
-          if [ "$BAD" -gt 0 ]; then exit 1; fi
+        env:
+          OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
 
       - name: Upload base artifacts
         if: inputs.test_mode != 'dry'
         uses: actions/upload-artifact@v4
         with:
           name: m2-L0-base
-          path: ~/.m2/repository/${{ needs.read-config.outputs.artifact-group }}
+          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           retention-days: 1
           compression-level: 1
 
@@ -777,7 +797,7 @@ jobs:
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
       OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
-      OVERUNITY_CACHE_PATH: '~/.m2/repository'
+      OVERUNITY_BUILD_PROVIDER: ${{ needs.read-config.outputs.build-provider }}
       OVERUNITY_PUBLISH_REPO: ${{ needs.read-config.outputs.publish-repo }}
       OVERUNITY_PUBLISH_TARGET: ${{ needs.read-config.outputs.publish-target }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
@@ -794,6 +814,14 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           sparse-checkout: scripts
+      - name: Resolve provider
+        id: provider
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
+          echo "artifact_extensions=$(provider_artifact_extensions 2>/dev/null || echo '.jar .pom')" >> $GITHUB_OUTPUT
+        env:
+          OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
       - name: Configure git
         run: |
           git config user.email "github-actions@github.com"
@@ -841,24 +869,26 @@ jobs:
         if: steps.result.outputs.build_ok == 'true'
         uses: actions/cache/restore@v4
         with:
-          path: ~/.m2/repository/${{ needs.read-config.outputs.artifact-group }}
+          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
       - name: Download all build artifacts for cache
         if: steps.result.outputs.build_ok == 'true'
         uses: actions/download-artifact@v4
         with:
           pattern: "m2-*"
-          path: ~/.m2/repository/${{ needs.read-config.outputs.artifact-group }}
+          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           merge-multiple: true
         continue-on-error: true
       - name: Count artifacts for publish
         if: steps.result.outputs.build_ok == 'true'
         id: artifacts
         run: |
-          ARTIFACT_PATH="$HOME/.m2/repository/${{ needs.read-config.outputs.artifact-group }}"
-          COUNT=$(find "$ARTIFACT_PATH" -name '*.jar' 2>/dev/null | wc -l | tr -d ' ')
-          echo "jar_count=$COUNT" >> "$GITHUB_OUTPUT"
-          echo "::notice::Artifact count: $COUNT JARs in cache"
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+          ARTIFACT_PATH="$CACHE_PATH/${{ needs.read-config.outputs.artifact-group }}"
+          COUNT=$(find "$ARTIFACT_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')
+          echo "artifact_count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "::notice::Artifact count: $COUNT files in cache"
       - name: Delete old snapshot cache
         if: steps.result.outputs.build_ok == 'true'
         env:
@@ -868,7 +898,7 @@ jobs:
         if: steps.result.outputs.build_ok == 'true'
         uses: actions/cache/save@v4
         with:
-          path: ~/.m2/repository/${{ needs.read-config.outputs.artifact-group }}
+          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
       - name: Publish artifacts
         if: steps.result.outputs.build_ok == 'true' && needs.read-config.outputs.publish-target != 'none' && needs.read-config.outputs.publish-target != ''

@@ -91,6 +91,14 @@ provider_warm_cache_cmd() {
   echo "mvn dependency:go-offline dependency:resolve-plugins"
 }
 
+provider_build_file() {
+  echo "pom.xml"
+}
+
+provider_artifact_extensions() {
+  echo ".jar .pom .xml .module"
+}
+
 # ── Direct invocation (compute build flags) ──────────────────────────
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

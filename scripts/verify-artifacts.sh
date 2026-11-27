@@ -41,22 +41,22 @@ VERIFIED=0
 
 echo "=== Artifact verification (mode: ${RESUME:+resume}${RESUME:-full}) ==="
 
-for repo in "$@"; do
-  pom="$repo/pom.xml"
-  [ -f "$pom" ] || continue
+PROVIDER="${OVERUNITY_BUILD_PROVIDER:-maven}"
 
-  # Extract cross-repo project dependencies (excluding this repo's own modules).
-  # We walk the entire repo directory tree for pom.xml files to collect ALL
-  # descendant artifactIds — needed because repos have nested multi-module
-  # structures (e.g. desiredstate/annotations/spring/ is a sub-module of
-  # desiredstate/annotations/, not a direct child of desiredstate/).
-  deps=$(python3 -c "
+for repo in "$@"; do
+  # Provider-specific dependency resolution
+  # Maven: parse pom.xml for cross-repo deps in the artifact group
+  # Other providers: skip dep verification (build itself catches missing deps)
+  deps=""
+  if [ "$PROVIDER" = "maven" ] || [ "$PROVIDER" = "gradle" ]; then
+    build_file="$repo/pom.xml"
+    [ -f "$build_file" ] || continue
+
+    deps=$(python3 -c "
 import xml.etree.ElementTree as ET, os
 ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
 try:
-    tree = ET.parse('$pom')
-    # Collect artifactIds from every pom.xml under this repo — these are
-    # intra-repo modules that Maven builds together, not cross-repo deps.
+    tree = ET.parse('$build_file')
     own_modules = set()
     for root, dirs, files in os.walk('$repo'):
         if 'pom.xml' in files and root != '$repo':
@@ -66,7 +66,6 @@ try:
                 if aid is not None and aid.text:
                     own_modules.add(aid.text)
             except: pass
-    # Print only cross-repo deps (not in own_modules)
     for dep in tree.findall('.//m:dependencies/m:dependency', ns):
         g = dep.find('m:groupId', ns)
         a = dep.find('m:artifactId', ns)
@@ -75,6 +74,9 @@ try:
                 print(a.text)
 except: pass
 " 2>/dev/null)
+  else
+    continue
+  fi
 
   for artifact in $deps; do
     dir="$ARTIFACT_DIR/$artifact"

@@ -143,13 +143,15 @@ run_with_healing() {
     echo "::warning::[$PHASE] Corrupt JAR detected — treating as infrastructure failure"
   else
     # ── Code failures — these are real, don't retry ──────────────────
-    if grep -qE "COMPILATION ERROR" "$LOGFILE" 2>/dev/null &&
+    CODE_FAILURE_PATTERN="${PROVIDER_CODE_FAILURE_PATTERNS:-COMPILATION ERROR}"
+    if grep -qE "$CODE_FAILURE_PATTERN" "$LOGFILE" 2>/dev/null &&
        grep -qE "cannot find symbol|does not exist|is not abstract|cannot access|incompatible types" "$LOGFILE" 2>/dev/null; then
       echo "::error::[$PHASE] Compilation failure — code fix required"
       return $EXIT_CODE
     fi
   fi
-  if grep -qE "Tests run:.*Failures: [1-9]|Tests run:.*Errors: [1-9]" "$LOGFILE" 2>/dev/null; then
+  TEST_FAILURE_PATTERN="${PROVIDER_TEST_FAILURE_PATTERNS:-Tests run:.*Failures: [1-9]|Tests run:.*Errors: [1-9]}"
+  if grep -qE "$TEST_FAILURE_PATTERN" "$LOGFILE" 2>/dev/null; then
     echo "::error::[$PHASE] Test failure — code fix required"
     return $EXIT_CODE
   fi
@@ -174,7 +176,7 @@ run_with_healing() {
     find "$CACHE_PATH" -name "*.lastUpdated" -delete 2>/dev/null || true
   fi
 
-  # Corrupt Jandex indexes (Maven/Quarkus specific — safe to run even for non-Maven builds)
+  # Maven/Quarkus specific — harmless no-op for non-Maven builds (grep won't match)
   if grep -qE "Corrupt Jandex|IllegalArgumentException.*jandex" "$LOGFILE" 2>/dev/null; then
     HEAL_CLASSES="${HEAL_CLASSES}corrupt_jandex,"
     echo "  → Corrupt Jandex index — purging"

@@ -42,7 +42,7 @@ inputs:
     description: 'Path to overunity scripts directory'
     default: 'scripts'
   build-provider:
-    description: 'Build provider (maven, npm, gradle, custom)'
+    description: 'Build provider (maven, npm, gradle, rust, custom)'
     default: 'maven'
   java-version:
     description: 'Java version for maven/gradle providers'
@@ -58,7 +58,7 @@ inputs:
     default: ''
   cache-path:
     description: 'Build cache path'
-    default: '~/.m2/repository'
+    default: ''
   project-key:
     description: 'Project key for cache naming'
     default: 'overunity'
@@ -81,6 +81,22 @@ runs:
         REPOS="${{ inputs.repos }}"
         if [ -n "$REPOS" ]; then for repo in $REPOS; do git submodule update --remote "$repo"; done; fi
 
+    - name: Resolve provider
+      if: github.event.inputs.test_mode != 'dry'
+      shell: bash
+      run: |
+        source ${{ inputs.scripts-path }}/providers/${{ inputs.build-provider }}/provider.sh
+        echo "PROVIDER_SKIP_TESTS_FLAG=$(provider_skip_tests_flag)" >> $GITHUB_ENV
+        echo "PROVIDER_CODE_FAILURE_PATTERNS=$(provider_code_failure_patterns)" >> $GITHUB_ENV
+        echo "PROVIDER_TEST_FAILURE_PATTERNS=$(provider_test_failure_patterns)" >> $GITHUB_ENV
+        echo "PROVIDER_ARTIFACT_EXTENSIONS=$(provider_artifact_extensions 2>/dev/null || echo '.jar .pom')" >> $GITHUB_ENV
+        echo "PROVIDER_BUILD_FILE=$(provider_build_file 2>/dev/null || echo 'pom.xml')" >> $GITHUB_ENV
+        CACHE_PATH="${{ inputs.cache-path }}"
+        if [ -z "$CACHE_PATH" ]; then
+          CACHE_PATH="$(provider_cache_paths | head -1)"
+        fi
+        echo "RESOLVED_CACHE_PATH=$CACHE_PATH" >> $GITHUB_ENV
+
     - name: Set up Java
       if: github.event.inputs.test_mode != 'dry' && (inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
       uses: actions/setup-java@v4
@@ -94,21 +110,25 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
 
     - name: Set up Node
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.test_mode != 'dry' && (inputs.build-provider == 'npm' || inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
       uses: actions/setup-node@v4
       with:
         node-version: ${{ inputs.node-version }}
 
     - name: Enable Corepack
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.test_mode != 'dry' && (inputs.build-provider == 'npm' || inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
       shell: bash
       run: corepack enable
+
+    - name: Set up Rust
+      if: github.event.inputs.test_mode != 'dry' && inputs.build-provider == 'rust'
+      uses: dtolnay/rust-toolchain@stable
 
     - name: Restore build cache
       if: github.event.inputs.test_mode != 'dry'
       uses: actions/cache@v4
       with:
-        path: ${{ inputs.cache-path }}
+        path: ${{ env.RESOLVED_CACHE_PATH }}
         key: deps-${{ runner.os }}-${{ inputs.project-key }}-${{ hashFiles(inputs.cache-key-files || '**/*.xml') }}
         restore-keys: deps-${{ runner.os }}-${{ inputs.project-key }}-
 
@@ -117,17 +137,10 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        OVERUNITY_BASE_MODULES: ${{ inputs.base-modules }}
       run: |
-        BASE_MODULES="${{ inputs.base-modules }}"
-        for mod in $BASE_MODULES; do
-          if [ -f "$mod/pom.xml" ]; then
-            mvn install -N -f "$mod/pom.xml" --batch-mode -q
-          elif [ -f "$mod/package.json" ]; then
-            npm install --prefix "$mod"
-          elif [ -f "$mod/build.gradle" ] || [ -f "$mod/build.gradle.kts" ]; then
-            gradle -p "$mod" install
-          fi
-        done
+        source ${{ inputs.scripts-path }}/providers/${{ inputs.build-provider }}/provider.sh
+        provider_install_base
 
     - name: Download build artifacts
       if: github.event.inputs.test_mode != 'dry'
@@ -135,51 +148,43 @@ runs:
       continue-on-error: ${{ github.event.inputs.resume_from != '' }}
       with:
         pattern: "m2-*"
-        path: ${{ inputs.cache-path }}/${{ inputs.artifact-group }}
+        path: ${{ env.RESOLVED_CACHE_PATH }}/${{ inputs.artifact-group }}
         merge-multiple: true
 
     - name: Restore project snapshot cache
       if: github.event.inputs.test_mode != 'dry'
       uses: actions/cache/restore@v4
       with:
-        path: ${{ inputs.cache-path }}/${{ inputs.artifact-group }}
+        path: ${{ env.RESOLVED_CACHE_PATH }}/${{ inputs.artifact-group }}
         key: ${{ inputs.project-key }}-${{ runner.os }}-latest
 
     - name: Validate artifacts
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
+      env:
+        OVERUNITY_ARTIFACT_GROUP: ${{ inputs.artifact-group }}
+        OVERUNITY_CACHE_PATH: ${{ env.RESOLVED_CACHE_PATH }}
       run: |
-        ARTIFACT_PATH="${{ inputs.cache-path }}/${{ inputs.artifact-group }}"
+        source ${{ inputs.scripts-path }}/providers/${{ inputs.build-provider }}/provider.sh
+        ARTIFACT_PATH="${RESOLVED_CACHE_PATH}/${{ inputs.artifact-group }}"
         ARTIFACT_PATH="${ARTIFACT_PATH/#\~/$HOME}"
-        python3 -c "
-        import zipfile, os
-        bad = 0
-        artifact_path = '$ARTIFACT_PATH'
-        if not os.path.isdir(artifact_path):
-            print(f'::notice::No artifacts to validate at {artifact_path}')
-        else:
-            for root, dirs, files in os.walk(artifact_path):
-                for f in files:
-                    if f.endswith('.jar'):
-                        path = os.path.join(root, f)
-                        try:
-                            with zipfile.ZipFile(path) as z:
-                                if z.testzip() is not None:
-                                    raise zipfile.BadZipFile('CRC mismatch')
-                        except (zipfile.BadZipFile, Exception) as e:
-                            print(f'::warning::Corrupt artifact (deleted): {path} — {e}')
-                            os.remove(path)
-                            bad += 1
-        if bad: print(f'::warning::{bad} corrupt artifact(s) deleted — build tool will re-resolve')
-        "
+        if [ -d "$ARTIFACT_PATH" ]; then
+          provider_validate_artifacts "$ARTIFACT_PATH"
+        else
+          echo "::notice::No artifacts to validate at $ARTIFACT_PATH"
+        fi
 
     - name: Snapshot before build
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
       run: |
-        ARTIFACT_PATH="${{ inputs.cache-path }}/${{ inputs.artifact-group }}"
+        ARTIFACT_PATH="${RESOLVED_CACHE_PATH}/${{ inputs.artifact-group }}"
         ARTIFACT_PATH="${ARTIFACT_PATH/#\~/$HOME}"
-        find "$ARTIFACT_PATH" -type f \( -name '*.jar' -o -name '*.pom' \) > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
+        EXTENSIONS="${PROVIDER_ARTIFACT_EXTENSIONS:-.jar .pom}"
+        FIND_ARGS=""
+        for ext in $EXTENSIONS; do FIND_ARGS="$FIND_ARGS -name '*$ext' -o"; done
+        FIND_ARGS="${FIND_ARGS% -o}"
+        eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
 
     - name: Build
       shell: bash
@@ -192,47 +197,51 @@ runs:
         CI_DASHBOARD_TOKEN: ${{ inputs.dashboard-token }}
         CI_DASHBOARD_URL: ${{ env.CI_DASHBOARD_URL }}
         OVERUNITY_ARTIFACT_GROUP: ${{ inputs.artifact-group }}
-        OVERUNITY_CACHE_PATH: ${{ inputs.cache-path }}
+        OVERUNITY_CACHE_PATH: ${{ env.RESOLVED_CACHE_PATH }}
+        OVERUNITY_DASHBOARD_BACKEND: ${{ env.OVERUNITY_DASHBOARD_BACKEND }}
+        OVERUNITY_BUILD_PROVIDER: ${{ inputs.build-provider }}
       run: |
+        source ${{ inputs.scripts-path }}/providers/${{ inputs.build-provider }}/provider.sh
         SKIP_FLAG=""
         TEST_MODE="${{ github.event.inputs.test_mode }}"
         if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
-          SKIP_FLAG="-DskipTests"
+          SKIP_FLAG="$PROVIDER_SKIP_TESTS_FLAG"
         fi
-        # test_slices: force skip tests at compile level even when test_mode=run
         if [ "${{ inputs.skip-tests }}" = "true" ]; then
-          SKIP_FLAG="-DskipTests"
-        fi
-        # test_slices: test-only mode runs test instead of install
-        MVN_GOAL="install"
-        if [ "${{ inputs.test-only }}" = "true" ]; then
-          MVN_GOAL="test"
-          SKIP_FLAG=""
+          SKIP_FLAG="$PROVIDER_SKIP_TESTS_FLAG"
         fi
         OVERRIDES='${{ inputs.pom-overrides }}'
         REPOS="${{ inputs.repos }}"
         REPO_COUNT=$(echo $REPOS | wc -w)
         for repo in $REPOS; do
-          POM="$repo/pom.xml"
+          BUILD_FILE="$repo/$PROVIDER_BUILD_FILE"
           if [ "$OVERRIDES" != "{}" ]; then
             OVERRIDE=$(echo "$OVERRIDES" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('$repo',''))" 2>/dev/null || true)
-            if [ -n "$OVERRIDE" ]; then POM="$OVERRIDE"; fi
+            if [ -n "$OVERRIDE" ]; then BUILD_FILE="$OVERRIDE"; fi
           fi
-          # Use display name for single-repo entries where name differs (e.g. qhorus-api)
           PHASE_NAME="$repo"
           if [ "$REPO_COUNT" -eq 1 ] && [ "${{ inputs.name }}" != "$repo" ]; then
             PHASE_NAME="${{ inputs.name }}"
           fi
-          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "$PHASE_NAME" mvn $MVN_GOAL -fae -T 1C $SKIP_FLAG -f $POM $MVN_COMMON $MAVEN_ARGS ${{ inputs.build-extra }}
+          if [ "${{ inputs.test-only }}" = "true" ]; then
+            BUILD_CMD=$(provider_test_cmd "$repo" "$BUILD_FILE")
+          else
+            BUILD_CMD=$(provider_build_cmd "$repo" "$BUILD_FILE")
+          fi
+          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $MVN_COMMON $MAVEN_ARGS ${{ inputs.build-extra }}
         done
 
     - name: Collect new artifacts
       if: github.event.inputs.test_mode != 'dry'
       shell: bash
       run: |
-        ARTIFACT_PATH="${{ inputs.cache-path }}/${{ inputs.artifact-group }}"
+        ARTIFACT_PATH="${RESOLVED_CACHE_PATH}/${{ inputs.artifact-group }}"
         ARTIFACT_PATH="${ARTIFACT_PATH/#\~/$HOME}"
-        find "$ARTIFACT_PATH" -type f \( -name '*.jar' -o -name '*.pom' \) > /tmp/m2-after.txt 2>/dev/null || touch /tmp/m2-after.txt
+        EXTENSIONS="${PROVIDER_ARTIFACT_EXTENSIONS:-.jar .pom}"
+        FIND_ARGS=""
+        for ext in $EXTENSIONS; do FIND_ARGS="$FIND_ARGS -name '*$ext' -o"; done
+        FIND_ARGS="${FIND_ARGS% -o}"
+        eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-after.txt 2>/dev/null || touch /tmp/m2-after.txt
         mkdir -p /tmp/m2-upload
         comm -13 <(sort /tmp/m2-before.txt) <(sort /tmp/m2-after.txt) | while read f; do
           rel="${f#$ARTIFACT_PATH/}"
