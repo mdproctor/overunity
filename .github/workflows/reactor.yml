@@ -513,7 +513,7 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           sparse-checkout: scripts
-      - uses: ./.github/actions/build-level
+      - uses: mdproctor/overunity/.github/actions/build-level@main
         with:
           repos: ${{ matrix.repos }}
           level: L1
@@ -559,7 +559,7 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           sparse-checkout: scripts
-      - uses: ./.github/actions/build-level
+      - uses: mdproctor/overunity/.github/actions/build-level@main
         with:
           repos: ${{ matrix.repos }}
           level: L2
@@ -605,7 +605,7 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           sparse-checkout: scripts
-      - uses: ./.github/actions/build-level
+      - uses: mdproctor/overunity/.github/actions/build-level@main
         with:
           repos: ${{ matrix.repos }}
           level: L3
@@ -651,7 +651,7 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           sparse-checkout: scripts
-      - uses: ./.github/actions/build-level
+      - uses: mdproctor/overunity/.github/actions/build-level@main
         with:
           repos: ${{ matrix.repos }}
           level: L4
@@ -697,7 +697,7 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           sparse-checkout: scripts
-      - uses: ./.github/actions/build-level
+      - uses: mdproctor/overunity/.github/actions/build-level@main
         with:
           repos: ${{ matrix.repos }}
           level: L5
@@ -744,7 +744,7 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           sparse-checkout: scripts
-      - uses: ./.github/actions/build-level
+      - uses: mdproctor/overunity/.github/actions/build-level@main
         with:
           repos: ${{ matrix.repos }}
           level: L6
@@ -790,7 +790,7 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           sparse-checkout: scripts
-      - uses: ./.github/actions/build-level
+      - uses: mdproctor/overunity/.github/actions/build-level@main
         with:
           repos: ${{ matrix.repos }}
           level: L7
