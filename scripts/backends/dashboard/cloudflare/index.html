@@ -152,10 +152,39 @@ a:hover { text-decoration: underline; }
 .last-green .history-summary { background: rgba(34,197,94,0.03); }
 .last-green-tag { font-size: 8px; font-weight: 700; color: var(--green); text-transform: uppercase; letter-spacing: 0.5px; }
 
-#event-log-entries { max-height: 200px; overflow-y: auto; font-size: 10px; color: var(--muted); line-height: 1.6; }
-#event-log-entries .ev-time { color: var(--dim); }
-#event-log-entries .ev-fetch { color: var(--blue); }
-#event-log-entries .ev-transition { color: var(--yellow); }
+.event-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+#event-search {
+  flex: 1; min-width: 120px; padding: 4px 8px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 5px; color: var(--text); font-size: 11px;
+  font-family: inherit; outline: none;
+}
+#event-search:focus { border-color: var(--blue); }
+#event-search::placeholder { color: var(--dim); }
+.event-filters { display: flex; gap: 4px; }
+.ev-chip {
+  padding: 2px 8px; border-radius: 10px; font-size: 10px;
+  font-weight: 600; cursor: pointer; border: 1px solid var(--border);
+  background: transparent; color: var(--muted); transition: all 0.15s;
+  font-family: inherit;
+}
+.ev-chip:hover { border-color: var(--muted); }
+.ev-chip.active[data-cat="build"] { background: rgba(34,197,94,0.15); color: var(--green); border-color: var(--green); }
+.ev-chip.active[data-cat="phase"] { background: rgba(59,130,246,0.15); color: var(--blue); border-color: var(--blue); }
+.ev-chip.active[data-cat="heal"]  { background: rgba(245,158,11,0.15); color: var(--yellow); border-color: var(--yellow); }
+.ev-chip.active[data-cat="debug"] { background: rgba(107,114,128,0.15); color: var(--dim); border-color: var(--dim); }
+#event-log-entries { max-height: 300px; overflow-y: auto; }
+.ev-row { padding: 3px 0; font-size: 10px; display: flex; gap: 6px; align-items: flex-start; border-bottom: 1px solid rgba(48,54,61,0.3); }
+.ev-icon { flex-shrink: 0; width: 12px; text-align: center; line-height: 1.6; }
+.ev-ts { color: var(--dim); flex-shrink: 0; width: 55px; font-variant-numeric: tabular-nums; }
+.ev-type { flex-shrink: 0; min-width: 95px; font-weight: 600; }
+.ev-msg { flex: 1; color: var(--text); }
+.ev-detail { padding: 4px 0 6px 73px; font-size: 9px; color: var(--muted); border-left: 2px solid var(--border); margin-left: 33px; display: none; }
+.ev-detail.open { display: block; }
+.ev-detail div { padding: 1px 0 1px 8px; }
+.ev-row.expandable { cursor: pointer; }
+.ev-row.expandable:hover { background: rgba(255,255,255,0.02); }
+.ev-empty { color: var(--dim); text-align: center; padding: 12px; font-size: 11px; }
 
 @media (max-width: 768px) {
   body { padding: 12px; }
@@ -221,6 +250,15 @@ a:hover { text-decoration: underline; }
 
 <div class="card">
   <h2>Event Log</h2>
+  <div class="event-controls">
+    <input type="text" id="event-search" placeholder="Search events...">
+    <div class="event-filters">
+      <button class="ev-chip active" data-cat="build" onclick="toggleFilter('build')">build</button>
+      <button class="ev-chip active" data-cat="phase" onclick="toggleFilter('phase')">phase</button>
+      <button class="ev-chip active" data-cat="heal" onclick="toggleFilter('heal')">heal</button>
+      <button class="ev-chip" data-cat="debug" onclick="toggleFilter('debug')">debug</button>
+    </div>
+  </div>
   <div id="event-log-entries"></div>
 </div>
 
@@ -245,16 +283,186 @@ function locSummary(phases){
 }
 function shortDate(iso){if(!iso)return'?';const d=new Date(iso);return d.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+d.getHours()+':'+String(d.getMinutes()).padStart(2,'0');}
 
-// ── Event log ─────────────────────────────────────────────────────
-const eventLog=[];
-function logEvent(msg,cls=''){
-  const now=new Date();
-  const time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0')+':'+String(now.getSeconds()).padStart(2,'0');
-  eventLog.unshift({time,msg,cls});
-  if(eventLog.length>100)eventLog.length=100;
-  const el=document.getElementById('event-log-entries');
-  if(el)el.innerHTML=eventLog.map(e=>`<div><span class="ev-time">${e.time}</span> <span class="${e.cls||''}">${e.msg}</span></div>`).join('');
+// ── Event store ──────────────────────────────────────────────
+const eventStore = [];
+const EVENT_MAX = 200;
+let lastEventTs = Date.now() - 3600000;
+
+const EVENT_ICONS = { build: '●', phase: '●', heal: '▲', debug: '○' };
+const EVENT_COLORS = {
+  'build.started': 'var(--blue)', 'build.success': 'var(--green)',
+  'build.failure': 'var(--red)', 'build.cancelled': 'var(--dim)',
+  'phase.started': 'var(--blue)', 'phase.success': 'var(--green)',
+  'phase.failure': 'var(--red)',
+  'heal.retry': 'var(--yellow)', 'heal.resume': 'var(--yellow)',
+  'debug': 'var(--dim)'
+};
+
+function categorize(type) {
+  if (type.startsWith('build.')) return 'build';
+  if (type.startsWith('phase.')) return 'phase';
+  if (type.startsWith('heal.')) return 'heal';
+  return 'debug';
 }
+
+function formatEventMsg(ev) {
+  if (ev.category === 'debug') return ev.msg || '';
+  const parts = [];
+  if (ev.phase) parts.push(ev.phase);
+  if (ev.run_id) parts.push('Run #' + ev.run_id);
+  if (ev.commit) parts.push(ev.commit.slice(0, 7));
+  if (ev.duration_s != null) parts.push(fmt(ev.duration_s));
+  if (ev.tests_run != null) parts.push(ev.tests_run + ' tests');
+  if (ev.tests_failed) parts.push(ev.tests_failed + ' fail');
+  if (ev.resume_from) parts.push('resume from ' + ev.resume_from);
+  if (ev.test_mode && ev.test_mode !== 'run') parts.push(ev.test_mode);
+  return parts.join(' · ');
+}
+
+function eventHasDetail(ev) {
+  return ev.category === 'heal' ||
+    (ev.type === 'phase.failure' && (ev.tests_failed || ev.error_class)) ||
+    (ev.type === 'build.failure');
+}
+
+function eventDetail(ev) {
+  const lines = [];
+  if (ev.error_class) lines.push('Class: ' + ev.error_class);
+  if (ev.error) lines.push('Error: ' + ev.error);
+  if (ev.remedy) lines.push('Remedy: ' + ev.remedy);
+  if (ev.outcome) lines.push('Outcome: ' + ev.outcome);
+  if (ev.failed_modules) lines.push('Failed: ' + (Array.isArray(ev.failed_modules) ? ev.failed_modules.join(', ') : ev.failed_modules));
+  if (ev.tests_failed && !ev.error_class) lines.push(ev.tests_failed + ' test failure(s)');
+  return lines;
+}
+
+function addEvent(ev) {
+  eventStore.unshift(ev);
+  if (eventStore.length > EVENT_MAX) eventStore.length = EVENT_MAX;
+}
+
+function logEvent(msg, cls) {
+  addEvent({
+    ts: Date.now(), type: 'debug', category: 'debug',
+    msg: msg, detail: null, status: null
+  });
+  renderEvents();
+}
+
+function ingestServerEvents(events) {
+  if (!events || !events.length) return;
+  events.forEach(ev => {
+    if (ev.ts <= lastEventTs) return;
+    const category = categorize(ev.type);
+    addEvent({
+      ts: ev.ts, type: ev.type, category: category,
+      msg: null, detail: ev, status: ev.type.split('.').pop(),
+      phase: ev.phase, run_id: ev.run_id, commit: ev.commit,
+      duration_s: ev.duration_s, tests_run: ev.tests_run,
+      tests_failed: ev.tests_failed, resume_from: ev.resume_from,
+      test_mode: ev.test_mode, error_class: ev.error_class,
+      error: ev.error, remedy: ev.remedy, outcome: ev.outcome,
+      failed_modules: ev.failed_modules
+    });
+  });
+  const maxTs = Math.max(...events.map(e => e.ts));
+  if (maxTs > lastEventTs) lastEventTs = maxTs;
+  eventStore.sort((a, b) => b.ts - a.ts);
+  if (eventStore.length > EVENT_MAX) eventStore.length = EVENT_MAX;
+}
+
+// ── Event filters ────────────────────────────────────────────
+let activeFilters = { build: true, phase: true, heal: true, debug: false };
+let searchText = '';
+let searchTimer = null;
+
+function loadFilters() {
+  try {
+    const saved = localStorage.getItem('overunity-event-filters');
+    if (saved) activeFilters = JSON.parse(saved);
+  } catch (e) {}
+  document.querySelectorAll('.ev-chip').forEach(chip => {
+    chip.classList.toggle('active', !!activeFilters[chip.dataset.cat]);
+  });
+}
+
+function saveFilters() {
+  try { localStorage.setItem('overunity-event-filters', JSON.stringify(activeFilters)); }
+  catch (e) {}
+}
+
+function toggleFilter(cat) {
+  activeFilters[cat] = !activeFilters[cat];
+  saveFilters();
+  const chip = document.querySelector('.ev-chip[data-cat="' + cat + '"]');
+  if (chip) chip.classList.toggle('active', activeFilters[cat]);
+  renderEvents();
+}
+
+function renderEvents() {
+  const el = document.getElementById('event-log-entries');
+  if (!el) return;
+  const lowerSearch = searchText.toLowerCase();
+  const visible = eventStore.filter(ev => {
+    if (!activeFilters[ev.category]) return false;
+    if (lowerSearch) {
+      const text = (formatEventMsg(ev) + ' ' + (ev.msg || '')).toLowerCase();
+      if (!text.includes(lowerSearch)) return false;
+    }
+    return true;
+  });
+
+  if (!visible.length) {
+    el.innerHTML = '<div class="ev-empty">No events match filters</div>';
+    return;
+  }
+
+  el.innerHTML = visible.map((ev, i) => {
+    const time = new Date(ev.ts);
+    const ts = String(time.getHours()).padStart(2, '0') + ':' +
+      String(time.getMinutes()).padStart(2, '0') + ':' +
+      String(time.getSeconds()).padStart(2, '0');
+    const color = EVENT_COLORS[ev.type] || EVENT_COLORS[ev.category] || 'var(--muted)';
+    const icon = EVENT_ICONS[ev.category] || '·';
+    const msg = ev.msg || formatEventMsg(ev);
+    const hasDetail = eventHasDetail(ev);
+    const detailId = 'evd-' + i;
+
+    let html = '<div class="ev-row' + (hasDetail ? ' expandable' : '') + '"' +
+      (hasDetail ? ' onclick="toggleEvDetail(\'' + detailId + '\')"' : '') + '>' +
+      '<span class="ev-icon" style="color:' + color + '">' + icon + '</span>' +
+      '<span class="ev-ts">' + ts + '</span>' +
+      '<span class="ev-type" style="color:' + color + '">' + ev.type + '</span>' +
+      '<span class="ev-msg">' + msg + '</span>' +
+      '</div>';
+
+    if (hasDetail) {
+      const lines = eventDetail(ev);
+      html += '<div class="ev-detail" id="' + detailId + '">' +
+        lines.map(l => '<div>' + l + '</div>').join('') + '</div>';
+    }
+    return html;
+  }).join('');
+}
+
+function toggleEvDetail(id) {
+  var el = document.getElementById(id);
+  if (el) el.classList.toggle('open');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadFilters();
+  const searchInput = document.getElementById('event-search');
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchText = searchInput.value.trim();
+        renderEvents();
+      }, 200);
+    });
+  }
+});
 
 async function timedFetch(url){
   const start=performance.now();
