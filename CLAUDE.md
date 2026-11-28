@@ -4,23 +4,217 @@
 
 type: custom
 **Stage:** pre-release
-workspace: declined
 
-## Description
+## What This Is
 
-Multi-repo CI orchestrator for GitHub Actions. Extracted from casehub-all.
-Reusable workflow + npm CLI + GitHub Marketplace action.
+Multi-repo CI orchestrator for GitHub Actions. Runs parallel pipelines
+across 10s of repos with dependency-aware levels, self-healing builds,
+live dashboard, artifact publishing, and push-based event monitoring.
+Zero infrastructure cost (GitHub Actions free runners + Cloudflare free tier).
+
+Extracted from casehub-all (30+ repo, 90,000+ test production system).
+Packaged as a GitHub Marketplace action with a reusable workflow.
+
+**How consumers use it:** Add two files — a one-liner workflow calling
+`mdproctor/overunity/.github/workflows/reactor.yml@main` and an
+`overunity.yaml` config file. Everything else is auto-discovered.
+
+## Architecture
+
+Four pluggable extension points, each a drop-in folder:
+
+```
+Orchestration Layer (build-tool agnostic)
+├── Build Providers      scripts/providers/{maven,npm,gradle,rust,dotnet,custom}/provider.sh
+├── Dashboard Backends   scripts/backends/dashboard/{cloudflare,github-pages,none}/backend.sh
+├── Publish Backends     scripts/backends/publish/{github-pages,r2,none}/backend.sh
+└── Event Backends       scripts/backends/events/{cloudflare-kv,webhook,github-artifacts,none}/backend.sh
+```
+
+Each extension has an INTERFACE.md documenting the contract. Adding a new
+provider or backend = create a folder, implement the functions.
+
+## Repository Structure
+
+```
+.github/
+  workflows/
+    reactor.yml              ← THE PRODUCT — reusable workflow (1150+ lines)
+    reactor-minimal.yml      ← stripped-down version for cross-org testing
+    ci-tests.yml             ← runs test suite on push
+    deploy-pages.yml         ← deploys website to GitHub Pages
+  actions/
+    build-level/action.yml   ← composite action (kept for local testing, NOT
+    build-sliced-level/      ← used by reactor.yml — see cross-org note below)
+
+scripts/
+  build-level.sh             ← build lifecycle for a pipeline level
+  run-with-progress.sh       ← self-healing build wrapper (detect → repair → retry)
+  update-progress.sh         ← dashboard reporting (sources dashboard backend)
+  publish-packages.sh        ← artifact publishing (sources publish backend)
+  compute-matrices.py        ← pipeline.yaml → GitHub Actions matrices
+  init-dashboard.py          ← dashboard init payload builder
+  read-config.py             ← overunity.yaml → shell variables
+  auto-retry.sh              ← resume from failure, dispatch new run
+  watch-events.sh            ← poll events backend until match (LLM-ready)
+  check-cycles.py            ← dependency cycle detection
+  check-pipeline-consistency.py ← topology validation
+  validate-cache.sh          ← build cache integrity
+  verify-artifacts.sh        ← pre-build artifact check
+  generate-slices.py         ← auto test slicing
+  heal_resume.py             ← DEAD — moved to providers/maven/heal_resume.py
+  update-submodules.sh       ← submodule management
+  init-dashboard.sh          ← simple dashboard init wrapper
+
+  providers/
+    INTERFACE.md             ← 13 functions every provider must implement
+    maven/
+      provider.sh            ← full implementation (from casehub-all)
+      heal_resume.py         ← maps ClassNotFoundException → upstream repo level
+    npm/provider.sh          ← TypeScript/JavaScript
+    gradle/provider.sh       ← Java/Kotlin with Gradle
+    rust/provider.sh         ← Cargo builds
+    dotnet/provider.sh       ← C#/F# with NuGet
+    custom/provider.sh       ← reads commands from overunity.yaml
+
+  backends/
+    dashboard/
+      INTERFACE.md           ← 5 functions: read/write progress, phases, init
+      cloudflare/
+        backend.sh           ← HTTP calls to Worker
+        worker/              ← deployable Cloudflare Worker (KV store)
+        index.html           ← live dashboard frontend
+      github-pages/backend.sh
+      none/backend.sh
+    publish/
+      INTERFACE.md           ← 3 functions: upload, finalize, check
+      github-pages/backend.sh ← orphan push to repo
+      r2/
+        backend.sh           ← PUT to R2 Worker
+        worker/              ← deployable R2 Worker
+      none/backend.sh
+    events/
+      INTERFACE.md           ← 2 functions: emit, query
+      cloudflare-kv/backend.sh ← server-side emission, /events query
+      webhook/backend.sh     ← POST to subscriber URLs
+      github-artifacts/backend.sh ← JSON file in build artifacts
+      none/backend.sh
+
+docs/                        ← reference documentation (markdown)
+  architecture.md
+  backends.md                ← includes Cloudflare free-tier techniques
+  configuration.md           ← full overunity.yaml reference
+  getting-started.md
+  pipeline-format.md
+  providers.md
+  self-healing.md
+  specs/                     ← design docs (historical)
+
+website/                     ← GitHub Pages site (pure HTML/CSS)
+  index.html                 ← landing page
+  docs/index.html            ← documentation hub
+  style.css
+  screenshots/
+
+tests/
+  test-ci-scripts.py         ← 65+ regression tests (ported from casehub-all)
+  test-auto-retry.py         ← heal_resume tests
+  fixtures/
+    sample-pipeline.yaml     ← 8-level casehub-all topology (test fixture)
+    sample-overunity.yaml    ← example config
+
+action.yml                   ← GitHub Marketplace entry point
+overunity.yaml               ← self-test config (for reactor.yml validation)
+```
+
+## Build Lifecycle
+
+Each level job executes this sequence via `build-level.sh`:
+
+```
+submodule init (if .gitmodules exists)
+  → provider_install_base (parent/platform modules)
+  → provider_validate_artifacts (check prior level outputs)
+  → snapshot before build
+  → for each repo in level:
+      provider_build_cmd or provider_test_cmd
+      (wrapped by run-with-progress.sh for self-healing)
+  → collect new artifacts (diff before/after)
+  → upload artifacts for next level
+```
+
+Self-healing in `run-with-progress.sh`:
+```
+run command
+  → if exit 0: done
+  → if code failure (provider_code_failure_patterns): fail immediately
+  → if infrastructure failure: classify, repair, retry once
+     repair classes: corrupt_jar, cdn_resolution, corrupt_jandex,
+                     network, oom, disk_full, lock_contention
+```
+
+## Key Design Decisions
+
+**No composite action cross-repo.** GitHub Actions reusable workflows
+can't reference composite actions from other repos. All build steps are
+inlined in reactor.yml via `build-level.sh`. The `.github/actions/`
+composite actions exist for local testing only.
+
+**No sparse-checkout on path checkouts.** `actions/checkout@v4` with
+`sparse-checkout` runs `git sparse-checkout set` on the workspace ROOT,
+not on the checkout's `path:` subdirectory. This clobbers the caller's
+working tree. All overunity checkouts use full checkout to `.overunity/`.
+
+**Pipe to while loses output.** `cmd | while read` creates a subshell.
+Writes to `$GITHUB_OUTPUT` inside the subshell don't persist. The
+read-config step writes directly: `python3 read-config.py >> $GITHUB_OUTPUT`.
+
+**Provider functions, not abstractions.** Each provider is a shell script
+exporting functions. The orchestration layer sources the provider and calls
+them directly. No classes, no interfaces, no frameworks — just shell.
 
 ## Build & Test
 
 ```bash
-# TypeScript CLI
-npm test
-npm run build
+# Run the regression test suite (65+ tests)
+python3 tests/test-ci-scripts.py
 
-# Workflow validation
+# Validate workflow YAML (requires actionlint)
 actionlint .github/workflows/*.yml
+
+# Test config parser
+python3 scripts/read-config.py --config overunity.yaml --json
+
+# Test compute-matrices
+python3 scripts/compute-matrices.py --pipeline tests/fixtures/sample-pipeline.yaml --preview
+
+# Trigger a dry run from this repo
+gh workflow run reactor.yml -f test_mode=dry
 ```
+
+## Cross-Org Reusable Workflow
+
+When a consumer calls `uses: mdproctor/overunity/.github/workflows/reactor.yml@main`:
+
+1. Each job checks out the CALLER's repo (for code, overunity.yaml, pipeline)
+2. Each job checks out overunity into `.overunity/` (for scripts)
+3. `read-config` parses the caller's `overunity.yaml` → job outputs
+4. All downstream jobs read config from `needs.read-config.outputs.*`
+5. `build-level.sh` runs in the caller's workspace, sourcing provider from `.overunity/`
+
+The `github.repository` context is the CALLER's repo. The `github.workflow`
+context is the CALLER's workflow name. All queries (gate, auto-detect)
+must use these contexts, not hardcoded names.
+
+## Relationship to casehub-all
+
+casehub-all at `/Users/mdproctor/claude/casehub/casehub-all` is the
+upstream source and first consumer. Overunity was extracted from its
+`docs/` CI scripts. When casehub-all fully migrates:
+
+- casehub-all KEEPS: `overunity.yaml`, `docs/pipeline.yaml`, `docs/publish.yaml`
+- casehub-all DELETES: all `docs/*.sh`, `docs/*.py`, `.github/actions/`
+- casehub-all ADDS: `.github/workflows/ci.yml` (one-liner calling reactor)
 
 ## Work Tracking
 
