@@ -1,7 +1,7 @@
 # Work Plan — issue-8-npm-skip-tests-fix
 
 ## State
-branch: issue-8-npm-skip-tests-fix
+branch: 
 state: scaffolded
 project-sha: 
 date: 
@@ -13,5 +13,5 @@ flyway-next-v: none
 
 ## Queue
 - [x] mdproctor/overunity#8 — Issue #8
-- [ ] mdproctor/overunity#9 — Test fixtures use casehub examples ← active
-- [ ] mdproctor/overunity#10 — Add non-Java quickstart example
+- [x] mdproctor/overunity#9 — Test fixtures use casehub examples
+- [x] mdproctor/overunity#10 — Add non-Java quickstart example
