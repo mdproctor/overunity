@@ -150,7 +150,6 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
-          sparse-checkout: scripts
       - id: config
         run: |
           pip install --user pyyaml 2>&1 || true
@@ -211,7 +210,6 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
-          sparse-checkout: scripts
       - if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with:
@@ -318,7 +316,6 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
-          sparse-checkout: scripts
       - name: Initialize CI dashboard
         if: needs.read-config.outputs.dashboard-url != ''
         env:
@@ -395,7 +392,6 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
-          sparse-checkout: scripts
       - name: Resolve provider
         if: inputs.test_mode != 'dry'
         id: provider
@@ -527,7 +523,7 @@ jobs:
         with: { submodules: false }
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
-        with: { repository: mdproctor/overunity, path: .overunity, sparse-checkout: scripts }
+        with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
         if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
@@ -598,7 +594,7 @@ jobs:
         with: { submodules: false }
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
-        with: { repository: mdproctor/overunity, path: .overunity, sparse-checkout: scripts }
+        with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
         if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
@@ -669,7 +665,7 @@ jobs:
         with: { submodules: false }
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
-        with: { repository: mdproctor/overunity, path: .overunity, sparse-checkout: scripts }
+        with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
         if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
@@ -740,7 +736,7 @@ jobs:
         with: { submodules: false }
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
-        with: { repository: mdproctor/overunity, path: .overunity, sparse-checkout: scripts }
+        with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
         if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
@@ -811,7 +807,7 @@ jobs:
         with: { submodules: false }
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
-        with: { repository: mdproctor/overunity, path: .overunity, sparse-checkout: scripts }
+        with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
         if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
@@ -882,7 +878,7 @@ jobs:
         with: { submodules: false }
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
-        with: { repository: mdproctor/overunity, path: .overunity, sparse-checkout: scripts }
+        with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
         if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
@@ -953,7 +949,7 @@ jobs:
         with: { submodules: false }
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
-        with: { repository: mdproctor/overunity, path: .overunity, sparse-checkout: scripts }
+        with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
         if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
@@ -1033,7 +1029,6 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
-          sparse-checkout: scripts
       - name: Resolve provider
         id: provider
         run: |

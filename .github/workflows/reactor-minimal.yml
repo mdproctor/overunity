@@ -31,16 +31,11 @@ jobs:
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            ${{ inputs.config_path }}
-          sparse-checkout-cone-mode: false
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
         with:
           repository: mdproctor/overunity
           path: .overunity
-          sparse-checkout: scripts
       - id: config
         run: |
           pip install --user pyyaml 2>&1 || true
