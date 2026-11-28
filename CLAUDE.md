@@ -216,6 +216,16 @@ upstream source and first consumer. Overunity was extracted from its
 - casehub-all DELETES: all `docs/*.sh`, `docs/*.py`, `.github/actions/`
 - casehub-all ADDS: `.github/workflows/ci.yml` (one-liner calling reactor)
 
+## Project Artifacts
+
+Paths that are project content (not workspace noise). Skills use this to avoid
+filtering or dropping commits that touch these paths.
+
+| Path | What it is |
+|------|------------|
+| `CLAUDE.md` | Project conventions (build, test, naming) |
+| `docs/specs/` | Design specs (historical) |
+
 ## Work Tracking
 
 Issue tracking: declined
