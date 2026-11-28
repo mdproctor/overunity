@@ -137,6 +137,96 @@ build:
 pipeline: pipeline.yaml
 ```
 
+## Complete Quickstart: Node.js/TypeScript
+
+A multi-repo TypeScript project with shared libraries and dependent services.
+
+### Project structure
+
+```
+my-org/                      ← parent repo with submodules
+├── .github/workflows/ci.yml ← one-liner workflow
+├── overunity.yaml           ← config
+├── pipeline.yaml            ← topology
+├── shared-types/            ← submodule: shared TypeScript types
+├── core-lib/                ← submodule: core business logic
+├── api-gateway/             ← submodule: Express/Fastify API
+├── worker-service/          ← submodule: background job processor
+└── web-app/                 ← submodule: React/Next.js frontend
+```
+
+### overunity.yaml
+
+```yaml
+org: my-org
+build:
+  provider: npm
+  node-version: '22'
+  base-modules: [shared-types]
+pipeline: pipeline.yaml
+```
+
+### pipeline.yaml
+
+```yaml
+levels:
+  - id: L0
+    stacks:
+      - [shared-types]        # build first — everything depends on this
+
+  - id: L1
+    resume: true
+    stacks:
+      - [core-lib]            # depends on shared-types
+
+  - id: L2
+    resume: true
+    stacks:
+      - [api-gateway, worker-service]  # parallel — both depend on core-lib
+      - [web-app]                      # parallel — depends on shared-types
+
+```
+
+### What happens on push
+
+1. **L0**: `npm install && npm run build` in `shared-types/`
+2. **L1**: `npm install && npm run build` in `core-lib/` (uses L0 artifacts)
+3. **L2**: three repos build in parallel across two runners
+
+If `api-gateway` fails due to a network error, overunity repairs and retries.
+If the retry fails, the next push resumes from L2 — L0 and L1 are skipped.
+
+## Complete Quickstart: Rust
+
+A Cargo workspace split across repos.
+
+### overunity.yaml
+
+```yaml
+org: my-org
+build:
+  provider: rust
+pipeline: pipeline.yaml
+```
+
+### pipeline.yaml
+
+```yaml
+levels:
+  - id: L0
+    stacks:
+      - [common-crate]
+
+  - id: L1
+    resume: true
+    stacks:
+      - [auth-service, storage-service]
+      - [cli-tool]
+```
+
+Each repo runs `cargo build` then `cargo test`. No `artifact-group`
+or `base-modules` needed — Cargo resolves dependencies via `Cargo.toml`.
+
 ## Automated Setup (coming soon)
 
 ```bash
