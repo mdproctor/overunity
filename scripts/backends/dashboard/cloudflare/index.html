@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CaseHub CI Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/js-yaml@4/dist/js-yaml.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/uplot@1/dist/uPlot.iife.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1/dist/uPlot.min.css">
 <style>
 :root {
   --bg: #0d1117; --surface: #161b22; --surface2: #1c2128; --border: #30363d;
@@ -91,7 +93,18 @@ a:hover { text-decoration: underline; }
 .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-top: 12px; }
 .chart-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 10px; }
 .chart-card h3 { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
-.chart-card svg { width: 100%; display: block; }
+.chart-card .uplot { width: 100% !important; }
+.chart-card canvas { display: block; }
+.chart-tooltip {
+  position: absolute; z-index: 50; pointer-events: none;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 10px; font-size: 10px;
+  color: var(--text); white-space: nowrap; display: none;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+.chart-tooltip .ct-label { color: var(--muted); font-size: 9px; }
+.chart-tooltip .ct-value { font-weight: 700; font-size: 12px; }
+.chart-tooltip .ct-meta { color: var(--muted); font-size: 9px; margin-top: 2px; }
 
 .build-actions { display: flex; gap: 6px; margin-left: auto; }
 .build-actions button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--fg); font-size: 10px; font-weight: 600; cursor: pointer; transition: all 0.15s; }
@@ -265,24 +278,117 @@ function detectTransitions(phases){
   });
 }
 
-// ── SVG helpers ───────────────────────────────────────────────────
-function svgEl(tag,a={}){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(a))e.setAttribute(k,v);return e;}
+// ── uPlot chart system ───────────────────────────────────────
+const chartInstances = [];
+const CHART_THEME = {
+  axes: { stroke: '#484f58', grid: '#1c2128', font: '9px SF Mono,Cascadia Code,Fira Code,monospace' },
+  cursor: '#7d8590'
+};
 
-function lineChart(el,data,opts={}){
-  const{w=300,h=70,color='#3b82f6',fill=false,dotColors=false,yLabel=''}=opts;
-  if(!data.length)return;
-  const p={t:6,r:6,b:14,l:6},cw=w-p.l-p.r,ch=h-p.t-p.b;
-  const maxY=Math.max(...data.map(d=>d.y),1);
-  const sx=i=>p.l+(i/Math.max(data.length-1,1))*cw;
-  const sy=d=>p.t+ch-(d.y/maxY)*ch;
-  const svg=svgEl('svg',{viewBox:`0 0 ${w} ${h}`});
-  const pts=data.map((d,i)=>`${sx(i)},${sy(d)}`);
-  if(fill)svg.appendChild(svgEl('polygon',{points:`${sx(0)},${p.t+ch} ${pts.join(' ')} ${sx(data.length-1)},${p.t+ch}`,fill:color,opacity:'0.12'}));
-  svg.appendChild(svgEl('polyline',{points:pts.join(' '),fill:'none',stroke:color,'stroke-width':'1.5','stroke-linejoin':'round'}));
-  data.forEach((d,i)=>svg.appendChild(svgEl('circle',{cx:sx(i),cy:sy(d),r:'2',fill:dotColors?(d.color||color):color})));
-  if(yLabel){const t=svgEl('text',{x:p.l,y:h-1,fill:'#484f58','font-size':'7','font-family':'monospace'});t.textContent=yLabel;svg.appendChild(t);}
-  el.innerHTML='';el.appendChild(svg);
+function createChart(container, runs, opts) {
+  if (!runs.length) return null;
+  const timestamps = runs.map(r => Math.floor(new Date(r.started).getTime() / 1000));
+  const values = runs.map(opts.valueFn);
+  const runIds = runs.map(r => r.run_id);
+  const fillColors = opts.dotColorFn ? runs.map((r, i) => opts.dotColorFn(r, values[i])) : null;
+
+  const uOpts = {
+    width: container.clientWidth || 280,
+    height: 120,
+    cursor: { drag: { x: true, y: false }, points: { size: 6, fill: opts.color } },
+    scales: { x: { time: true }, y: { range: (u, min, max) => [0, Math.max(max * 1.1, 1)] } },
+    axes: [
+      { stroke: CHART_THEME.axes.stroke, grid: { stroke: CHART_THEME.axes.grid, width: 1 },
+        font: CHART_THEME.axes.font, ticks: { stroke: CHART_THEME.axes.grid, width: 1 },
+        gap: 4, size: 28 },
+      { stroke: CHART_THEME.axes.stroke, grid: { stroke: CHART_THEME.axes.grid, width: 1 },
+        font: CHART_THEME.axes.font, ticks: { stroke: CHART_THEME.axes.grid, width: 1 },
+        gap: 4, size: 40,
+        values: (u, vals) => vals.map(v => opts.yFormat ? opts.yFormat(v) : String(Math.round(v))) }
+    ],
+    series: [
+      {},
+      {
+        stroke: opts.color, width: 1.5,
+        fill: opts.color + '1a',
+        points: {
+          size: 4,
+          stroke: 'transparent',
+          fill: fillColors
+            ? (u, seriesIdx, idx0, idx1) => fillColors[idx0]
+            : opts.color
+        }
+      }
+    ],
+    hooks: {
+      setCursor: [(u) => {
+        const idx = u.cursor.idx;
+        const tt = document.getElementById('chart-tooltip');
+        if (idx == null || idx < 0 || idx >= runs.length) {
+          tt.style.display = 'none';
+          return;
+        }
+        const r = runs[idx];
+        const val = values[idx];
+        const left = u.rect.left + u.valToPos(timestamps[idx], 'x');
+        const top = u.rect.top + u.valToPos(val, 'y');
+        tt.innerHTML =
+          '<div class="ct-label">Run #' + r.run_id + ' · ' + (r.commit || '').slice(0, 7) + '</div>' +
+          '<div class="ct-value" style="color:' + (opts.dotColorFn ? opts.dotColorFn(r, val) : opts.color) + '">' + (opts.tooltipFormat ? opts.tooltipFormat(val) : val) + '</div>' +
+          '<div class="ct-meta">' + (r.test_mode && r.test_mode !== 'run' ? r.test_mode + ' · ' : '') + fmt(r.duration_s) + '</div>';
+        tt.style.display = 'block';
+        tt.style.left = Math.min(left + 10, window.innerWidth - 180) + 'px';
+        tt.style.top = (top - 60 + window.scrollY) + 'px';
+      }]
+    }
+  };
+
+  container.innerHTML = '';
+  const inst = new uPlot(uOpts, [timestamps, values], container);
+  inst._runs = runs;
+  inst._runIds = runIds;
+
+  container.addEventListener('click', (e) => {
+    const idx = inst.cursor.idx;
+    if (idx == null || idx < 0 || idx >= runs.length) return;
+    const runId = runIds[idx];
+    const histIdx = (window._orderedHistory || []).findIndex(h => h && h.run_id === runId);
+    if (histIdx >= 0) {
+      toggleHist(histIdx);
+      const el = document.getElementById('hd-' + histIdx);
+      if (el) el.closest('.history-item')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+
+  chartInstances.push({ inst, container });
+  return inst;
 }
+
+function destroyCharts() {
+  chartInstances.forEach(c => { try { c.inst.destroy(); } catch(e) {} });
+  chartInstances.length = 0;
+  document.getElementById('chart-tooltip').style.display = 'none';
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (typeof ResizeObserver !== 'undefined') {
+    const chartsEl = document.getElementById('charts');
+    if (chartsEl) {
+      new ResizeObserver(() => {
+        chartInstances.forEach(c => {
+          const w = c.container.clientWidth;
+          if (w > 0 && Math.abs(w - c.inst.width) > 10) {
+            c.inst.setSize({ width: w, height: 120 });
+          }
+        });
+      }).observe(chartsEl);
+    }
+  }
+});
+
+document.addEventListener('mouseleave', () => {
+  document.getElementById('chart-tooltip').style.display = 'none';
+}, true);
 
 // ── Pipeline renderer ─────────────────────────────────────────────
 function findPhaseLevel(name){
@@ -443,12 +549,54 @@ function renderStats(hist){
 }
 
 function renderCharts(hist){
-  const el=document.getElementById('charts');if(!hist||hist.length<2){el.innerHTML='';return;}
-  const runs=hist.slice(0,50).reverse();
-  el.innerHTML=`<div class="chart-card"><h3>Build Duration</h3><div id="ch-dur"></div></div>`+
-    `<div class="chart-card"><h3>Test Count</h3><div id="ch-tests"></div></div>`;
-  lineChart(document.getElementById('ch-dur'),runs.map((r,i)=>({x:i,y:Math.round((r.duration_s||0)/60),color:r.conclusion==='success'?'#22c55e':'#ef4444'})),{color:'#3b82f6',dotColors:true,yLabel:'minutes'});
-  lineChart(document.getElementById('ch-tests'),runs.map((r,i)=>({x:i,y:r.total_tests||0})),{color:'#a855f7',fill:true,yLabel:'tests'});
+  const el=document.getElementById('charts');
+  if(!hist||hist.length<2){el.innerHTML='';destroyCharts();return;}
+  destroyCharts();
+  const runs=hist.filter(h=>h.conclusion==='success'||h.conclusion==='failure').slice(0,50).reverse();
+  if(runs.length<2){el.innerHTML='';return;}
+
+  el.innerHTML=
+    '<div class="chart-card"><h3>Build Duration</h3><div id="ch-dur"></div></div>'+
+    '<div class="chart-card"><h3>Test Count</h3><div id="ch-tests"></div></div>'+
+    '<div class="chart-card"><h3>Healing Activity</h3><div id="ch-heal"></div></div>'+
+    '<div class="chart-card"><h3>Flaky Tests</h3><div id="ch-flaky"></div></div>'+
+    '<div class="chart-card"><h3>Test Failures</h3><div id="ch-fail"></div></div>';
+
+  createChart(document.getElementById('ch-dur'),runs,{
+    valueFn:r=>Math.round((r.duration_s||0)/60),
+    color:'#3b82f6',
+    yFormat:v=>v+'m',
+    tooltipFormat:v=>v+' min',
+    dotColorFn:(r)=>r.conclusion==='success'?'#22c55e':'#ef4444'
+  });
+
+  createChart(document.getElementById('ch-tests'),runs,{
+    valueFn:r=>r.total_tests||0,
+    color:'#a855f7',
+    yFormat:v=>v>=1000?(v/1000).toFixed(1)+'k':String(v),
+    tooltipFormat:v=>v.toLocaleString()+' tests'
+  });
+
+  createChart(document.getElementById('ch-heal'),runs,{
+    valueFn:r=>{const sh=r.self_healing||{};return(sh.corrupt_jars_deleted||0)+(sh.corrupt_jandex_deleted||0)+(sh.retries||0);},
+    color:'#f59e0b',
+    tooltipFormat:v=>v+' healing events',
+    dotColorFn:(r,v)=>v>0?'#f59e0b':'#484f58'
+  });
+
+  createChart(document.getElementById('ch-flaky'),runs,{
+    valueFn:r=>r.total_flaky||0,
+    color:'#f59e0b',
+    tooltipFormat:v=>v+' flaky tests',
+    dotColorFn:(r,v)=>v>0?'#f59e0b':'#484f58'
+  });
+
+  createChart(document.getElementById('ch-fail'),runs,{
+    valueFn:r=>(r.phases||[]).reduce((sum,p)=>sum+(p.tests_failed||0),0),
+    color:'#ef4444',
+    tooltipFormat:v=>v+' failures',
+    dotColorFn:(r,v)=>v>0?'#ef4444':'#484f58'
+  });
 }
 
 function renderHistory(hist){
@@ -618,5 +766,6 @@ async function cancelBuild(){
 // Show/hide cancel button based on active build
 setInterval(()=>{const btn=document.getElementById('btn-cancel');if(btn)btn.style.display=window._data?.current?'inline-block':'none';},2000);
 </script>
+<div class="chart-tooltip" id="chart-tooltip"></div>
 </body>
 </html>
