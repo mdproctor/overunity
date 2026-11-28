@@ -105,7 +105,7 @@ on:
         default: 0
 
 concurrency:
-  group: overunity-reactor
+  group: overunity-${{ github.repository }}
   cancel-in-progress: ${{ inputs.if_running == 'cancel_existing' }}
 
 permissions:
@@ -140,6 +140,8 @@ jobs:
       extra-cache-path: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_PATH }}
       extra-cache-key: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_KEY }}
       events-backend: ${{ steps.config.outputs.OVERUNITY_EVENTS_BACKEND }}
+      extra-warm-commands: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS }}
+      cache-key-pattern: ${{ steps.cache-pattern.outputs.pattern }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -157,6 +159,15 @@ jobs:
           ls -la "$CONFIG" 2>&1 || echo "::error::Config file not found: $CONFIG"
           python3 .overunity/scripts/read-config.py --config "$CONFIG" >> "$GITHUB_OUTPUT"
           echo "project_key=$(python3 .overunity/scripts/read-config.py --config "$CONFIG" --get ORG)" >> "$GITHUB_OUTPUT"
+      - id: cache-pattern
+        run: |
+          case "${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}" in
+            maven|gradle) echo "pattern=**/*.xml" >> "$GITHUB_OUTPUT" ;;
+            npm) echo "pattern=**/package-lock.json" >> "$GITHUB_OUTPUT" ;;
+            rust) echo "pattern=**/Cargo.lock" >> "$GITHUB_OUTPUT" ;;
+            dotnet) echo "pattern=**/*.csproj" >> "$GITHUB_OUTPUT" ;;
+            *) echo "pattern=**/*.xml" >> "$GITHUB_OUTPUT" ;;
+          esac
 
   # Gate: abort this run if another is already in progress (default)
   gate:
@@ -269,7 +280,7 @@ jobs:
           echo "delta=$DELTA" >> "$GITHUB_OUTPUT"
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
-          OVERUNITY_EXTRA_WARM_COMMANDS: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS || '' }}
+          OVERUNITY_EXTRA_WARM_COMMANDS: ${{ needs.read-config.outputs.extra-warm-commands || '' }}
       - name: Save dependency cache
         if: always() && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -301,10 +312,7 @@ jobs:
       - name: Checkout caller repo
         uses: actions/checkout@v4
         with:
-          sparse-checkout: |
-            ${{ needs.read-config.outputs.pipeline-path }}
-            ${{ inputs.config_path || 'overunity.yaml' }}
-          sparse-checkout-cone-mode: false
+          submodules: false
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
         with:
@@ -331,7 +339,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           LEVEL="${{ inputs.resume_from }}"
-          PREV_RUN=$(gh run list --workflow=reactor.yml --repo ${{ github.repository }} --limit 10 --json databaseId,status --jq "[.[] | select(.status == \"completed\" and .databaseId != ${{ github.run_id }})][0].databaseId")
+          PREV_RUN=$(gh run list --workflow="${{ github.workflow }}" --repo ${{ github.repository }} --limit 10 --json databaseId,status --jq "[.[] | select(.status == \"completed\" and .databaseId != ${{ github.run_id }})][0].databaseId")
           if [ -n "$PREV_RUN" ]; then
             FAILED=$(gh run view "$PREV_RUN" --repo ${{ github.repository }} --json jobs --jq "[.jobs[] | select(.name | startswith(\"${LEVEL}:\")) | select(.conclusion != \"success\") | .name | split(\": \")[1]] | join(\",\")")
             if [ -n "$FAILED" ]; then
@@ -538,7 +546,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/*.xml') }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
         if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
@@ -609,7 +617,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/*.xml') }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
         if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
@@ -680,7 +688,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/*.xml') }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
         if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
@@ -751,7 +759,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/*.xml') }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
         if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
@@ -822,7 +830,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/*.xml') }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
         if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
@@ -893,7 +901,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/*.xml') }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
         if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
@@ -964,7 +972,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles('**/*.xml') }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
         if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
@@ -1039,6 +1047,7 @@ jobs:
           git config user.email "github-actions@github.com"
           git config user.name "GitHub Actions"
       - name: Update submodules
+        if: hashFiles('.gitmodules') != ''
         run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
         timeout-minutes: 5
       - name: Compute build result
@@ -1069,7 +1078,7 @@ jobs:
             bash .overunity/scripts/update-progress.sh finish failure || true
           fi
       - name: Advance submodule pointers
-        if: steps.result.outputs.build_ok == 'true'
+        if: steps.result.outputs.build_ok == 'true' && hashFiles('.gitmodules') != ''
         run: |
           git add -u
           git diff --staged --quiet || {
@@ -1132,10 +1141,12 @@ jobs:
               echo "❌ **Reactor build failed — pointers unchanged.**"
             fi
             echo ""
-            echo "## SHA Manifest"
-            echo '```'
-            git submodule status | sort
-            echo '```'
+            if [ -f .gitmodules ]; then
+              echo "## SHA Manifest"
+              echo '```'
+              git submodule status | sort
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Auto-retry on transient failure
         if: steps.result.outputs.build_ok != 'true' && inputs.retry_count < 2
