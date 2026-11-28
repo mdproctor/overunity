@@ -171,10 +171,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          IN_PROGRESS=$(gh api repos/${{ github.repository }}/actions/workflows/reactor.yml/runs \
-            --jq '[.workflow_runs[] | select(.status == "in_progress" and .id != '${{ github.run_id }}')] | length')
+          # Query by run ID context — works whether called directly or as reusable workflow
+          IN_PROGRESS=$(gh api repos/${{ github.repository }}/actions/runs \
+            --jq '[.workflow_runs[] | select(.status == "in_progress" and .id != ${{ github.run_id }} and .name == "${{ github.workflow }}")] | length' \
+            2>/dev/null || echo "0")
           if [ "$IN_PROGRESS" -gt 0 ]; then
-            echo "::error::Another reactor run is already in progress. This run will be cancelled (if_running=abort)."
+            echo "::error::Another build is already in progress. This run will be cancelled (if_running=abort)."
             gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
             sleep 5
             exit 1
