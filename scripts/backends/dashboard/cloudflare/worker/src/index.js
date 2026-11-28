@@ -206,6 +206,6 @@ function corsHeaders() {
   return {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, PUT, POST, DELETE, OPTIONS',
-    'access-control-allow-headers': 'Content-Type, Authorization, X-Run-Id, X-Init, X-GitHub-Token',
+    'access-control-allow-headers': 'Content-Type, Authorization, X-Run-Id, X-Init, X-GitHub-Token, If-None-Match',
   };
 }
