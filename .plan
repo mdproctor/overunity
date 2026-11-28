@@ -1,0 +1,17 @@
+# Work Plan — issue-12-failure-taxonomy
+
+## State
+branch: issue-12-failure-taxonomy
+state: active
+project-sha: 
+date: 
+issue-repo: mdproctor/overunity
+covers: 12
+design-repo: 
+design-section-hashes: 
+flyway-next-v: none
+
+## Queue
+- [ ] mdproctor/overunity#12 — Failure taxonomy ← done on issue-12-failure-taxonomy
+- [ ] mdproctor/overunity#14 — Timing breakdown ← done on issue-12-failure-taxonomy
+- [ ] mdproctor/overunity#16 — New error classes ← done on issue-12-failure-taxonomy
