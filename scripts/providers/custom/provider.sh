@@ -67,6 +67,15 @@ provider_test_failure_patterns() {
   echo "${OVERUNITY_CUSTOM_TEST_FAILURE_PATTERNS:-FAIL|FAILED}"
 }
 
+provider_parse_stats() {
+  local logfile="$1"
+  if [ -f "overunity-stats.json" ]; then
+    cat overunity-stats.json
+  else
+    echo '{}'
+  fi
+}
+
 provider_warm_cache_cmd() {
   echo "${OVERUNITY_CUSTOM_WARM_CACHE_CMD:-}"
 }

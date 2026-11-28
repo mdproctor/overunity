@@ -81,6 +81,30 @@ provider_test_failure_patterns() {
   echo "Failed!|Test Run Failed"
 }
 
+provider_parse_stats() {
+  local logfile="$1"
+  python3 -c "
+import re, json
+
+log = open('$logfile').read()
+stats = {}
+
+# dotnet test output: Passed! - Failed: N, Passed: N, Skipped: N, Total: N
+try:
+    m = re.search(r'Total:\s+(\d+)', log)
+    passed = re.search(r'Passed:\s+(\d+)', log)
+    failed = re.search(r'Failed:\s+(\d+)', log)
+    skipped = re.search(r'Skipped:\s+(\d+)', log)
+    if m:
+        stats['tests_run'] = int(m.group(1))
+        stats['tests_failed'] = int(failed.group(1)) if failed else 0
+        stats['tests_skipped'] = int(skipped.group(1)) if skipped else 0
+except Exception: pass
+
+print(json.dumps(stats))
+" 2>/dev/null || echo '{}'
+}
+
 provider_warm_cache_cmd() {
   echo "dotnet restore"
 }

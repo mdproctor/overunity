@@ -66,6 +66,44 @@ provider_test_failure_patterns() {
   echo "FAIL|Tests:.*failed|failing"
 }
 
+provider_parse_stats() {
+  local logfile="$1"
+  python3 -c "
+import re, json
+
+log = open('$logfile').read()
+stats = {}
+
+# Jest output: Tests: N passed, N failed, N total
+try:
+    m = re.search(r'Tests:\s+(?:(\d+)\s+failed,\s+)?(?:(\d+)\s+skipped,\s+)?(?:(\d+)\s+passed,\s+)?(\d+)\s+total', log)
+    if m:
+        stats['tests_failed'] = int(m.group(1) or 0)
+        stats['tests_skipped'] = int(m.group(2) or 0)
+        stats['tests_run'] = int(m.group(4) or 0)
+# Mocha output: N passing, N failing
+except Exception: pass
+try:
+    passing = re.search(r'(\d+)\s+passing', log)
+    failing = re.search(r'(\d+)\s+failing', log)
+    if passing and 'tests_run' not in stats:
+        stats['tests_run'] = int(passing.group(1)) + int(failing.group(1) if failing else 0)
+        stats['tests_failed'] = int(failing.group(1)) if failing else 0
+except Exception: pass
+# Vitest output: Tests N passed | N failed
+try:
+    m = re.search(r'Tests\s+(\d+)\s+passed(?:\s*\|\s*(\d+)\s+failed)?', log)
+    if m and 'tests_run' not in stats:
+        passed = int(m.group(1))
+        failed = int(m.group(2) or 0)
+        stats['tests_run'] = passed + failed
+        stats['tests_failed'] = failed
+except Exception: pass
+
+print(json.dumps(stats))
+" 2>/dev/null || echo '{}'
+}
+
 provider_warm_cache_cmd() {
   echo "npm ci"
 }

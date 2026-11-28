@@ -106,6 +106,86 @@ provider_artifact_extensions() {
   echo ".jar .pom .xml .module"
 }
 
+provider_parse_stats() {
+  local logfile="$1"
+  python3 -c "
+import re, json
+
+log = open('$logfile').read()
+stats = {}
+
+try:
+    mods = re.findall(r'^\[INFO\] [\w. -]+ \.+ (SUCCESS|FAILURE|SKIPPED)', log, re.MULTILINE)
+    stats['modules'] = len(mods)
+except Exception: pass
+
+try:
+    stats['tests_run'] = sum(int(m) for m in re.findall(r'Tests run: (\d+)', log))
+    stats['tests_failed'] = sum(int(m) for m in re.findall(r'Failures: (\d+)', log)) + sum(int(m) for m in re.findall(r'Errors: (\d+)', log))
+    stats['tests_skipped'] = sum(int(m) for m in re.findall(r'Skipped: (\d+)', log))
+except Exception: pass
+
+try: stats['tests_flaky'] = sum(int(m) for m in re.findall(r'Flakes: (\d+)', log))
+except Exception: pass
+
+try:
+    errors = []
+    lines = log.split('\n')
+    for i, line in enumerate(lines):
+        if '<<< FAILURE!' in line or '<<< ERROR!' in line:
+            m = re.search(r'\]\s+([\w.]+)\s+--\s+Time elapsed', line)
+            if m:
+                parts = m.group(1).split('.')
+                test_name = parts[-2]+'.'+parts[-1] if len(parts)>=2 else m.group(1)
+                msg = ''
+                for j in range(i+1, min(i+3, len(lines))):
+                    s = lines[j].strip()
+                    if s and not s.startswith('[') and not s.startswith('at '):
+                        msg = s[:120]; break
+                errors.append({'test': test_name, 'error': msg})
+    if errors: stats['test_errors'] = errors[:5]
+except Exception: pass
+
+try:
+    test_lines = re.findall(r'Time elapsed:\s+([0-9.]+)\s*s\s*.*?--\s*in\s+([\w.]+)', log)
+    if test_lines:
+        by_time = sorted(test_lines, key=lambda x: float(x[0]), reverse=True)
+        stats['slowest_tests'] = [{'test': t[1].split('.')[-1], 'seconds': round(float(t[0]),1)} for t in by_time[:5]]
+except Exception: pass
+
+try:
+    mod_lines = re.findall(r'^\[INFO\] ([\w. -]+?) \.+ SUCCESS \[\s*([0-9.]+)\s*s\]', log, re.MULTILINE)
+    if mod_lines:
+        by_time = sorted(mod_lines, key=lambda x: float(x[1]), reverse=True)
+        stats['slowest_modules'] = [{'name': m[0].strip(), 'seconds': round(float(m[1]),1)} for m in by_time[:5]]
+        stats['all_module_times'] = {m[0].strip(): round(float(m[1]),1) for m in mod_lines}
+except Exception: pass
+
+try:
+    time_match = re.search(r'Total time:\s+([0-9:.]+)\s*(s|min)', log)
+    if time_match:
+        t, unit = time_match.group(1), time_match.group(2)
+        if unit == 'min':
+            parts = t.split(':')
+            stats['maven_time_s'] = int(float(parts[0])) * 60 + (int(float(parts[1])) if len(parts)>1 else 0)
+        else:
+            stats['maven_time_s'] = int(float(t))
+except Exception: pass
+
+try:
+    noise = re.compile(r'LogManager|byte-buddy|Overriding managed|Some problems|bootstrap class')
+    stats['compilation_warnings'] = len([l for l in log.split('\n') if l.startswith('[WARNING]') and not noise.search(l)])
+except Exception: pass
+
+try:
+    failed_modules = re.findall(r'^\[INFO\] ([\w. -]+?) \.+ FAILURE', log, re.MULTILINE)
+    if failed_modules: stats['failed_modules'] = [m.strip() for m in failed_modules]
+except Exception: pass
+
+print(json.dumps(stats))
+" 2>/dev/null || echo '{}'
+}
+
 # ── Direct invocation (compute build flags) ──────────────────────────
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

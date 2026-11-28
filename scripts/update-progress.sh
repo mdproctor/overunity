@@ -67,83 +67,30 @@ update_phase_file() {
   dashboard_write_phase "phase-$safe_name" "$content"
 }
 
-parse_maven_stats() {
+# Source the build provider for provider-specific stats parsing
+PROVIDER="${OVERUNITY_BUILD_PROVIDER:-}"
+if [ -n "$PROVIDER" ] && [ -f "$SCRIPTS_DIR/providers/$PROVIDER/provider.sh" ]; then
+  source "$SCRIPTS_DIR/providers/$PROVIDER/provider.sh"
+fi
+
+parse_build_stats() {
   local logfile="$1"
+  local provider_stats='{}'
+
+  # Provider-specific stats (test counts, module times, etc.)
+  if type provider_parse_stats &>/dev/null; then
+    provider_stats=$(provider_parse_stats "$logfile")
+  fi
+
+  # Universal stats (markers emitted by run-with-progress.sh for all providers)
   python3 -c "
 import re, json
 
 log = open('$logfile').read()
-stats = {}
-
-try:
-    mods = re.findall(r'^\[INFO\] [\w. -]+ \.+ (SUCCESS|FAILURE|SKIPPED)', log, re.MULTILINE)
-    stats['modules'] = len(mods)
-except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
-
-try:
-    stats['tests_run'] = sum(int(m) for m in re.findall(r'Tests run: (\d+)', log))
-    stats['tests_failed'] = sum(int(m) for m in re.findall(r'Failures: (\d+)', log)) + sum(int(m) for m in re.findall(r'Errors: (\d+)', log))
-    stats['tests_skipped'] = sum(int(m) for m in re.findall(r'Skipped: (\d+)', log))
-except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
-
-try: stats['tests_flaky'] = sum(int(m) for m in re.findall(r'Flakes: (\d+)', log))
-except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
-
-try:
-    errors = []
-    lines = log.split('\n')
-    for i, line in enumerate(lines):
-        if '<<< FAILURE!' in line or '<<< ERROR!' in line:
-            m = re.search(r'\]\s+([\w.]+)\s+--\s+Time elapsed', line)
-            if m:
-                parts = m.group(1).split('.')
-                test_name = parts[-2]+'.'+parts[-1] if len(parts)>=2 else m.group(1)
-                msg = ''
-                for j in range(i+1, min(i+3, len(lines))):
-                    s = lines[j].strip()
-                    if s and not s.startswith('[') and not s.startswith('at '):
-                        msg = s[:120]; break
-                errors.append({'test': test_name, 'error': msg})
-    if errors: stats['test_errors'] = errors[:5]
-except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
-
-try:
-    test_lines = re.findall(r'Time elapsed:\s+([0-9.]+)\s*s\s*.*?--\s*in\s+([\w.]+)', log)
-    if test_lines:
-        by_time = sorted(test_lines, key=lambda x: float(x[0]), reverse=True)
-        stats['slowest_tests'] = [{'test': t[1].split('.')[-1], 'seconds': round(float(t[0]),1)} for t in by_time[:5]]
-except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
-
-try:
-    mod_lines = re.findall(r'^\[INFO\] ([\w. -]+?) \.+ SUCCESS \[\s*([0-9.]+)\s*s\]', log, re.MULTILINE)
-    if mod_lines:
-        by_time = sorted(mod_lines, key=lambda x: float(x[1]), reverse=True)
-        stats['slowest_modules'] = [{'name': m[0].strip(), 'seconds': round(float(m[1]),1)} for m in by_time[:5]]
-        stats['all_module_times'] = {m[0].strip(): round(float(m[1]),1) for m in mod_lines}
-except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
-
-try:
-    time_match = re.search(r'Total time:\s+([0-9:.]+)\s*(s|min)', log)
-    if time_match:
-        t, unit = time_match.group(1), time_match.group(2)
-        if unit == 'min':
-            parts = t.split(':')
-            stats['maven_time_s'] = int(float(parts[0])) * 60 + (int(float(parts[1])) if len(parts)>1 else 0)
-        else:
-            stats['maven_time_s'] = int(float(t))
-except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
+provider = json.loads('''$provider_stats''')
+stats = dict(provider)
 
 try: stats['timeouts'] = len(re.findall(r'TimeoutException|timed out', log, re.IGNORECASE))
-except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
-
-try:
-    noise = re.compile(r'LogManager|byte-buddy|Overriding managed|Some problems|bootstrap class')
-    stats['compilation_warnings'] = len([l for l in log.split('\n') if l.startswith('[WARNING]') and not noise.search(l)])
-except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
-
-try:
-    failed_modules = re.findall(r'^\[INFO\] ([\w. -]+?) \.+ FAILURE', log, re.MULTILINE)
-    if failed_modules: stats['failed_modules'] = [m.strip() for m in failed_modules]
 except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
 
 try:
@@ -161,7 +108,8 @@ try:
     corrupt_jandex = len(re.findall(r'Corrupt Jandex', log))
     retries = len(re.findall(r'retrying once|retry', log, re.IGNORECASE))
     if corrupt_jars or corrupt_jandex or retries:
-        stats['self_healing'] = {'corrupt_jars_deleted': corrupt_jars, 'corrupt_jandex_deleted': corrupt_jandex, 'retries': retries}
+        stats.setdefault('self_healing', {})
+        stats['self_healing'].update({'corrupt_jars_deleted': corrupt_jars, 'corrupt_jandex_deleted': corrupt_jandex, 'retries': retries})
 except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
 
 try:
@@ -203,7 +151,7 @@ case "${1:-}" in
 
     STATS='{}'
     if [ -n "$LOGFILE" ] && [ -f "$LOGFILE" ]; then
-      STATS=$(parse_maven_stats "$LOGFILE")
+      STATS=$(parse_build_stats "$LOGFILE")
     fi
 
     # Read existing phase file to preserve started timestamp
@@ -254,7 +202,7 @@ print(json.dumps(data, indent=2))
 
     STATS='{}'
     if [ -n "$LOGFILE" ] && [ -f "$LOGFILE" ]; then
-      STATS=$(parse_maven_stats "$LOGFILE")
+      STATS=$(parse_build_stats "$LOGFILE")
     fi
 
     CURRENT=$(fetch_progress)

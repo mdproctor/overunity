@@ -82,6 +82,43 @@ provider_test_failure_patterns() {
   echo "FAILED|There were failing tests"
 }
 
+provider_parse_stats() {
+  local logfile="$1"
+  python3 -c "
+import re, json
+
+log = open('$logfile').read()
+stats = {}
+
+# Gradle test output: N tests completed, N failed
+try:
+    m = re.search(r'(\d+)\s+tests?\s+completed,\s+(\d+)\s+failed', log)
+    if m:
+        stats['tests_run'] = int(m.group(1))
+        stats['tests_failed'] = int(m.group(2))
+except Exception: pass
+# Gradle test summary: N tests found / N tests successful / N tests failed
+try:
+    found = re.search(r'(\d+)\s+tests?\s+found', log)
+    failed = re.search(r'(\d+)\s+tests?\s+failed', log)
+    skipped = re.search(r'(\d+)\s+tests?\s+skipped', log)
+    if found and 'tests_run' not in stats:
+        stats['tests_run'] = int(found.group(1))
+        stats['tests_failed'] = int(failed.group(1)) if failed else 0
+        stats['tests_skipped'] = int(skipped.group(1)) if skipped else 0
+except Exception: pass
+# BUILD SUCCESSFUL in Ns
+try:
+    m = re.search(r'BUILD (?:SUCCESSFUL|FAILED) in (\d+)\s*([sm])', log)
+    if m:
+        t, unit = int(m.group(1)), m.group(2)
+        stats['build_time_s'] = t * 60 if unit == 'm' else t
+except Exception: pass
+
+print(json.dumps(stats))
+" 2>/dev/null || echo '{}'
+}
+
 provider_warm_cache_cmd() {
   echo "gradle dependencies --quiet"
 }

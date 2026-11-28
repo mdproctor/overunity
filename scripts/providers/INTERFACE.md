@@ -25,6 +25,34 @@ source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
 | `provider_test_failure_patterns` | — | Grep pattern | Patterns that indicate test failures |
 | `provider_warm_cache_cmd` | — | Command string | Pre-download dependencies |
 
+## Optional Functions
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `provider_parse_stats` | `logfile` | JSON string | Parse build log for provider-specific stats |
+
+`provider_parse_stats` returns a JSON object with any of these fields:
+
+```json
+{
+  "tests_run": 150,
+  "tests_failed": 2,
+  "tests_skipped": 5,
+  "tests_flaky": 1,
+  "modules": 12,
+  "compilation_warnings": 3,
+  "test_errors": [{"test": "FooTest.bar", "error": "AssertionError"}],
+  "slowest_tests": [{"test": "FooTest", "seconds": 12.3}],
+  "slowest_modules": [{"name": "core", "seconds": 45.2}],
+  "failed_modules": ["api"],
+  "maven_time_s": 180
+}
+```
+
+If not implemented, the orchestration layer falls back to a universal log
+parser that extracts `[FAILURE_CLASS]`, `[HEAL_RESULT]`, `[TIMING_BREAKDOWN]`,
+and `[LOC]` markers (emitted by `run-with-progress.sh` for all providers).
+
 ## Adding a New Provider
 
 1. Create `providers/<name>/provider.sh`

@@ -51,6 +51,31 @@ provider_test_failure_patterns() {
   echo "test result: FAILED|failures:"
 }
 
+provider_parse_stats() {
+  local logfile="$1"
+  python3 -c "
+import re, json
+
+log = open('$logfile').read()
+stats = {}
+
+# cargo test output: test result: ok. N passed; N failed; N ignored
+try:
+    m = re.search(r'test result: \w+\.\s+(\d+)\s+passed;\s+(\d+)\s+failed;\s+(\d+)\s+ignored', log)
+    if m:
+        stats['tests_run'] = int(m.group(1)) + int(m.group(2)) + int(m.group(3))
+        stats['tests_failed'] = int(m.group(2))
+        stats['tests_skipped'] = int(m.group(3))
+except Exception: pass
+# Compilation warnings: warning[...]
+try:
+    stats['compilation_warnings'] = len(re.findall(r'^warning\[', log, re.MULTILINE))
+except Exception: pass
+
+print(json.dumps(stats))
+" 2>/dev/null || echo '{}'
+}
+
 provider_warm_cache_cmd() {
   echo "cargo fetch"
 }
