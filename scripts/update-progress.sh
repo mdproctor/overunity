@@ -164,6 +164,20 @@ try:
         stats['self_healing'] = {'corrupt_jars_deleted': corrupt_jars, 'corrupt_jandex_deleted': corrupt_jandex, 'retries': retries}
 except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
 
+try:
+    fc_match = re.search(r'\[FAILURE_CLASS\]\s+(\w+)', log)
+    if fc_match:
+        stats['failure_class'] = fc_match.group(1)
+except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
+
+try:
+    hr_match = re.search(r'\[HEAL_RESULT\]\s+(\w+)\s+classes=([\w,]+)', log)
+    if hr_match:
+        stats.setdefault('self_healing', {})
+        stats['self_healing']['result'] = hr_match.group(1)
+        stats['self_healing']['classes'] = hr_match.group(2).split(',')
+except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
+
 print(json.dumps(stats))
 " 2>/dev/null || echo '{}'
 }
@@ -312,6 +326,21 @@ if cur:
     # Dashboard phase updates can fail (network, timing) without affecting the build
     conclusion = workflow_conclusion
 
+    failure_classes = {}
+    for p in phases:
+        fc = p.get('failure_class', '')
+        if fc:
+            failure_classes[fc] = failure_classes.get(fc, 0) + 1
+    total_heals = sum(1 for p in phases if p.get('failure_class') == 'infra_healed')
+
+    self_healing = {}
+    for p in phases:
+        sh = p.get('self_healing', {})
+        if sh:
+            for k, v in sh.items():
+                if k in ('corrupt_jars_deleted', 'corrupt_jandex_deleted', 'retries'):
+                    self_healing[k] = self_healing.get(k, 0) + (v if isinstance(v, int) else 0)
+
     entry = {
         'run_id': cur.get('run_id'), 'run_url': cur.get('run_url'),
         'commit': cur.get('commit'), 'conclusion': conclusion,
@@ -322,8 +351,13 @@ if cur:
         'total_flaky': sum(p.get('tests_flaky', 0) for p in phases),
         'total_warnings': sum(p.get('compilation_warnings', 0) for p in phases),
         'total_timeouts': sum(p.get('timeouts', 0) for p in phases),
+        'total_heals': total_heals,
         'phases': phases
     }
+    if failure_classes:
+        entry['failure_classes'] = failure_classes
+    if self_healing:
+        entry['self_healing'] = self_healing
     history = data.get('history', [])
     history.insert(0, entry)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()

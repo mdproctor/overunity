@@ -1245,6 +1245,99 @@ def _():
         assert 'engine-tests-b' in names, f'expected engine-tests-b in {names}'
 
 
+# ── Failure taxonomy tests ────────────────────────────────────────
+
+def parse_stats_from_log(log_text):
+    """Extract and run the stats parsing logic from update-progress.sh."""
+    import re as _re
+    stats = {}
+    log = log_text
+
+    try:
+        mods = _re.findall(r'^\[INFO\] [\w. -]+ \.+ (SUCCESS|FAILURE|SKIPPED)', log, _re.MULTILINE)
+        stats['modules'] = len(mods)
+    except Exception: pass
+
+    try:
+        stats['tests_run'] = sum(int(m) for m in _re.findall(r'Tests run: (\d+)', log))
+        stats['tests_failed'] = sum(int(m) for m in _re.findall(r'Failures: (\d+)', log)) + sum(int(m) for m in _re.findall(r'Errors: (\d+)', log))
+        stats['tests_skipped'] = sum(int(m) for m in _re.findall(r'Skipped: (\d+)', log))
+    except Exception: pass
+
+    try:
+        fc_match = _re.search(r'\[FAILURE_CLASS\]\s+(\w+)', log)
+        if fc_match:
+            stats['failure_class'] = fc_match.group(1)
+    except Exception: pass
+
+    try:
+        hr_match = _re.search(r'\[HEAL_RESULT\]\s+(\w+)\s+classes=([\w,]+)', log)
+        if hr_match:
+            stats.setdefault('self_healing', {})
+            stats['self_healing']['result'] = hr_match.group(1)
+            stats['self_healing']['classes'] = hr_match.group(2).split(',')
+    except Exception: pass
+
+    return stats
+
+
+@test('failure-taxonomy: code_failure class parsed from log')
+def _():
+    stats = parse_stats_from_log('[FAILURE_CLASS] code_failure\n')
+    assert stats.get('failure_class') == 'code_failure', f'expected code_failure, got {stats}'
+
+
+@test('failure-taxonomy: test_failure class parsed from log')
+def _():
+    stats = parse_stats_from_log('[FAILURE_CLASS] test_failure\n')
+    assert stats.get('failure_class') == 'test_failure', f'expected test_failure, got {stats}'
+
+
+@test('failure-taxonomy: infra_healed class parsed from log')
+def _():
+    stats = parse_stats_from_log('[FAILURE_CLASS] infra_healed\n[HEAL_RESULT] success classes=corrupt_jar\n')
+    assert stats.get('failure_class') == 'infra_healed', f'expected infra_healed, got {stats}'
+    assert stats['self_healing']['result'] == 'success'
+    assert stats['self_healing']['classes'] == ['corrupt_jar']
+
+
+@test('failure-taxonomy: infra_failure class parsed from log')
+def _():
+    stats = parse_stats_from_log('[FAILURE_CLASS] infra_failure\n[HEAL_RESULT] failure classes=network,cdn_resolution\n')
+    assert stats.get('failure_class') == 'infra_failure', f'expected infra_failure, got {stats}'
+    assert stats['self_healing']['result'] == 'failure'
+    assert stats['self_healing']['classes'] == ['network', 'cdn_resolution']
+
+
+@test('failure-taxonomy: timeout class parsed from log')
+def _():
+    stats = parse_stats_from_log('[FAILURE_CLASS] timeout\n')
+    assert stats.get('failure_class') == 'timeout', f'expected timeout, got {stats}'
+
+
+@test('failure-taxonomy: unknown class parsed from log')
+def _():
+    stats = parse_stats_from_log('[FAILURE_CLASS] unknown\n')
+    assert stats.get('failure_class') == 'unknown', f'expected unknown, got {stats}'
+
+
+@test('failure-taxonomy: no failure class when build succeeds')
+def _():
+    stats = parse_stats_from_log('Build completed successfully\n')
+    assert 'failure_class' not in stats, f'success should have no failure_class, got {stats}'
+
+
+@test('failure-taxonomy: failure class coexists with maven stats')
+def _():
+    log = """Tests run: 10, Failures: 2, Errors: 0, Skipped: 1
+[FAILURE_CLASS] test_failure
+"""
+    stats = parse_stats_from_log(log)
+    assert stats.get('failure_class') == 'test_failure'
+    assert stats.get('tests_run') == 10
+    assert stats.get('tests_failed') == 2
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

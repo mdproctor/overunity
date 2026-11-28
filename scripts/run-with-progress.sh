@@ -147,12 +147,21 @@ run_with_healing() {
     if grep -qE "$CODE_FAILURE_PATTERN" "$LOGFILE" 2>/dev/null &&
        grep -qE "cannot find symbol|does not exist|is not abstract|cannot access|incompatible types" "$LOGFILE" 2>/dev/null; then
       echo "::error::[$PHASE] Compilation failure — code fix required"
+      echo "[FAILURE_CLASS] code_failure" >> "$LOGFILE"
       return $EXIT_CODE
     fi
   fi
   TEST_FAILURE_PATTERN="${PROVIDER_TEST_FAILURE_PATTERNS:-Tests run:.*Failures: [1-9]|Tests run:.*Errors: [1-9]}"
   if grep -qE "$TEST_FAILURE_PATTERN" "$LOGFILE" 2>/dev/null; then
     echo "::error::[$PHASE] Test failure — code fix required"
+    echo "[FAILURE_CLASS] test_failure" >> "$LOGFILE"
+    return $EXIT_CODE
+  fi
+
+  # ── Timeout detection ────────────────────────────────────────────
+  if grep -qE "TimeoutException|timed out|Build timed out|deadline exceeded" "$LOGFILE" 2>/dev/null; then
+    echo "::error::[$PHASE] Build timed out"
+    echo "[FAILURE_CLASS] timeout" >> "$LOGFILE"
     return $EXIT_CODE
   fi
 
@@ -217,10 +226,27 @@ run_with_healing() {
   fi
 
   HEAL_CLASSES="${HEAL_CLASSES%,}"
+
+  if [ -z "$HEAL_CLASSES" ]; then
+    echo "::warning::[$PHASE] No infrastructure pattern matched — unknown failure"
+    echo "[FAILURE_CLASS] unknown" >> "$LOGFILE"
+    echo "[HEAL] phase=$PHASE classes=none" >> "$LOGFILE"
+    return $EXIT_CODE
+  fi
+
   echo "[HEAL] phase=$PHASE classes=$HEAL_CLASSES" >> "$LOGFILE"
   echo "::notice::[$PHASE] Repair complete (healed: $HEAL_CLASSES) — retrying build"
   "$@" 2>&1 | tee "$LOGFILE"
   EXIT_CODE=${PIPESTATUS[0]}
+
+  if [ "$EXIT_CODE" -eq 0 ]; then
+    echo "[FAILURE_CLASS] infra_healed" >> "$LOGFILE"
+    echo "[HEAL_RESULT] success classes=$HEAL_CLASSES" >> "$LOGFILE"
+  else
+    echo "[FAILURE_CLASS] infra_failure" >> "$LOGFILE"
+    echo "[HEAL_RESULT] failure classes=$HEAL_CLASSES" >> "$LOGFILE"
+  fi
+
   return $EXIT_CODE
 }
 
