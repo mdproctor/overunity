@@ -12,6 +12,6 @@ design-section-hashes:
 flyway-next-v: none
 
 ## Queue
-- [x] mdproctor/overunity#8 — Issue #8
-- [x] mdproctor/overunity#9 — Test fixtures use casehub examples
-- [x] mdproctor/overunity#10 — Add non-Java quickstart example
+- [ ] mdproctor/overunity#8 — Issue #8 ← done on issue-8-npm-skip-tests-fix
+- [ ] mdproctor/overunity#9 — Test fixtures use casehub examples ← done on issue-8-npm-skip-tests-fix
+- [ ] mdproctor/overunity#10 — Add non-Java quickstart example ← done on issue-8-npm-skip-tests-fix
