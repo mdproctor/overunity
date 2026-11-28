@@ -60,7 +60,8 @@ export default {
       }
 
       // Write-time merge: phase updates merge into progress immediately.
-      // GET /progress returns pre-merged data — single KV read, zero CPU.
+      // Single KV write per phase — no backup files, no event emission.
+      // Budget: ~74 writes/build × 10 builds = 740/day (free tier: 1,000).
       if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
@@ -78,41 +79,10 @@ export default {
                 }
               }
             }
-            if (phase.status) {
-              const eventType = phase.status === 'success' ? 'phase.success'
-                : phase.status === 'failure' ? 'phase.failure'
-                : phase.status === 'in_progress' ? 'phase.started' : null;
-              if (eventType) {
-                await emitEvent(env, eventType, {
-                  phase: phase.name, run_id: parseInt(runId),
-                  duration_s: phase.duration_s, tests_run: phase.tests_run,
-                  tests_failed: phase.tests_failed
-                });
-              }
-            }
           }
         } catch (e) {}
-        // Backup phase file with TTL for crash recovery
-        await env.KV.put(key, body, { expirationTtl: 86400 });
       } else if (key === 'progress') {
         await env.KV.put(key, body);
-        // Event metadata via headers — avoids JSON.parse on multi-MB body
-        // which exceeds Cloudflare free tier 10ms CPU limit
-        const conclusion = request.headers.get('X-Conclusion');
-        if (isInit && runId) {
-          await emitEvent(env, 'build.started', {
-            run_id: parseInt(runId),
-            commit: request.headers.get('X-Commit') || '',
-            resume_from: request.headers.get('X-Resume-From') || '',
-            test_mode: request.headers.get('X-Test-Mode') || ''
-          });
-        } else if (conclusion) {
-          const eventType = conclusion === 'success' ? 'build.success'
-            : conclusion === 'cancelled' ? 'build.cancelled' : 'build.failure';
-          await emitEvent(env, eventType, {
-            run_id: parseInt(runId), conclusion
-          });
-        }
       } else {
         await env.KV.put(key, body);
       }
