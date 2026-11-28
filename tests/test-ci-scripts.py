@@ -1278,6 +1278,16 @@ def parse_stats_from_log(log_text):
             stats['self_healing']['classes'] = hr_match.group(2).split(',')
     except Exception: pass
 
+    try:
+        tb_match = _re.search(r'\[TIMING_BREAKDOWN\]\s+(.*)', log)
+        if tb_match:
+            timing = {}
+            for pair in tb_match.group(1).split():
+                k, v = pair.split('=', 1)
+                timing[k] = int(v)
+            stats['timing_breakdown'] = timing
+    except Exception: pass
+
     return stats
 
 
@@ -1336,6 +1346,46 @@ def _():
     assert stats.get('failure_class') == 'test_failure'
     assert stats.get('tests_run') == 10
     assert stats.get('tests_failed') == 2
+
+
+# ── Timing breakdown tests ───────────────────────────────────────
+
+@test('timing-breakdown: build_time and test_time parsed from log')
+def _():
+    stats = parse_stats_from_log('[TIMING_BREAKDOWN] build_time=120 test_time=0\n')
+    tb = stats.get('timing_breakdown')
+    assert tb is not None, 'expected timing_breakdown in stats'
+    assert tb['build_time'] == 120
+    assert tb['test_time'] == 0
+
+
+@test('timing-breakdown: level timing with setup and artifact')
+def _():
+    stats = parse_stats_from_log('[TIMING_BREAKDOWN] setup=15 build=180 artifact=8 total=203\n')
+    tb = stats.get('timing_breakdown')
+    assert tb is not None, 'expected timing_breakdown in stats'
+    assert tb['setup'] == 15
+    assert tb['build'] == 180
+    assert tb['artifact'] == 8
+    assert tb['total'] == 203
+
+
+@test('timing-breakdown: no timing when not present')
+def _():
+    stats = parse_stats_from_log('Build completed successfully\n')
+    assert 'timing_breakdown' not in stats
+
+
+@test('timing-breakdown: coexists with failure class and maven stats')
+def _():
+    log = """Tests run: 50, Failures: 0, Errors: 0, Skipped: 2
+[TIMING_BREAKDOWN] build_time=90 test_time=0
+[FAILURE_CLASS] test_failure
+"""
+    stats = parse_stats_from_log(log)
+    assert stats.get('timing_breakdown', {}).get('build_time') == 90
+    assert stats.get('failure_class') == 'test_failure'
+    assert stats.get('tests_run') == 50
 
 
 # ── Summary ───────────────────────────────────────────────────────

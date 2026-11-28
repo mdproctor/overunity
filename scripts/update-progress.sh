@@ -178,6 +178,16 @@ try:
         stats['self_healing']['classes'] = hr_match.group(2).split(',')
 except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
 
+try:
+    tb_match = re.search(r'\[TIMING_BREAKDOWN\]\s+(.*)', log)
+    if tb_match:
+        timing = {}
+        for pair in tb_match.group(1).split():
+            k, v = pair.split('=', 1)
+            timing[k] = int(v)
+        stats['timing_breakdown'] = timing
+except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
+
 print(json.dumps(stats))
 " 2>/dev/null || echo '{}'
 }

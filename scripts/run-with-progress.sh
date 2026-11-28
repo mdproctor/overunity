@@ -303,6 +303,11 @@ set -e
 # Final update with stats
 PHASE_ELAPSED=$(( $(date +%s) - PHASE_START ))
 echo "[TIMING] phase=$PHASE elapsed=${PHASE_ELAPSED}s" >> "$LOGFILE"
+if [ "$BUILD_MODE" = "compile+test" ]; then
+  echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
+elif [ "$BUILD_MODE" = "compile-only" ]; then
+  echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
+fi
 echo "::notice::[$PHASE] completed in ${PHASE_ELAPSED}s (exit=$EXIT_CODE)"
 FINAL_SENT=1
 if [ "$EXIT_CODE" -eq 0 ]; then

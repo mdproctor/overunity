@@ -56,6 +56,9 @@ done
 CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
 POM_OVERRIDES="${POM_OVERRIDES:-{}}"
 
+# Timing breakdown — capture wall-clock seconds at each lifecycle boundary
+TIMING_LEVEL_START=$(date +%s)
+
 # Export for scripts
 export OVERUNITY_ARTIFACT_GROUP="${ARTIFACT_GROUP:-}"
 export OVERUNITY_CACHE_PATH="$CACHE_PATH"
@@ -89,6 +92,8 @@ if [ "$TEST_MODE" != "dry" ]; then
   fi
 fi
 
+TIMING_SETUP_END=$(date +%s)
+
 # Snapshot before build
 ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
 EXTENSIONS=$(provider_artifact_extensions 2>/dev/null || echo ".jar .pom")
@@ -108,6 +113,8 @@ fi
 
 BUILD_FILE="$(provider_build_file 2>/dev/null || echo 'pom.xml')"
 REPO_COUNT=$(echo $REPOS | wc -w)
+
+TIMING_BUILD_START=$(date +%s)
 
 for repo in $REPOS; do
   BF="$repo/$BUILD_FILE"
@@ -131,6 +138,8 @@ for repo in $REPOS; do
   bash "$SCRIPTS_PATH/run-with-progress.sh" --parallel "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $MVN_COMMON $MAVEN_ARGS $BUILD_EXTRA
 done
 
+TIMING_BUILD_END=$(date +%s)
+
 # Collect new artifacts
 eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-after.txt 2>/dev/null || touch /tmp/m2-after.txt
 mkdir -p /tmp/m2-upload
@@ -141,3 +150,10 @@ comm -13 <(sort /tmp/m2-before.txt) <(sort /tmp/m2-after.txt) | while read f; do
 done
 NEW=$(find /tmp/m2-upload -type f | wc -l)
 echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/m2-before.txt) before, $(wc -l < /tmp/m2-after.txt) after)"
+
+TIMING_ARTIFACT_END=$(date +%s)
+TIMING_SETUP=$(( TIMING_SETUP_END - TIMING_LEVEL_START ))
+TIMING_BUILD=$(( TIMING_BUILD_END - TIMING_BUILD_START ))
+TIMING_ARTIFACT=$(( TIMING_ARTIFACT_END - TIMING_BUILD_END ))
+TIMING_TOTAL=$(( TIMING_ARTIFACT_END - TIMING_LEVEL_START ))
+echo "::notice::[$LEVEL] timing: setup=${TIMING_SETUP}s build=${TIMING_BUILD}s artifact=${TIMING_ARTIFACT}s total=${TIMING_TOTAL}s"
