@@ -1,8 +1,4 @@
-- [x] mdproctor/overunity#8 — Issue #8
-- [x] mdproctor/overunity#9 — Test fixtures use casehub examples
-- [x] mdproctor/overunity#10 — Add non-Java quickstart example
-- [x] mdproctor/overunity#12 — issue 12 (M/Med)
-- [x] mdproctor/overunity#15 — issue 15 (M/Med)
+# Work Plan —
 
 ## State
 branch: 
@@ -13,3 +9,12 @@ date:
 design-repo: 
 design-section-hashes: 
 flyway-next-v: none
+
+## Queue
+- [x] mdproctor/overunity#8 — Issue #8
+- [x] mdproctor/overunity#9 — Test fixtures use casehub examples
+- [x] mdproctor/overunity#10 — Add non-Java quickstart example
+- [x] mdproctor/overunity#12 — issue 12 (M/Med)
+- [x] mdproctor/overunity#15 — issue 15 (M/Med)
+- [ ] mdproctor/overunity#23 — Interactive charts — axes tooltips zoom time axis (M/Med)
+- [ ] mdproctor/overunity#29 — Event log upgrade — filtering grouping color-coding (S/Low)

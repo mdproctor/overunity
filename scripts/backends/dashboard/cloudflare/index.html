@@ -270,6 +270,7 @@ a:hover { text-decoration: underline; }
 <script>
 const WORKER_URL=window.location.origin;
 const POLL_MS=30000;
+function esc(s){return s==null?'':String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function fmt(s){if(!s&&s!==0)return'—';if(s<60)return s+'s';const m=Math.floor(s/60),r=s%60;if(m<60)return r>0?m+'m'+r+'s':m+'m';return Math.floor(m/60)+'h'+(m%60)+'m';}
 function ago(t){return t?fmt(Math.floor((Date.now()-new Date(t).getTime())/1000)):'';}
 function fmtLoc(n){if(!n)return'';if(n>=1000000)return(n/1000000).toFixed(1)+'M';if(n>=1000)return(n/1000).toFixed(1)+'k';return n+'';}
@@ -311,16 +312,16 @@ function categorize(type) {
 }
 
 function formatEventMsg(ev) {
-  if (ev.category === 'debug') return ev.msg || '';
+  if (ev.category === 'debug') return esc(ev.msg || '');
   const parts = [];
-  if (ev.phase) parts.push(ev.phase);
-  if (ev.run_id) parts.push('Run #' + ev.run_id);
-  if (ev.commit) parts.push(ev.commit.slice(0, 7));
+  if (ev.phase) parts.push(esc(ev.phase));
+  if (ev.run_id) parts.push('Run #' + esc(ev.run_id));
+  if (ev.commit) parts.push(esc(ev.commit.slice(0, 7)));
   if (ev.duration_s != null) parts.push(fmt(ev.duration_s));
   if (ev.tests_run != null) parts.push(ev.tests_run + ' tests');
   if (ev.tests_failed) parts.push(ev.tests_failed + ' fail');
-  if (ev.resume_from) parts.push('resume from ' + ev.resume_from);
-  if (ev.test_mode && ev.test_mode !== 'run') parts.push(ev.test_mode);
+  if (ev.resume_from) parts.push('resume from ' + esc(ev.resume_from));
+  if (ev.test_mode && ev.test_mode !== 'run') parts.push(esc(ev.test_mode));
   return parts.join(' · ');
 }
 
@@ -332,11 +333,11 @@ function eventHasDetail(ev) {
 
 function eventDetail(ev) {
   const lines = [];
-  if (ev.error_class) lines.push('Class: ' + ev.error_class);
-  if (ev.error) lines.push('Error: ' + ev.error);
-  if (ev.remedy) lines.push('Remedy: ' + ev.remedy);
-  if (ev.outcome) lines.push('Outcome: ' + ev.outcome);
-  if (ev.failed_modules) lines.push('Failed: ' + (Array.isArray(ev.failed_modules) ? ev.failed_modules.join(', ') : ev.failed_modules));
+  if (ev.error_class) lines.push('Class: ' + esc(ev.error_class));
+  if (ev.error) lines.push('Error: ' + esc(ev.error));
+  if (ev.remedy) lines.push('Remedy: ' + esc(ev.remedy));
+  if (ev.outcome) lines.push('Outcome: ' + esc(ev.outcome));
+  if (ev.failed_modules) lines.push('Failed: ' + esc(Array.isArray(ev.failed_modules) ? ev.failed_modules.join(', ') : ev.failed_modules));
   if (ev.tests_failed && !ev.error_class) lines.push(ev.tests_failed + ' test failure(s)');
   return lines;
 }
@@ -437,7 +438,7 @@ function renderEvents() {
       (hasDetail ? ' onclick="toggleEvDetail(\'' + detailId + '\')"' : '') + '>' +
       '<span class="ev-icon" style="color:' + color + '">' + icon + '</span>' +
       '<span class="ev-ts">' + ts + '</span>' +
-      '<span class="ev-type" style="color:' + color + '">' + ev.type + '</span>' +
+      '<span class="ev-type" style="color:' + color + '">' + esc(ev.type) + '</span>' +
       '<span class="ev-msg">' + msg + '</span>' +
       '</div>';
 
@@ -494,8 +495,7 @@ function detectTransitions(phases){
 // ── uPlot chart system ───────────────────────────────────────
 const chartInstances = [];
 const CHART_THEME = {
-  axes: { stroke: '#484f58', grid: '#1c2128', font: '9px SF Mono,Cascadia Code,Fira Code,monospace' },
-  cursor: '#7d8590'
+  axes: { stroke: '#484f58', grid: '#1c2128', font: '9px SF Mono,Cascadia Code,Fira Code,monospace' }
 };
 
 function createChart(container, runs, opts) {
@@ -546,9 +546,9 @@ function createChart(container, runs, opts) {
         const left = u.rect.left + u.valToPos(timestamps[idx], 'x');
         const top = u.rect.top + u.valToPos(val, 'y');
         tt.innerHTML =
-          '<div class="ct-label">Run #' + r.run_id + ' · ' + (r.commit || '').slice(0, 7) + '</div>' +
-          '<div class="ct-value" style="color:' + (opts.dotColorFn ? opts.dotColorFn(r, val) : opts.color) + '">' + (opts.tooltipFormat ? opts.tooltipFormat(val) : val) + '</div>' +
-          '<div class="ct-meta">' + (r.test_mode && r.test_mode !== 'run' ? r.test_mode + ' · ' : '') + fmt(r.duration_s) + '</div>';
+          '<div class="ct-label">Run #' + esc(r.run_id) + ' · ' + esc((r.commit || '').slice(0, 7)) + '</div>' +
+          '<div class="ct-value" style="color:' + (opts.dotColorFn ? opts.dotColorFn(r, val) : opts.color) + '">' + esc(opts.tooltipFormat ? opts.tooltipFormat(val) : val) + '</div>' +
+          '<div class="ct-meta">' + (r.test_mode && r.test_mode !== 'run' ? esc(r.test_mode) + ' · ' : '') + fmt(r.duration_s) + '</div>';
         tt.style.display = 'block';
         tt.style.left = Math.min(left + 10, window.innerWidth - 180) + 'px';
         tt.style.top = (top - 60 + window.scrollY) + 'px';
