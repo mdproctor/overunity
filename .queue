@@ -1,0 +1,14 @@
+- [x] mdproctor/overunity#8 — Issue #8
+- [x] mdproctor/overunity#9 — Test fixtures use casehub examples
+- [x] mdproctor/overunity#10 — Add non-Java quickstart example
+
+## State
+branch: issue-8-npm-skip-tests-fix
+issue-repo: mdproctor/overunity
+status: drained
+covers: 8
+project-sha: 
+date: 
+design-repo: 
+design-section-hashes: 
+flyway-next-v: none
