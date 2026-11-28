@@ -42,14 +42,20 @@ dashboard_write_phase() {
 
 dashboard_write_init() {
   local body="$1"
+  local conclusion="${2:-}"
   local tmpfile
   tmpfile=$(mktemp)
   echo "$body" > "$tmpfile"
+  local extra_headers=""
+  if [ -n "$conclusion" ]; then
+    extra_headers="-H X-Conclusion:$conclusion"
+  fi
   curl -sf -X PUT "$CI_DASHBOARD_URL/progress" \
     -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" \
     -H "Content-Type: application/json" \
     -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
     -H "X-Init: true" \
+    $extra_headers \
     -d @"$tmpfile" > /dev/null
   rm -f "$tmpfile"
 }

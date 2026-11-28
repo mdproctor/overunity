@@ -62,7 +62,7 @@ update_progress() {
 }
 
 update_progress_init() {
-  dashboard_write_init "$1"
+  dashboard_write_init "$1" "${2:-}"
 }
 
 update_phase_file() {
@@ -323,14 +323,14 @@ if cur:
     history = data.get('history', [])
     history.insert(0, entry)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
-    data['history'] = [h for h in history if h.get('started', '') > cutoff][:200]
+    data['history'] = [h for h in history if h.get('started', '') > cutoff][:30]
     data['current'] = None
 
 json.dump(data, open('$TMPDIR/result.json', 'w'))
 " 2>/dev/null
     # Force ownership on finalize — the build is done (current=null),
     # so stale run_id ownership must not block archival to history.
-    update_progress_init "$(cat "$TMPDIR/result.json")"
+    update_progress_init "$(cat "$TMPDIR/result.json")" "$CONCLUSION"
 
     # Phase files are keyed by ${RUN_ID}-${phase_name} so they don't
     # collide across builds. No need to delete — they self-expire via
