@@ -156,9 +156,7 @@ jobs:
       - id: config
         run: |
           pip install --user pyyaml 2>&1 || true
-          python3 .overunity/scripts/read-config.py --config "${{ inputs.config_path || 'overunity.yaml' }}" | while IFS='=' read -r key value; do
-            echo "$key=$value" >> "$GITHUB_OUTPUT"
-          done
+          python3 .overunity/scripts/read-config.py --config "${{ inputs.config_path || 'overunity.yaml' }}" >> "$GITHUB_OUTPUT"
           echo "project_key=$(python3 .overunity/scripts/read-config.py --config "${{ inputs.config_path || 'overunity.yaml' }}" --get ORG)" >> "$GITHUB_OUTPUT"
 
   # Gate: abort this run if another is already in progress (default)
