@@ -12,7 +12,7 @@ provider_test_cmd() {
 }
 
 provider_skip_tests_flag() {
-  echo "--ignore-scripts"
+  echo ""
 }
 
 provider_build_file() {
