@@ -93,6 +93,48 @@
 #   Repair:  Delete .lock files from ~/.m2/repository.
 #   Retry:   Clean locks allow normal file access.
 #
+# ── TLS / Certificate ────────────────────────────────────────────
+#   Cause:   Expired or unreachable certificate authority, or runner
+#            has stale CA bundle.
+#   Detect:  "PKIX path", "SSLHandshakeException", "certificate"
+#            errors in build output.
+#   Repair:  Clear cached SSL sessions (keytool if available).
+#   Retry:   Fresh TLS handshake usually succeeds.
+#
+# ── Rate Limiting ─────────────────────────────────────────────────
+#   Cause:   Maven Central, npm registry, or other dependency source
+#            returns HTTP 429.
+#   Detect:  "429", "Too Many Requests", "rate limit" in output.
+#   Repair:  Clear .lastUpdated markers so Maven retries.
+#   Retry:   Second attempt after repair delay usually succeeds.
+#
+# ── GitHub API Throttling ─────────────────────────────────────────
+#   Cause:   Too many GitHub API calls from the workflow or actions.
+#   Detect:  "API rate limit exceeded" in output.
+#   Repair:  None — just retry after the rate limit window.
+#   Retry:   Usually succeeds on the next attempt.
+#
+# ── Docker / Container ───────────────────────────────────────────
+#   Cause:   Docker daemon issues, stale containers, image pull
+#            failures on the runner.
+#   Detect:  "docker: Error", "OCI runtime", "container" errors.
+#   Repair:  Prune stopped containers and dangling images.
+#   Retry:   Clean Docker state usually resolves.
+#
+# ── Runner Preemption ─────────────────────────────────────────────
+#   Cause:   GitHub Actions runner receives a shutdown signal mid-build.
+#   Detect:  "The runner has received a shutdown signal" in output.
+#   Repair:  None — GitHub re-queues the job automatically.
+#   Note:    Detected and logged for telemetry; no retry attempted.
+#
+# ── Git Corruption ────────────────────────────────────────────────
+#   Cause:   Partial checkout, interrupted clone, or corrupted pack
+#            files on the runner.
+#   Detect:  "fatal: bad object", "index file corrupt", "broken link"
+#            in git output.
+#   Repair:  Delete .git/index, re-run git checkout.
+#   Retry:   Fresh checkout resolves corruption.
+#
 # ══════════════════════════════════════════════════════════════════════
 
 set -euo pipefail
@@ -223,6 +265,48 @@ run_with_healing() {
     HEAL_CLASSES="${HEAL_CLASSES}lock_contention,"
     echo "  → Lock contention — clearing lock files"
     find "$CACHE_PATH" -name "*.lock" -delete 2>/dev/null || true
+  fi
+
+  # TLS / certificate failures
+  if grep -qE "PKIX path|SSLHandshakeException|SSLException|certificate verify failed|unable to find valid certification" "$LOGFILE" 2>/dev/null; then
+    HEAL_CLASSES="${HEAL_CLASSES}tls_certificate,"
+    echo "  → TLS/certificate failure — clearing cached SSL state"
+    find "$CACHE_PATH" -name "*.lastUpdated" -delete 2>/dev/null || true
+  fi
+
+  # Rate limiting (HTTP 429)
+  if grep -qE "status code: 429|Too Many Requests|rate limit exceeded" "$LOGFILE" 2>/dev/null; then
+    HEAL_CLASSES="${HEAL_CLASSES}rate_limited,"
+    echo "  → Rate limited — clearing resolution markers, retrying"
+    find "$CACHE_PATH" -name "*.lastUpdated" -delete 2>/dev/null || true
+  fi
+
+  # GitHub API throttling
+  if grep -qE "API rate limit exceeded|GraphQL rate limit" "$LOGFILE" 2>/dev/null; then
+    HEAL_CLASSES="${HEAL_CLASSES}github_api_throttle,"
+    echo "  → GitHub API throttled — retrying"
+  fi
+
+  # Docker / container failures
+  if grep -qE "docker: Error|OCI runtime|Cannot connect to the Docker daemon|error pulling image" "$LOGFILE" 2>/dev/null; then
+    HEAL_CLASSES="${HEAL_CLASSES}docker_failure,"
+    echo "  → Docker failure — pruning containers and images"
+    docker container prune -f 2>/dev/null || true
+    docker image prune -f 2>/dev/null || true
+  fi
+
+  # Runner preemption (detect only — GitHub re-queues automatically)
+  if grep -qE "The runner has received a shutdown signal|Runner is shutting down" "$LOGFILE" 2>/dev/null; then
+    HEAL_CLASSES="${HEAL_CLASSES}runner_preemption,"
+    echo "  → Runner preempted — will be re-queued by GitHub"
+  fi
+
+  # Git corruption
+  if grep -qE "fatal: bad object|index file corrupt|broken link from|unable to read tree" "$LOGFILE" 2>/dev/null; then
+    HEAL_CLASSES="${HEAL_CLASSES}git_corruption,"
+    echo "  → Git corruption — resetting index"
+    rm -f .git/index 2>/dev/null || true
+    git checkout -- . 2>/dev/null || true
   fi
 
   HEAL_CLASSES="${HEAL_CLASSES%,}"

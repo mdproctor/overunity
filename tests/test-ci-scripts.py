@@ -1348,6 +1348,72 @@ def _():
     assert stats.get('tests_failed') == 2
 
 
+# ── Error class detection tests ───────────────────────────────────
+
+def pattern_matches(pattern, text):
+    """Test if grep -qE pattern matches text, same as run-with-progress.sh."""
+    import re as _re
+    return bool(_re.search(pattern, text))
+
+
+@test('error-class: TLS certificate patterns match')
+def _():
+    assert pattern_matches(r'PKIX path|SSLHandshakeException|SSLException|certificate verify failed|unable to find valid certification',
+                           'sun.security.validator.ValidatorException: PKIX path building failed')
+    assert pattern_matches(r'PKIX path|SSLHandshakeException|SSLException|certificate verify failed|unable to find valid certification',
+                           'javax.net.ssl.SSLHandshakeException: Received fatal alert: handshake_failure')
+    assert not pattern_matches(r'PKIX path|SSLHandshakeException|SSLException|certificate verify failed|unable to find valid certification',
+                               'Build completed successfully')
+
+
+@test('error-class: rate limiting patterns match')
+def _():
+    assert pattern_matches(r'status code: 429|Too Many Requests|rate limit exceeded',
+                           'HTTP status code: 429, reason phrase: Too Many Requests')
+    assert pattern_matches(r'status code: 429|Too Many Requests|rate limit exceeded',
+                           'Error: rate limit exceeded for resource')
+
+
+@test('error-class: GitHub API throttle patterns match')
+def _():
+    assert pattern_matches(r'API rate limit exceeded|GraphQL rate limit',
+                           'Error: API rate limit exceeded for user')
+
+
+@test('error-class: Docker failure patterns match')
+def _():
+    assert pattern_matches(r'docker: Error|OCI runtime|Cannot connect to the Docker daemon|error pulling image',
+                           'docker: Error response from daemon: conflict')
+    assert pattern_matches(r'docker: Error|OCI runtime|Cannot connect to the Docker daemon|error pulling image',
+                           'OCI runtime create failed: container_linux.go')
+
+
+@test('error-class: runner preemption patterns match')
+def _():
+    assert pattern_matches(r'The runner has received a shutdown signal|Runner is shutting down',
+                           'The runner has received a shutdown signal')
+
+
+@test('error-class: git corruption patterns match')
+def _():
+    assert pattern_matches(r'fatal: bad object|index file corrupt|broken link from|unable to read tree',
+                           'fatal: bad object 1234567890abcdef')
+    assert pattern_matches(r'fatal: bad object|index file corrupt|broken link from|unable to read tree',
+                           'error: index file corrupt')
+
+
+@test('error-class: existing patterns still work — corrupt JAR')
+def _():
+    assert pattern_matches(r'Unexpected end of ZLIB|error reading.*\.jar|invalid LOC header|zip END header not found',
+                           'java.util.zip.ZipException: invalid LOC header (bad magic number)')
+
+
+@test('error-class: existing patterns still work — network')
+def _():
+    assert pattern_matches(r'Connection reset|Connection refused|UnknownHostException|SocketTimeoutException|NoRouteToHostException|EOFException.*HTTP',
+                           'java.net.UnknownHostException: repo1.maven.org')
+
+
 # ── Timing breakdown tests ───────────────────────────────────────
 
 @test('timing-breakdown: build_time and test_time parsed from log')
