@@ -61,6 +61,10 @@ update_progress() {
   dashboard_write_progress "$1"
 }
 
+update_progress_init() {
+  dashboard_write_init "$1"
+}
+
 update_phase_file() {
   local safe_name="$1"
   local content="$2"
@@ -324,7 +328,9 @@ if cur:
 
 json.dump(data, open('$TMPDIR/result.json', 'w'))
 " 2>/dev/null
-    update_progress "$(cat "$TMPDIR/result.json")"
+    # Force ownership on finalize — the build is done (current=null),
+    # so stale run_id ownership must not block archival to history.
+    update_progress_init "$(cat "$TMPDIR/result.json")"
 
     # Phase files are keyed by ${RUN_ID}-${phase_name} so they don't
     # collide across builds. No need to delete — they self-expire via
