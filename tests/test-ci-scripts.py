@@ -959,8 +959,8 @@ def make_temp_repo(tmpdir, repo_name, modules):
     root_pom = f'''<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>io.casehub</groupId>
-  <artifactId>casehub-{repo_name}</artifactId>
+  <groupId>io.example</groupId>
+  <artifactId>example-{repo_name}</artifactId>
   <version>0.4-SNAPSHOT</version>
   <packaging>pom</packaging>
   <modules>
@@ -978,7 +978,7 @@ def make_temp_repo(tmpdir, repo_name, modules):
         for dep_aid in m.get('deps', []):
             dep_xml += f'''
       <dependency>
-        <groupId>io.casehub</groupId>
+        <groupId>io.example</groupId>
         <artifactId>{dep_aid}</artifactId>
       </dependency>'''
 
@@ -986,11 +986,11 @@ def make_temp_repo(tmpdir, repo_name, modules):
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>io.casehub</groupId>
-    <artifactId>casehub-{repo_name}</artifactId>
+    <groupId>io.example</groupId>
+    <artifactId>example-{repo_name}</artifactId>
     <version>0.4-SNAPSHOT</version>
   </parent>
-  <artifactId>casehub-{repo_name}-{m["name"]}</artifactId>
+  <artifactId>example-{repo_name}-{m["name"]}</artifactId>
   <dependencies>{dep_xml}
   </dependencies>
 </project>'''

@@ -38,22 +38,25 @@ with open(PIPELINE_PATH) as f:
 # Import the resume level finder (will be created)
 sys.path.insert(0, SCRIPT_DIR)
 try:
-    from heal_resume import find_heal_level, classify_error, map_class_to_repo
+    from heal_resume import find_heal_level, classify_error, map_class_to_repo, build_package_map
 except ImportError:
-    # Module doesn't exist yet — all tests should fail (TDD red phase)
     def find_heal_level(*a, **kw): raise NotImplementedError('heal_resume.py not created yet')
     def classify_error(*a, **kw): raise NotImplementedError('heal_resume.py not created yet')
     def map_class_to_repo(*a, **kw): raise NotImplementedError('heal_resume.py not created yet')
+    def build_package_map(*a, **kw): raise NotImplementedError('heal_resume.py not created yet')
+
+ARTIFACT_GROUP = 'io/example'
+package_map = build_package_map(ARTIFACT_GROUP, pipeline)
 
 
 # ── Error classification tests ────────────────────────────────────
 
 @test('classify: ClassNotFoundException → upstream_artifact')
 def _():
-    error = 'java.lang.ClassNotFoundException: io.casehub.pages.push.PushConnectionListener'
+    error = 'java.lang.ClassNotFoundException: io.example.pages.push.PushConnectionListener'
     result = classify_error(error)
     assert result['type'] == 'upstream_artifact', f'expected upstream_artifact, got {result["type"]}'
-    assert result['class'] == 'io.casehub.pages.push.PushConnectionListener'
+    assert result['class'] == 'io.example.pages.push.PushConnectionListener'
 
 
 @test('classify: compilation error → code_error')
@@ -79,33 +82,33 @@ def _():
 
 # ── Class-to-repo mapping tests ───────────────────────────────────
 
-@test('map: io.casehub.pages.push.PushConnectionListener → pages')
+@test('map: io.example.pages.push.PushConnectionListener → pages')
 def _():
-    repo = map_class_to_repo('io.casehub.pages.push.PushConnectionListener')
+    repo = map_class_to_repo('io.example.pages.push.PushConnectionListener', package_map)
     assert repo == 'pages', f'expected pages, got {repo}'
 
 
-@test('map: io.casehub.engine.api.Worker → engine')
+@test('map: io.example.engine.api.Worker → engine')
 def _():
-    repo = map_class_to_repo('io.casehub.engine.api.Worker')
+    repo = map_class_to_repo('io.example.engine.api.Worker', package_map)
     assert repo == 'engine', f'expected engine, got {repo}'
 
 
-@test('map: io.casehub.neocortex.cognition.memory.RetentionConfig → neocortex')
+@test('map: io.example.neocortex.cognition.memory.RetentionConfig → neocortex')
 def _():
-    repo = map_class_to_repo('io.casehub.neocortex.cognition.memory.RetentionConfig')
+    repo = map_class_to_repo('io.example.neocortex.cognition.memory.RetentionConfig', package_map)
     assert repo == 'neocortex', f'expected neocortex, got {repo}'
 
 
-@test('map: io.casehub.platform.api.SomeClass → platform')
+@test('map: io.example.platform.api.SomeClass → platform')
 def _():
-    repo = map_class_to_repo('io.casehub.platform.api.SomeClass')
+    repo = map_class_to_repo('io.example.platform.api.SomeClass', package_map)
     assert repo == 'platform', f'expected platform, got {repo}'
 
 
 @test('map: unknown package → None')
 def _():
-    repo = map_class_to_repo('com.example.SomeClass')
+    repo = map_class_to_repo('com.example.SomeClass', package_map)
     assert repo is None, f'expected None, got {repo}'
 
 
@@ -113,17 +116,17 @@ def _():
 
 @test('heal: ClassNotFoundException pages at L6 → resume from L1')
 def _():
-    error = 'java.lang.ClassNotFoundException: io.casehub.pages.push.PushConnectionListener'
+    error = 'java.lang.ClassNotFoundException: io.example.pages.push.PushConnectionListener'
     failed_level = 'L6'
-    heal_level = find_heal_level(error, failed_level, pipeline)
+    heal_level = find_heal_level(error, failed_level, pipeline, package_map=package_map)
     assert heal_level == 'L1', f'expected L1, got {heal_level}'
 
 
 @test('heal: ClassNotFoundException engine at L5 → resume from L3')
 def _():
-    error = 'java.lang.ClassNotFoundException: io.casehub.engine.api.SomeClass'
+    error = 'java.lang.ClassNotFoundException: io.example.engine.api.SomeClass'
     failed_level = 'L5'
-    heal_level = find_heal_level(error, failed_level, pipeline)
+    heal_level = find_heal_level(error, failed_level, pipeline, package_map=package_map)
     assert heal_level == 'L3', f'expected L3, got {heal_level}'
 
 
@@ -131,7 +134,7 @@ def _():
 def _():
     error = 'cannot find symbol: method doSomething()'
     failed_level = 'L6'
-    heal_level = find_heal_level(error, failed_level, pipeline)
+    heal_level = find_heal_level(error, failed_level, pipeline, package_map=package_map)
     assert heal_level == 'L6', f'expected L6, got {heal_level}'
 
 
@@ -139,15 +142,15 @@ def _():
 def _():
     error = 'status code: 429, reason phrase: Too Many Requests'
     failed_level = 'L4'
-    heal_level = find_heal_level(error, failed_level, pipeline)
+    heal_level = find_heal_level(error, failed_level, pipeline, package_map=package_map)
     assert heal_level == 'L4', f'expected L4, got {heal_level}'
 
 
 @test('heal: upstream class at same level → resume from that level')
 def _():
-    error = 'java.lang.ClassNotFoundException: io.casehub.platform.api.SomeClass'
+    error = 'java.lang.ClassNotFoundException: io.example.platform.api.SomeClass'
     failed_level = 'L4'
-    heal_level = find_heal_level(error, failed_level, pipeline)
+    heal_level = find_heal_level(error, failed_level, pipeline, package_map=package_map)
     assert heal_level == 'L0', f'expected L0, got {heal_level}'
 
 

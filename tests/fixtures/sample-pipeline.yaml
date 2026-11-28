@@ -78,17 +78,17 @@ levels:
       - [ras, desiredstate]
       - [claudony]
       - [agency]
-      - [casehub-langchain4j, workers]
+      - [langchain4j, workers]
 
   - id: L5
     timeout: 25
     maven_extra:
-      casehub-mosaic: "-pl !npm-packages"
+      mosaic: "-pl !npm-packages"
     pom:
       drafthouse: drafthouse/server/pom.xml
     stacks:
       - [ops]
-      - [casehub-mosaic]
+      - [mosaic]
       - [drafthouse]
 
   - id: L6
