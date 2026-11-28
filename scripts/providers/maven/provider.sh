@@ -88,7 +88,14 @@ provider_test_failure_patterns() {
 }
 
 provider_warm_cache_cmd() {
+  # go-offline: project deps. resolve-plugins: plugin JARs.
+  # surefire test provider is resolved at EXECUTION time, not by resolve-plugins.
+  # Detect the surefire version from the first repo's effective POM and pre-resolve.
   echo "mvn dependency:go-offline dependency:resolve-plugins"
+  echo "_SUREFIRE_VER=\$(mvn help:evaluate -Dexpression=maven-surefire-plugin.version -q -DforceStdout 2>/dev/null || echo '3.5.6')"
+  echo "mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-junit-platform:\$_SUREFIRE_VER -q 2>/dev/null || true"
+  echo "mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-api:\$_SUREFIRE_VER -q 2>/dev/null || true"
+  echo "mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-logger-api:\$_SUREFIRE_VER -q 2>/dev/null || true"
 }
 
 provider_build_file() {
