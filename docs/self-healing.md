@@ -226,6 +226,8 @@ To add a new universal healing rule, edit `scripts/run-with-progress.sh`:
 2. Add the targeted repair (delete only what's broken)
 3. Document it in the self-healing registry comment at the top of the file
 
-To add a provider-specific healing rule, implement `provider_healing_rules`
-in your provider's `provider.sh`. This function receives the build log
-path and runs provider-specific diagnosis and repair.
+Provider-specific healing rules are currently inlined in
+`run-with-progress.sh` (e.g. the Jandex healing for Maven). A
+`provider_healing_rules` hook is planned for a future release to allow
+providers to contribute healing rules via their `provider.sh` without
+modifying the orchestration layer.

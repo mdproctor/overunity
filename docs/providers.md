@@ -12,19 +12,9 @@ The orchestration layer sources the provider at the start of each job:
 source ".overunity/scripts/providers/${BUILD_PROVIDER}/provider.sh"
 ```
 
-A "Resolve provider" step exports key values to `$GITHUB_ENV` so all
-subsequent steps can read them without re-sourcing:
-
-```yaml
-- name: Resolve provider
-  run: |
-    source .overunity/scripts/providers/${{ inputs.build-provider }}/provider.sh
-    echo "PROVIDER_SKIP_TESTS_FLAG=$(provider_skip_tests_flag)" >> $GITHUB_ENV
-    echo "PROVIDER_BUILD_FILE=$(provider_build_file)" >> $GITHUB_ENV
-    echo "PROVIDER_ARTIFACT_EXTENSIONS=$(provider_artifact_extensions)" >> $GITHUB_ENV
-    echo "PROVIDER_CODE_FAILURE_PATTERNS=$(provider_code_failure_patterns)" >> $GITHUB_ENV
-    echo "PROVIDER_TEST_FAILURE_PATTERNS=$(provider_test_failure_patterns)" >> $GITHUB_ENV
-```
+The build logic for each level job is in `scripts/build-level.sh`, which
+sources the provider, calls its functions for setup/build/validate, and
+delegates to `run-with-progress.sh` for self-healing wrapping.
 
 ## Provider Interface
 

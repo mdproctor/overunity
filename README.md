@@ -4,101 +4,162 @@
 
 Multi-repo CI orchestrator for GitHub Actions. Define your build topology in YAML — get parallel pipelines, a live dashboard, artifact publishing, self-healing, and push-based monitoring. Zero infrastructure cost.
 
-## What it does
+**Website:** [mdproctor.github.io/overunity](https://mdproctor.github.io/overunity/) | **Docs:** [docs/](docs/)
 
-You have 10, 20, 50 repos with dependencies between them. You need to know they all compile and pass tests together. Enterprise CI systems (TeamCity, Bamboo, CircleCI) charge per-seat or per-minute for this. Overunity does it on free GitHub Actions runners.
+## Quick Start
+
+Add two files to your repo:
 
 ```yaml
-# overunity.yaml — the only file you write
-org: myorg
+# .github/workflows/ci.yml
+name: CI
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: write
+  packages: read
+  actions: write
+
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+    with:
+      config_path: overunity.yaml
+    secrets: inherit
 ```
 
-Everything else is discovered automatically:
-- **Repos** — scans your GitHub org
-- **Dependencies** — parses POMs / package.json
-- **Build order** — topological sort into parallel levels
-- **Test slicing** — auto-splits slow repos based on historical timing
-- **Rebalancing** — adjusts slice boundaries after each build to equalize wall clock
+```yaml
+# overunity.yaml
+org: myorg
+build:
+  provider: maven         # maven | npm | gradle | rust | dotnet | custom
+  java-version: '22'
+  base-modules: [parent, platform]
+  artifact-group: io/myorg
+pipeline: pipeline.yaml
+```
 
-### What you get
+Push. Overunity runs your build: parallel levels, self-healing, resume from failure.
+
+## What you get
 
 | Feature | How |
 |---------|-----|
-| **Parallel pipeline** | Dependency-aware levels, repos at the same depth build simultaneously |
-| **Live dashboard** | Real-time build visualization — per-repo status, test counts, timing, LOC |
+| **Parallel pipeline** | Dependency-aware levels, repos at same depth build simultaneously |
+| **Self-healing** | Corrupt artifacts, CDN 429s, network failures — classified and repaired automatically |
 | **Resume** | Per-repo resume with auto-detect — only rebuild what failed |
-| **Self-healing** | Corrupt JARs, CDN 429s, timeouts — classified and repaired automatically |
-| **Artifact publishing** | Verified-green snapshots to GitHub Pages (no auth, no cost) |
-| **Push monitoring** | Event system — subscribe to build/phase transitions, wake on failure |
-| **Regression tests** | Auto-generated infrastructure tests run on every push |
-
-### Overrides only
-
-The config file is for exceptions, not declarations:
-
-```yaml
-org: myorg
-overrides:
-  legacy-service:
-    pom: server/pom.xml      # non-standard POM path
-    skip_tests: true          # exclude from test runs
-  monolith:
-    timeout: 60               # needs more than the default 30 min
-
-dashboard:
-  strategy: github-pages      # or: cloudflare-worker, s3, none
-
-publish:
-  strategy: github-pages      # or: r2, nexus, artifactory, none
-  repos: [core, api, engine]  # what to publish (default: all)
-```
+| **Auto-retry** | Transient failures trigger automatic resume builds (up to 2 retries) |
+| **Live dashboard** | Real-time build visualization — per-repo status, test counts, timing, LOC |
+| **6 build providers** | Maven, npm, Gradle, Rust, .NET, custom — each a drop-in folder |
+| **Artifact publishing** | Verified-green snapshots to GitHub Pages or Cloudflare R2 |
+| **Event system** | Subscribe to build/phase transitions — webhook push, KV poll, or GitHub Artifacts |
+| **Test slicing** | Auto-distributes slow repo tests across parallel runners based on timing data |
 
 ## Architecture
 
 ```
-overunity.yaml          → topology config (overrides only, rest auto-discovered)
-    ↓
-scan + resolve          → dependency graph from actual POM/package.json files
-    ↓
-pipeline.yaml           → generated build topology (levels, stacks, test slices)
-    ↓
-workflow.yml            → GitHub Actions workflow (data-driven from pipeline.yaml)
-    ↓
-composite action        → shared build steps (compile, test, upload, dashboard)
-    ↓
-dashboard               → live visualization (pluggable backend)
-    ↓
-publish                 → verified-green artifacts (pluggable target)
+┌──────────────────────────────────────────────────────────┐
+│  Orchestration Layer (build-tool agnostic)                │
+│  ─ topology engine (pipeline.yaml → parallel GitHub jobs) │
+│  ─ self-healing (detect → classify → repair → retry)      │
+│  ─ resume / auto-retry / concurrency gate                 │
+│  ─ artifact flow between levels                           │
+├──────────────┬──────────────┬────────────┬───────────────┤
+│ Build        │ Dashboard    │ Publish    │ Events        │
+│ Provider     │ Backend      │ Backend    │ Backend       │
+├──────────────┼──────────────┼────────────┼───────────────┤
+│ maven        │ cloudflare   │ github-pgs │ cloudflare-kv │
+│ npm          │ github-pages │ r2         │ webhook       │
+│ gradle       │ none         │ none       │ github-arts   │
+│ rust         │              │            │ none          │
+│ dotnet       │              │            │               │
+│ custom       │              │            │               │
+└──────────────┴──────────────┴────────────┴───────────────┘
 ```
+
+Four extension points, all drop-in folders. Adding a new provider or backend: create a folder, implement shell functions, set it in `overunity.yaml`.
 
 ### Backend strategies
 
 | Strategy | Dashboard | Publish | Events | Cost | Setup |
 |----------|-----------|---------|--------|------|-------|
-| **github-pages** | JSON file on Pages | Orphan push repo | Polling JSON | Free | Zero config |
 | **cloudflare** | Worker + KV | R2 bucket | KV event log | Free tier | `npx wrangler deploy` |
-| **s3** | Static hosting | S3 bucket | SNS/SQS | AWS account | Terraform |
+| **github-pages** | JSON file on Pages | Orphan push repo | — | Free | Zero config |
+| **webhook** | — | — | POST to URLs | Free | Subscriber config |
+| **github-artifacts** | — | — | JSON artifact | Free | Zero config |
 | **none** | Disabled | Disabled | Disabled | — | — |
 
-Default: `github-pages` for everything. No external accounts needed.
+## Configuration
+
+```yaml
+# overunity.yaml — full example
+org: myorg
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: [parent, platform]
+  artifact-group: io/myorg
+  extra-cache-path: ~/.mylibs        # additional cache path
+  extra-cache-key: native-libs       # cache key for extra path
+  extra-warm-commands:                # project-specific dep resolution
+    - mvn com.diffplug.spotless:spotless-maven-plugin:3.4.0:apply -f engine/pom.xml
+
+pipeline: pipeline.yaml
+
+dashboard:
+  backend: cloudflare
+  url: https://my-dashboard.workers.dev
+  token-secret: CI_DASHBOARD_TOKEN
+
+publish:
+  target: github-pages
+  format: maven
+  repo: myorg/packages
+  repos: [core, api, engine]
+
+events:
+  backend: webhook
+  subscribers:
+    - name: failure-alert
+      url: https://my-webhook.example.com
+      filter: "*.failure"
+```
+
+See [docs/configuration.md](docs/configuration.md) for the full reference.
 
 ## Status
 
-**Pre-alpha.** Extracted from [casehub-all](https://github.com/casehubio/casehub-all), a production CI system orchestrating 30+ repos with 90,000+ tests across an 8-level parallel pipeline.
+**Beta.** Extracted from [casehub-all](https://github.com/casehubio/casehub-all), a production CI system orchestrating 30+ repos with 90,000+ tests across an 8-level parallel pipeline. Battle-tested across 100+ builds with 65+ regression tests.
 
-The casehub-all implementation is battle-tested (100+ builds, 65 regression tests). Overunity generalises it into a reusable tool.
+### What's built
+
+- [x] Build-tool-agnostic orchestration engine
+- [x] 6 build providers (Maven, npm, Gradle, Rust, .NET, custom)
+- [x] 3 dashboard backends (Cloudflare, GitHub Pages, none)
+- [x] 3 publish backends (GitHub Pages, R2, none)
+- [x] 4 event backends (Cloudflare KV, webhook, GitHub Artifacts, none)
+- [x] Self-healing with auto-retry and upstream source detection
+- [x] Auto-distributed test slicing with timing-based rebalancing
+- [x] Reusable workflow — consumers add 2 files
+- [x] Website with docs at [mdproctor.github.io/overunity](https://mdproctor.github.io/overunity/)
 
 ### Roadmap
 
-- [ ] Extract casehub-specific logic into pluggable providers
-- [ ] Auto-discovery: scan org repos, parse POMs, infer dependency graph
-- [ ] Auto-leveling: topological sort into optimal parallel levels
-- [ ] `npx overunity init` — generates config from your org
-- [ ] Test slice auto-balancing from historical build times
-- [ ] GitHub Pages backend (zero-config default)
-- [ ] Cloudflare backend
-- [ ] npm/Yarn repo support alongside Maven
-- [ ] Gradle support
+- [ ] `npx overunity init` — CLI to scan org, generate config
+- [ ] GitHub Marketplace listing (v1 tag)
+- [ ] Auto-discovery: scan org repos, infer dependency graph
+- [ ] S3/AWS backend
+- [ ] Provider-specific healing hooks (`provider_healing_rules`)
+
+## Documentation
+
+- [Getting Started](docs/getting-started.md) — 3-file setup with examples for 5 languages
+- [Configuration](docs/configuration.md) — full overunity.yaml reference
+- [Pipeline Format](docs/pipeline-format.md) — topology file reference
+- [Providers](docs/providers.md) — build tool integration guide
+- [Backends](docs/backends.md) — dashboard, publish, and events
+- [Self-Healing](docs/self-healing.md) — how automatic repair works
+- [Architecture](docs/architecture.md) — system design and extension points
 
 ## License
 

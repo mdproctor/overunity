@@ -87,21 +87,28 @@ build's artifacts across runs, so resumed builds can skip earlier levels.
 ## Self-Bootstrapping
 
 The reusable workflow checks out its own repo (overunity) alongside the
-caller's code. Each job runs:
+caller's code. Each job runs two checkouts:
 
 ```yaml
-- name: Checkout overunity scripts
-  uses: actions/checkout@v4
+# 1. Caller's repo — has the code, overunity.yaml, pipeline.yaml
+- uses: actions/checkout@v4
+
+# 2. Overunity scripts — into a subdirectory
+- uses: actions/checkout@v4
   with:
     repository: mdproctor/overunity
     path: .overunity
-    sparse-checkout: scripts
 ```
 
-All script references use `.overunity/scripts/...`. The composite action
-receives `scripts-path: .overunity/scripts` as an input. This means the
-caller needs zero overunity files locally — only `overunity.yaml` and
-the one-liner workflow file.
+All script references use `.overunity/scripts/...`. Build logic lives in
+`scripts/build-level.sh`, called directly from each level job. The caller
+needs zero overunity files locally — only `overunity.yaml` and the
+workflow file.
+
+**Important:** The overunity checkout must NOT use `sparse-checkout` —
+GitHub Actions runs `git sparse-checkout set` on the workspace root,
+not on the checkout's `path:` subdirectory, which clobbers the caller's
+files. Full checkout is used instead (overunity is a small repo).
 
 ## How Consumers Use It
 
@@ -145,14 +152,45 @@ All four extension points follow the same pattern:
    `overunity.yaml`
 
 ```
-scripts/providers/<name>/provider.sh      # source'd by composite action
+scripts/providers/<name>/provider.sh          # source'd by build-level.sh
 scripts/backends/dashboard/<name>/backend.sh  # source'd by update-progress.sh
 scripts/backends/publish/<name>/backend.sh    # source'd by publish-packages.sh
-scripts/backends/events/<name>/backend.sh     # source'd by watch-events.sh
+scripts/backends/events/<name>/backend.sh     # source'd by watch-events.sh + update-progress.sh
 ```
 
 See [providers.md](providers.md) and [backends.md](backends.md) for the
 full interface specifications.
+
+## Cross-Org Reusable Workflow Limitations
+
+GitHub Actions has specific limitations when a reusable workflow is called
+from a different org/repo. These were discovered during casehub-all
+integration and are baked into the architecture:
+
+**1. No cross-repo composite action references.** A reusable workflow
+cannot `uses: ./.github/actions/build-level` — the `./ ` path resolves
+relative to the CALLER's repo, not the workflow's repo. And
+`uses: owner/repo/.github/actions/name@ref` is blocked entirely for
+composite actions in reusable workflows. All build logic is inlined into
+`scripts/build-level.sh` instead.
+
+**2. No sparse-checkout on path checkouts.** When `actions/checkout@v4`
+has both `repository:` + `path:` and `sparse-checkout:`, the
+`git sparse-checkout set` command runs on the workspace root, not the
+target path. This restricts the CALLER's working tree, destroying its
+files. Use full checkout for the overunity repo.
+
+**3. Pipe-to-while loses GITHUB_OUTPUT writes.** `cmd | while read` runs
+the while loop in a subshell. Writes to `$GITHUB_OUTPUT` inside the
+subshell don't persist. Write script output directly: `cmd >> "$GITHUB_OUTPUT"`.
+
+**4. Concurrency groups are shared.** The concurrency group must include
+`github.repository` to prevent different callers from cancelling each
+other's runs.
+
+**5. Workflow name context.** `github.workflow` returns the caller's
+workflow name, not "Overunity Reactor". The concurrency gate and auto-detect
+use `github.workflow` for consistency.
 
 ## File Map
 
@@ -164,9 +202,10 @@ overunity/
       reactor.yml                             The reusable workflow (the product)
       ci-tests.yml                            Infrastructure regression tests
     actions/
-      build-level/action.yml                  Composite action for level jobs
-      build-sliced-level/action.yml           Composite action for sliced levels
+      build-level/action.yml                  Composite action (local testing only)
+      build-sliced-level/action.yml           Composite action (local testing only)
   scripts/
+    build-level.sh                            Build steps for each level job
     read-config.py                            Parse overunity.yaml
     run-with-progress.sh                      Self-healing build wrapper
     update-progress.sh                        Dashboard + event reporter

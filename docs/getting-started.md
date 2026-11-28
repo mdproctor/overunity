@@ -19,13 +19,25 @@ handles everything else.
 # .github/workflows/ci.yml
 name: CI
 on: [push, workflow_dispatch]
+
+permissions:
+  contents: write
+  packages: read
+  actions: write
+
 jobs:
   build:
-    uses: mdproctor/overunity/.github/workflows/reactor.yml@v1
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
     with:
       config_path: overunity.yaml
     secrets: inherit
 ```
+
+The `permissions` block is required — the reactor needs write access
+for submodule pointer advancement and artifact publishing. If your
+dashboard/publish secrets have different names than `DASHBOARD_TOKEN`
+and `GH_PAT`, map them explicitly instead of using `secrets: inherit`
+(see [configuration.md](configuration.md#secrets)).
 
 ### 2. The config file
 

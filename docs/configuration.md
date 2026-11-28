@@ -118,6 +118,10 @@ default project key for cache naming.
 | `node-version` | string | `22` | Node.js version for npm provider |
 | `base-modules` | list | `[]` | Directories to install before level builds |
 | `artifact-group` | string | `""` | Artifact group path for cache scoping |
+| `cache-path` | string | (provider default) | Override build cache path. Defaults: maven→`~/.m2/repository`, npm→`node_modules`, gradle→`~/.gradle/caches`, rust→`~/.cargo/registry`, dotnet→`~/.nuget/packages` |
+| `extra-cache-path` | string | `""` | Additional directory to cache (e.g. native libraries) |
+| `extra-cache-key` | string | `""` | Cache key prefix for the extra cache path |
+| `extra-warm-commands` | list | `[]` | Additional commands to run during warm-cache (project-specific plugin resolution) |
 
 ### `pipeline`
 
@@ -193,8 +197,50 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `OVERUNITY_PUBLISH_URL` | `publish.url` |
 | `OVERUNITY_PUBLISH_TOKEN_SECRET` | `publish.token-secret` |
 | `OVERUNITY_PUBLISH_REPOS` | `publish.repos` (space-separated) |
+| `OVERUNITY_CACHE_PATH` | `build.cache-path` (or provider default) |
+| `OVERUNITY_EXTRA_CACHE_PATH` | `build.extra-cache-path` |
+| `OVERUNITY_EXTRA_CACHE_KEY` | `build.extra-cache-key` |
+| `OVERUNITY_EXTRA_WARM_COMMANDS` | `build.extra-warm-commands` (pipe-separated) |
 | `OVERUNITY_EVENTS_BACKEND` | `events.backend` |
 | `OVERUNITY_EVENT_SUBSCRIBERS` | `events.subscribers` (JSON) |
+
+## Caller Workflow Requirements
+
+### Permissions
+
+The caller workflow must include a `permissions` block granting the
+reusable workflow access to operate:
+
+```yaml
+permissions:
+  contents: write    # submodule pointer advance, publish
+  packages: read     # package registry access
+  actions: write     # cancel/retry workflow runs
+```
+
+### Secrets
+
+The reactor workflow declares two optional secrets:
+
+| Secret | Purpose | Mapping |
+|--------|---------|---------|
+| `DASHBOARD_TOKEN` | Write auth for the dashboard backend | Map from your secret name: `DASHBOARD_TOKEN: ${{ secrets.CI_DASHBOARD_TOKEN }}` |
+| `GH_PAT` | PAT for cross-repo operations | Map from your secret name: `GH_PAT: ${{ secrets.GH_PAT }}` |
+
+If using `secrets: inherit`, the caller's secrets are passed through
+directly. The reactor reads `secrets.DASHBOARD_TOKEN` and `secrets.GH_PAT`.
+If your secrets have different names, map them explicitly:
+
+```yaml
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+    with:
+      config_path: overunity.yaml
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.CI_DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+```
 
 ## Workflow Dispatch Inputs
 

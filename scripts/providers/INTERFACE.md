@@ -39,6 +39,7 @@ source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
 | `gradle` | Java/Kotlin | build.gradle | ~/.gradle/caches |
 | `npm` | TypeScript/JS | package.json | ~/.npm |
 | `rust` | Rust | Cargo.toml | ~/.cargo |
+| `dotnet` | C#/F# | *.csproj / *.sln | ~/.nuget/packages |
 | `custom` | Any | Configurable | Configurable |
 
 ## Environment
