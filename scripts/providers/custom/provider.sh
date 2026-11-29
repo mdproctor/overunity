@@ -39,6 +39,14 @@ provider_artifact_paths() {
   echo "${path//\{repo\}/$repo}"
 }
 
+provider_check_base_installed() {
+  return 0
+}
+
+provider_check_test_ready() {
+  return 0
+}
+
 provider_build_file() {
   echo "${OVERUNITY_CUSTOM_BUILD_FILE:-Makefile}"
 }

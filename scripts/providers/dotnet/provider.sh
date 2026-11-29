@@ -32,6 +32,18 @@ provider_skip_tests_flag() {
   echo ""
 }
 
+provider_check_base_installed() {
+  local mod="$1"
+  local cache_path="$2"
+  [ -d "$cache_path" ] && find "$cache_path" -name "*.nupkg" -type f 2>/dev/null | head -1 | grep -q .
+}
+
+provider_check_test_ready() {
+  local repo="$1"
+  local cache_path="$2"
+  [ -d "$repo/bin" ] || ([ -d "$cache_path" ] && find "$cache_path" -name "*.dll" -type f 2>/dev/null | head -1 | grep -q .)
+}
+
 provider_build_file() {
   echo "*.csproj"
 }

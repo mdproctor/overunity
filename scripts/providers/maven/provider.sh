@@ -5,7 +5,7 @@
 #   1. Sourced by other scripts for provider functions
 #   2. Called directly to compute build flags (backward compat with casehub-all)
 #
-# Direct usage: bash scripts/providers/maven/provider.sh <test_mode> [build_args]
+# Direct usage: bash scripts/providers/maven/provider.sh <build_mode> [build_args]
 #   --env    also write to GITHUB_ENV
 #
 # Outputs (to GITHUB_OUTPUT when called directly):
@@ -96,6 +96,33 @@ provider_warm_cache_cmd() {
   echo "mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-junit-platform:\$_SUREFIRE_VER -q 2>/dev/null || true"
   echo "mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-api:\$_SUREFIRE_VER -q 2>/dev/null || true"
   echo "mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-logger-api:\$_SUREFIRE_VER -q 2>/dev/null || true"
+}
+
+provider_check_base_installed() {
+  local mod="$1"
+  local cache_path="$2"
+  if [ ! -f "$mod/pom.xml" ]; then return 1; fi
+  python3 -c "
+import xml.etree.ElementTree as ET, os, sys
+ns = '{http://maven.apache.org/POM/4.0.0}'
+t = ET.parse('$mod/pom.xml')
+g = (t.find(f'{ns}groupId') or t.find(f'{ns}parent/{ns}groupId')).text
+a = t.find(f'{ns}artifactId').text
+v = (t.find(f'{ns}version') or t.find(f'{ns}parent/{ns}version')).text
+pom = os.path.join('$cache_path', g.replace('.', '/'), a, v, f'{a}-{v}.pom')
+sys.exit(0 if os.path.isfile(pom) else 1)
+"
+}
+
+provider_check_test_ready() {
+  local repo="$1"
+  local cache_path="$2"
+  local artifact_group="${OVERUNITY_ARTIFACT_GROUP:-}"
+  local artifact_path="$cache_path${artifact_group:+/$artifact_group}"
+  if [ ! -d "$artifact_path" ]; then return 1; fi
+  local jar_count
+  jar_count=$(find "$artifact_path" -name "*.jar" -type f 2>/dev/null | head -1)
+  [ -n "$jar_count" ]
 }
 
 provider_build_file() {
@@ -197,12 +224,12 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     shift
   fi
 
-  TEST_MODE="${1:-skip}"
+  BUILD_MODE="${1:-compile}"
   BUILD_ARGS="${2:-}"
 
   FLAGS="--batch-mode -ntp"
 
-  if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
+  if [ "$BUILD_MODE" = "compile" ]; then
     FLAGS="$FLAGS -DskipTests"
   fi
 

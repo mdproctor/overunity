@@ -15,6 +15,18 @@ provider_skip_tests_flag() {
   echo "-x test"
 }
 
+provider_check_base_installed() {
+  local mod="$1"
+  local cache_path="$2"
+  [ -d "$cache_path" ] && find "$cache_path" -name "*.jar" -type f 2>/dev/null | head -1 | grep -q .
+}
+
+provider_check_test_ready() {
+  local repo="$1"
+  local cache_path="$2"
+  [ -d "$repo/build/libs" ] || ([ -d "$cache_path" ] && find "$cache_path" -name "*.jar" -type f 2>/dev/null | head -1 | grep -q .)
+}
+
 provider_build_file() {
   echo "build.gradle"
 }

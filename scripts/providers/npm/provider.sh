@@ -15,6 +15,18 @@ provider_skip_tests_flag() {
   echo ""
 }
 
+provider_check_base_installed() {
+  local mod="$1"
+  local cache_path="$2"
+  [ -d "$mod/node_modules" ]
+}
+
+provider_check_test_ready() {
+  local repo="$1"
+  local cache_path="$2"
+  [ -d "$repo/node_modules" ] || [ -d "$repo/dist" ]
+}
+
 provider_build_file() {
   echo "package.json"
 }
