@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340">
+  <defs>
+    <style>
+      text { font-family: -apple-system, 'Segoe UI', sans-serif; }
+      .title { font-size: 13px; font-weight: 600; fill: #1a1a2e; }
+      .label { font-size: 11px; fill: #555; }
+      .code { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 10px; fill: #c41a16; }
+      .code-new { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 10px; fill: #177245; }
+      .arrow { stroke: #888; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+      .box { rx: 6; ry: 6; stroke-width: 1.5; }
+      .hardcoded { fill: #fff0f0; stroke: #d44; }
+      .config { fill: #f0fff0; stroke: #4a4; }
+      .script { fill: #f5f5ff; stroke: #66a; }
+      .dim { fill: #999; font-size: 10px; }
+    </style>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#888"/>
+    </marker>
+  </defs>
+
+  <!-- Before -->
+  <text x="180" y="24" text-anchor="middle" class="title">Before</text>
+  <line x1="20" y1="32" x2="340" y2="32" stroke="#ddd" stroke-width="1"/>
+
+  <rect x="40" y="50" width="280" height="140" class="box script"/>
+  <text x="180" y="70" text-anchor="middle" class="title">generate-slices.py</text>
+
+  <text x="60" y="95" class="code">get_casehub_deps()</text>
+  <text x="60" y="112" class="label">hardcoded: g.text == 'io.casehub'</text>
+
+  <text x="60" y="137" class="code">generate_aggregator_pom()</text>
+  <text x="60" y="154" class="label">hardcoded: &lt;groupId&gt;io.casehub&lt;/groupId&gt;</text>
+  <text x="60" y="168" class="label">hardcoded: casehub-{repo}-aggregator-*</text>
+
+  <rect x="80" y="205" width="160" height="30" class="box hardcoded"/>
+  <text x="160" y="225" text-anchor="middle" class="label">Only works for casehub</text>
+
+  <text x="180" y="280" text-anchor="middle" class="dim">Any other org → wrong groupId,</text>
+  <text x="180" y="294" text-anchor="middle" class="dim">wrong deps, wrong POMs</text>
+
+  <!-- Divider -->
+  <line x1="360" y1="10" x2="360" y2="330" stroke="#ddd" stroke-width="1" stroke-dasharray="4,4"/>
+
+  <!-- After -->
+  <text x="540" y="24" text-anchor="middle" class="title">After</text>
+  <line x1="380" y1="32" x2="700" y2="32" stroke="#ddd" stroke-width="1"/>
+
+  <rect x="420" y="50" width="260" height="30" class="box config"/>
+  <text x="550" y="70" text-anchor="middle" class="code-new">overunity.yaml</text>
+
+  <text x="435" y="98" class="label">artifact-group: io/myorg → io.myorg</text>
+  <text x="435" y="112" class="label">org: myorg</text>
+
+  <path d="M550,80 L550,130" class="arrow"/>
+
+  <rect x="400" y="130" width="280" height="120" class="box script"/>
+  <text x="540" y="150" text-anchor="middle" class="title">generate-slices.py</text>
+
+  <text x="420" y="175" class="code-new">get_project_deps(dir, group_id)</text>
+  <text x="420" y="195" class="code-new">generate_aggregator_pom(..., group_id)</text>
+  <text x="420" y="215" class="code-new">process_level(..., group_id, org)</text>
+  <text x="420" y="235" class="code-new">load_config(config_path)</text>
+
+  <rect x="440" y="265" width="200" height="30" class="box config"/>
+  <text x="540" y="285" text-anchor="middle" class="label">Works for any org</text>
+
+  <text x="540" y="320" text-anchor="middle" class="dim">Config drives everything</text>
+</svg>
