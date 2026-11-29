@@ -3,12 +3,13 @@
 ## State
 branch: 
 issue-repo: mdproctor/overunity
-status: drained
+status: active
 project-sha: 
 date: 
 design-repo: 
 design-section-hashes: 
 flyway-next-v: none
+covers: mdproctor/overunity#23
 
 ## Queue
 - [x] mdproctor/overunity#8 — Issue #8
@@ -16,5 +17,24 @@ flyway-next-v: none
 - [x] mdproctor/overunity#10 — Add non-Java quickstart example
 - [x] mdproctor/overunity#12 — issue 12 (M/Med)
 - [x] mdproctor/overunity#15 — issue 15 (M/Med)
-- [ ] mdproctor/overunity#23 — Interactive charts — axes tooltips zoom time axis (M/Med)
-- [ ] mdproctor/overunity#29 — Event log upgrade — filtering grouping color-coding (S/Low)
+- [x] mdproctor/overunity#23 — Interactive charts — axes tooltips zoom time axis (M/Med)
+- [x] mdproctor/overunity#29 — Event log upgrade — filtering grouping color-coding (S/Low)
+- [ ] mdproctor/overunity#44 — Test-only mode ← active
+- [ ] mdproctor/overunity#34 — Non-Maven provider maturity
+- [ ] mdproctor/overunity#35 — PR-triggered builds
+- [ ] mdproctor/overunity#24 — Self-healing effectiveness panel
+- [ ] mdproctor/overunity#25 — Build health score
+- [ ] mdproctor/overunity#28 — DORA-lite metrics
+- [ ] mdproctor/overunity#27 — Build comparison
+- [ ] mdproctor/overunity#26 — Flaky test tracker
+- [ ] mdproctor/overunity#33 — OpenTelemetry conventions
+- [ ] mdproctor/overunity#32 — GitHub PR annotations
+- [ ] mdproctor/overunity#30 — CLI tooling
+- [ ] mdproctor/overunity#31 — Notifications
+- [ ] mdproctor/overunity#45 — Setup wizard — core UI
+- [ ] mdproctor/overunity#46 — Setup wizard — scanning
+- [ ] mdproctor/overunity#47 — Setup wizard — backend config
+- [ ] mdproctor/overunity#48 — Setup wizard — File System Access
+- [ ] mdproctor/overunity#49 — Setup wizard — Electron
+- [ ] mdproctor/overunity#50 — Setup wizard — storage login
+- [ ] mdproctor/overunity#51 — Sub-Epic Setup Wizard
