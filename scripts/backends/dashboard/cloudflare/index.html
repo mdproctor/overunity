@@ -214,8 +214,8 @@ a:hover { text-decoration: underline; }
 <div id="build-modal" class="build-modal" onclick="if(event.target===this)closeBuildModal()">
   <div class="build-modal-content">
     <h3 id="modal-title">Trigger Build</h3>
-    <label>Test mode</label>
-    <select id="opt-test-mode"><option value="dry">dry (pipeline only)</option><option value="skip">skip (compile only)</option><option value="compile">compile (no tests)</option><option value="run">run (full tests)</option></select>
+    <label>Build mode</label>
+    <select id="opt-build-mode"><option value="dry">dry (validate only)</option><option value="compile">compile (no tests)</option><option value="test">test (from cache)</option><option value="full">full (compile + test)</option></select>
     <label>Resume from</label>
     <select id="opt-resume"><option value="">From start (full build)</option><option value="auto">From last failure (auto-detect)</option></select>
     <label>Submodule update</label>
@@ -321,7 +321,8 @@ function formatEventMsg(ev) {
   if (ev.tests_run != null) parts.push(ev.tests_run + ' tests');
   if (ev.tests_failed) parts.push(ev.tests_failed + ' fail');
   if (ev.resume_from) parts.push('resume from ' + esc(ev.resume_from));
-  if (ev.test_mode && ev.test_mode !== 'run') parts.push(esc(ev.test_mode));
+  const mode = ev.build_mode || ev.test_mode;
+  if (mode && mode !== 'full') parts.push(esc(mode));
   return parts.join(' · ');
 }
 
@@ -366,7 +367,7 @@ function ingestServerEvents(events) {
       phase: ev.phase, run_id: ev.run_id, commit: ev.commit,
       duration_s: ev.duration_s, tests_run: ev.tests_run,
       tests_failed: ev.tests_failed, resume_from: ev.resume_from,
-      test_mode: ev.test_mode, error_class: ev.error_class,
+      build_mode: ev.build_mode || ev.test_mode, error_class: ev.error_class,
       error: ev.error, remedy: ev.remedy, outcome: ev.outcome,
       failed_modules: ev.failed_modules
     });
@@ -548,7 +549,7 @@ function createChart(container, runs, opts) {
         tt.innerHTML =
           '<div class="ct-label">Run #' + esc(r.run_id) + ' · ' + esc((r.commit || '').slice(0, 7)) + '</div>' +
           '<div class="ct-value" style="color:' + (opts.dotColorFn ? opts.dotColorFn(r, val) : opts.color) + '">' + esc(opts.tooltipFormat ? opts.tooltipFormat(val) : val) + '</div>' +
-          '<div class="ct-meta">' + (r.test_mode && r.test_mode !== 'run' ? esc(r.test_mode) + ' · ' : '') + fmt(r.duration_s) + '</div>';
+          '<div class="ct-meta">' + ((r.build_mode||r.test_mode) && (r.build_mode||r.test_mode) !== 'full' ? esc(r.build_mode||r.test_mode) + ' · ' : '') + fmt(r.duration_s) + '</div>';
         tt.style.display = 'block';
         tt.style.left = Math.min(left + 10, window.innerWidth - 180) + 'px';
         tt.style.top = (top - 60 + window.scrollY) + 'px';
@@ -735,7 +736,7 @@ function renderCurrent(cur,hist){
     `<span style="color:var(--muted)">${cur.commit||''}</span>`+
     `<span style="color:var(--muted)">${ago(cur.started)} ago</span>`+
     (fail?'<span class="badge failed">FAILED</span>':'')+
-    (cur.test_mode&&cur.test_mode!=='run'?`<span class="badge" style="background:rgba(107,114,128,0.2);color:var(--muted)">${cur.test_mode==='skip'?'compile only':cur.test_mode}</span>`:'')+
+    ((cur.build_mode||cur.test_mode)&&(cur.build_mode||cur.test_mode)!=='full'?`<span class="badge" style="background:rgba(107,114,128,0.2);color:var(--muted)">${(cur.build_mode||cur.test_mode)==='compile'?'compile only':(cur.build_mode||cur.test_mode)}</span>`:'')+
     (cur.resume_from?`<span class="badge resume">resumed from ${cur.resume_from}</span>`:'')+
     (cur.retry_count>0?`<span class="badge retry">retry #${cur.retry_count}</span>`:'')+
     `</div>`+locSummary(cur.phases)+`<div id="cur-pipe"></div><div id="active-detail" class="detail-panel"></div></div>`;
@@ -831,7 +832,7 @@ function renderHistory(hist){
       `<span>Run #${h.run_id||'?'}</span>`+
       `<span style="color:var(--muted)">${h.commit||''}</span>`+
       `<span>${fmt(h.duration_s)}</span>`+
-      (h.test_mode&&h.test_mode!=='run'?`<span class="htag" style="color:var(--dim)">${h.test_mode==='skip'?'compile':h.test_mode}</span>`:'')+
+      ((h.build_mode||h.test_mode)&&(h.build_mode||h.test_mode)!=='full'?`<span class="htag" style="color:var(--dim)">${(h.build_mode||h.test_mode)==='compile'?'compile':(h.build_mode||h.test_mode)}</span>`:'')+
       `<span class="htag">${(h.total_tests||0).toLocaleString()} tests</span>`+
       `<span class="htag">${h.total_modules||'?'} mod</span>`+
       (h.total_flaky?`<span class="htag warn">${h.total_flaky} flaky</span>`:'')+
@@ -948,7 +949,7 @@ function toast(msg,type='ok',ms=4000){
 
 async function triggerBuild(){
   const token=getToken();if(!token){showSettings();return;}
-  const inputs={test_mode:document.getElementById('opt-test-mode').value};
+  const inputs={build_mode:document.getElementById('opt-build-mode').value};
   let resume=document.getElementById('opt-resume').value;
   if(resume==='auto')resume=detectFailedLevel();
   if(resume)inputs.resume_from=resume;
@@ -958,7 +959,7 @@ async function triggerBuild(){
   const btn=document.querySelector('.btn-build');
   btn.disabled=true;btn.textContent='Triggering…';
   const desc=resume?`resume from ${resume}`:`full build`;
-  toast(`Triggering ${desc} (${inputs.test_mode})…`,'info');
+  toast(`Triggering ${desc} (${inputs.build_mode})…`,'info');
   try{
     const r=await fetch(WORKER_URL+'/github/dispatch',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Token':token},body:JSON.stringify(inputs)});
     if(r.ok||r.status===204){

@@ -7,10 +7,14 @@ on:
         description: "Path to overunity.yaml"
         type: string
         default: 'overunity.yaml'
-      test_mode:
-        description: "dry = validate only (no compile), skip = compile (no tests), run = compile + test"
+      build_mode:
+        description: "dry = validate only, compile = compile (no tests), test = test only (from cache), full = compile + test"
         type: string
-        default: 'skip'
+        default: 'compile'
+      source_run_id:
+        description: "Run ID of a compile build to test against (optional, for build_mode=test artifact fallback and dashboard linking)"
+        type: string
+        default: ''
       build_args:
         description: "Extra build args (escape hatch)"
         type: string
@@ -51,15 +55,19 @@ on:
         description: "Path to overunity.yaml"
         type: string
         default: 'overunity.yaml'
-      test_mode:
-        description: "dry = validate only (no compile), skip = compile (no tests), run = compile + test"
+      build_mode:
+        description: "dry = validate only, compile = compile (no tests), test = test only (from cache), full = compile + test"
         type: choice
         options:
           - dry
-          - skip
           - compile
-          - run
-        default: skip
+          - test
+          - full
+        default: compile
+      source_run_id:
+        description: "Run ID of a compile build to test against (optional, for build_mode=test artifact fallback and dashboard linking)"
+        type: string
+        default: ''
       build_args:
         description: "Extra build args (escape hatch)"
         type: string
@@ -105,7 +113,7 @@ on:
         default: 0
 
 concurrency:
-  group: overunity-${{ github.repository }}
+  group: overunity-${{ github.repository }}-${{ inputs.build_mode }}
   cancel-in-progress: ${{ inputs.if_running == 'cancel_existing' }}
 
 permissions:
@@ -115,7 +123,7 @@ permissions:
 
 env:
   RESUME_FROM: ${{ inputs.resume_from }}
-  DRY_RUN: ${{ inputs.test_mode == 'dry' }}
+  DRY_RUN: ${{ inputs.build_mode == 'dry' }}
 
 jobs:
 
@@ -194,7 +202,7 @@ jobs:
   warm-cache:
     name: "Warm dependency cache"
     needs: [read-config, gate]
-    if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.test_mode != 'dry' }}
+    if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.build_mode != 'dry' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -210,7 +218,7 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
-      - if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+      - if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with:
           java-version: ${{ needs.read-config.outputs.java-version }}
@@ -325,7 +333,7 @@ jobs:
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           curl -sf "$CI_DASHBOARD_URL/progress" 2>/dev/null > /tmp/old-progress.json || echo '{}' > /tmp/old-progress.json
           pip install --user pyyaml 2>&1 || echo "::warning::pip install pyyaml failed — may already be available"
-          python3 .overunity/scripts/init-dashboard.py --run-id $GITHUB_RUN_ID --run-url "$RUN_URL" --commit "${GITHUB_SHA:0:7}" --resume-from "${{ inputs.resume_from }}" --retry-count ${{ inputs.retry_count || 0 }} --test-mode "${{ inputs.test_mode }}" --pipeline "${{ needs.read-config.outputs.pipeline-path }}" --old-progress /tmp/old-progress.json > /tmp/dashboard-init.json
+          python3 .overunity/scripts/init-dashboard.py --run-id $GITHUB_RUN_ID --run-url "$RUN_URL" --commit "${GITHUB_SHA:0:7}" --resume-from "${{ inputs.resume_from }}" --retry-count ${{ inputs.retry_count || 0 }} --build-mode "${{ inputs.build_mode }}" --pipeline "${{ needs.read-config.outputs.pipeline-path }}" --old-progress /tmp/old-progress.json > /tmp/dashboard-init.json
           echo "::notice::Dashboard init payload: $(wc -c < /tmp/dashboard-init.json) bytes, phases: $(python3 -c 'import json; d=json.load(open("/tmp/dashboard-init.json")); print(len(d["current"]["phases"]))' 2>/dev/null || echo 'parse error')"
           curl -sf -X PUT "$CI_DASHBOARD_URL/progress" -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" -H "Content-Type: application/json" -H "X-Run-Id: ${GITHUB_RUN_ID}" -H "X-Init: true" -d @/tmp/dashboard-init.json || echo "::warning::Dashboard init PUT failed"
         continue-on-error: true
@@ -351,15 +359,15 @@ jobs:
         run: |
           pip install --user pyyaml 2>&1 || true
           RESUME_REPOS="${{ inputs.resume_repos || steps.detect-failed.outputs.repos }}"
-          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --test-mode="${{ inputs.test_mode }}" >> "$GITHUB_OUTPUT"
+          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" >> "$GITHUB_OUTPUT"
       - name: Compute build flags
         id: flags
         run: |
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           SKIP_FLAG=$(provider_skip_tests_flag)
           FLAGS=""
-          TEST_MODE="${{ inputs.test_mode }}"
-          if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
+          BUILD_MODE="${{ inputs.build_mode }}"
+          if [ "$BUILD_MODE" = "compile" ]; then
             FLAGS="$SKIP_FLAG"
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
@@ -380,7 +388,7 @@ jobs:
       OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       OVERUNITY_BUILD_PROVIDER: ${{ needs.read-config.outputs.build-provider }}
       OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
-      DRY_RUN: ${{ inputs.test_mode == 'dry' }}
+      DRY_RUN: ${{ inputs.build_mode == 'dry' }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -393,7 +401,7 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
       - name: Resolve provider
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         id: provider
         run: |
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
@@ -437,7 +445,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Set up Java
-        if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with:
           java-version: ${{ needs.read-config.outputs.java-version }}
@@ -447,7 +455,7 @@ jobs:
           server-password: GITHUB_TOKEN
 
       - name: Restore build cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache@v4
         with:
           path: ${{ steps.provider.outputs.cache_path }}
@@ -455,7 +463,7 @@ jobs:
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
 
       - name: Install base modules
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         run: |
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           export OVERUNITY_BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
@@ -469,7 +477,7 @@ jobs:
           if [ -n "$LAST_BASE" ] && [ -f "$LAST_BASE/$BUILD_FILE" ]; then
             BUILD_CMD=$(provider_build_cmd "$LAST_BASE" "$LAST_BASE/$BUILD_FILE")
             SKIP_FLAG=""
-            if [ "${{ inputs.test_mode }}" = "skip" ] || [ "${{ inputs.test_mode }}" = "compile" ]; then
+            if [ "${{ inputs.build_mode }}" = "compile" ]; then
               SKIP_FLAG="$(provider_skip_tests_flag)"
             fi
             export OVERUNITY_CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
@@ -478,7 +486,7 @@ jobs:
         timeout-minutes: 20
 
       - name: Validate produced artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         run: |
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
@@ -491,7 +499,7 @@ jobs:
           OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
 
       - name: Upload base artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/upload-artifact@v4
         with:
           name: m2-L0-base
@@ -525,39 +533,39 @@ jobs:
         uses: actions/checkout@v4
         with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
-        if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with: { java-version: '${{ needs.read-config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Set up Node
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/setup-node@v4
         with: { node-version: '${{ needs.read-config.outputs.node-version || ''22'' }}' }
       - name: Enable Corepack
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         shell: bash
         run: corepack enable
       - name: Restore build cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
-        if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
+        if: inputs.build_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.extra-cache-path }}
           key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}-
       - name: Download build artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/download-artifact@v4
         continue-on-error: ${{ inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path || ''~/.m2/repository'' }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
@@ -569,9 +577,9 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L1" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --test-mode "${{ inputs.test_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L1" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
       - name: Upload artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/upload-artifact@v4
         with: { name: "m2-L1-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
 
@@ -596,39 +604,39 @@ jobs:
         uses: actions/checkout@v4
         with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
-        if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with: { java-version: '${{ needs.read-config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Set up Node
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/setup-node@v4
         with: { node-version: '${{ needs.read-config.outputs.node-version || ''22'' }}' }
       - name: Enable Corepack
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         shell: bash
         run: corepack enable
       - name: Restore build cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
-        if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
+        if: inputs.build_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.extra-cache-path }}
           key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}-
       - name: Download build artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/download-artifact@v4
         continue-on-error: ${{ inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path || ''~/.m2/repository'' }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
@@ -640,9 +648,9 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L2" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --test-mode "${{ inputs.test_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L2" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
       - name: Upload artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/upload-artifact@v4
         with: { name: "m2-L2-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
 
@@ -667,39 +675,39 @@ jobs:
         uses: actions/checkout@v4
         with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
-        if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with: { java-version: '${{ needs.read-config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Set up Node
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/setup-node@v4
         with: { node-version: '${{ needs.read-config.outputs.node-version || ''22'' }}' }
       - name: Enable Corepack
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         shell: bash
         run: corepack enable
       - name: Restore build cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
-        if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
+        if: inputs.build_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.extra-cache-path }}
           key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}-
       - name: Download build artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/download-artifact@v4
         continue-on-error: ${{ inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path || ''~/.m2/repository'' }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
@@ -711,9 +719,9 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L3" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --test-mode "${{ inputs.test_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L3" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
       - name: Upload artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/upload-artifact@v4
         with: { name: "m2-L3-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
 
@@ -738,39 +746,39 @@ jobs:
         uses: actions/checkout@v4
         with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
-        if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with: { java-version: '${{ needs.read-config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Set up Node
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/setup-node@v4
         with: { node-version: '${{ needs.read-config.outputs.node-version || ''22'' }}' }
       - name: Enable Corepack
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         shell: bash
         run: corepack enable
       - name: Restore build cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
-        if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
+        if: inputs.build_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.extra-cache-path }}
           key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}-
       - name: Download build artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/download-artifact@v4
         continue-on-error: ${{ inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path || ''~/.m2/repository'' }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
@@ -782,9 +790,9 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L4" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --test-mode "${{ inputs.test_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L4" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
       - name: Upload artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/upload-artifact@v4
         with: { name: "m2-L4-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
 
@@ -809,39 +817,39 @@ jobs:
         uses: actions/checkout@v4
         with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
-        if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with: { java-version: '${{ needs.read-config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Set up Node
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/setup-node@v4
         with: { node-version: '${{ needs.read-config.outputs.node-version || ''22'' }}' }
       - name: Enable Corepack
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         shell: bash
         run: corepack enable
       - name: Restore build cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
-        if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
+        if: inputs.build_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.extra-cache-path }}
           key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}-
       - name: Download build artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/download-artifact@v4
         continue-on-error: ${{ inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path || ''~/.m2/repository'' }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
@@ -853,9 +861,9 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L5" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --test-mode "${{ inputs.test_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L5" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
       - name: Upload artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/upload-artifact@v4
         with: { name: "m2-L5-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
 
@@ -880,39 +888,39 @@ jobs:
         uses: actions/checkout@v4
         with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
-        if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with: { java-version: '${{ needs.read-config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Set up Node
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/setup-node@v4
         with: { node-version: '${{ needs.read-config.outputs.node-version || ''22'' }}' }
       - name: Enable Corepack
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         shell: bash
         run: corepack enable
       - name: Restore build cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
-        if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
+        if: inputs.build_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.extra-cache-path }}
           key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}-
       - name: Download build artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/download-artifact@v4
         continue-on-error: ${{ inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path || ''~/.m2/repository'' }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
@@ -924,9 +932,9 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L6" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --test-mode "${{ inputs.test_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L6" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
       - name: Upload artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/upload-artifact@v4
         with: { name: "m2-L6-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
 
@@ -951,39 +959,39 @@ jobs:
         uses: actions/checkout@v4
         with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
-        if: inputs.test_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with: { java-version: '${{ needs.read-config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Set up Node
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/setup-node@v4
         with: { node-version: '${{ needs.read-config.outputs.node-version || ''22'' }}' }
       - name: Enable Corepack
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         shell: bash
         run: corepack enable
       - name: Restore build cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(needs.read-config.outputs.cache-key-pattern || '**/*.xml') }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore extra cache
-        if: inputs.test_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
+        if: inputs.build_mode != 'dry' && needs.read-config.outputs.extra-cache-path != ''
         uses: actions/cache@v4
         with:
           path: ${{ needs.read-config.outputs.extra-cache-path }}
           key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}-
       - name: Download build artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/download-artifact@v4
         continue-on-error: ${{ inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path || ''~/.m2/repository'' }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
@@ -995,9 +1003,9 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L7" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --test-mode "${{ inputs.test_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L7" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
       - name: Upload artifacts
-        if: inputs.test_mode != 'dry'
+        if: inputs.build_mode != 'dry'
         uses: actions/upload-artifact@v4
         with: { name: "m2-L7-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
 
@@ -1128,7 +1136,7 @@ jobs:
           {
             echo "# Overunity Reactor"
             echo ""
-            echo "_$(date -u '+%Y-%m-%d %H:%M UTC') | Tests: \`${{ inputs.test_mode }}\` | Resume: \`${{ inputs.resume_from || 'none' }}\`_"
+            echo "_$(date -u '+%Y-%m-%d %H:%M UTC') | Tests: \`${{ inputs.build_mode }}\` | Resume: \`${{ inputs.resume_from || 'none' }}\`_"
             echo ""
             if [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
               echo "✅ **Reactor build passed — pointers advanced.**"
@@ -1155,4 +1163,4 @@ jobs:
             level3=${{ needs.level3.result }}
             level2=${{ needs.level2.result }}
             level1=${{ needs.level1.result }}
-        run: bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.test_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        run: bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.build_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"

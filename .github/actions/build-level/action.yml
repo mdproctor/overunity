@@ -36,7 +36,7 @@ inputs:
     description: 'Run test instead of build+install (test slices)'
     default: 'false'
   skip-tests:
-    description: 'Force skip tests even when test_mode=run'
+    description: 'Force skip tests even when build_mode=full'
     default: 'false'
   scripts-path:
     description: 'Path to overunity scripts directory'
@@ -76,19 +76,19 @@ runs:
   using: 'composite'
   steps:
     - name: Init submodules
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.build_mode != 'dry'
       shell: bash
       run: git submodule update --init --depth=1 ${{ inputs.base-modules }} ${{ inputs.repos }}
 
     - name: Pull latest submodules (resume)
-      if: github.event.inputs.resume_from != '' && github.event.inputs.submodule_update != 'pinned' && github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.resume_from != '' && github.event.inputs.submodule_update != 'pinned' && github.event.inputs.build_mode != 'dry'
       shell: bash
       run: |
         REPOS="${{ inputs.repos }}"
         if [ -n "$REPOS" ]; then for repo in $REPOS; do git submodule update --remote "$repo"; done; fi
 
     - name: Resolve provider
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.build_mode != 'dry'
       shell: bash
       run: |
         source ${{ inputs.scripts-path }}/providers/${{ inputs.build-provider }}/provider.sh
@@ -104,7 +104,7 @@ runs:
         echo "RESOLVED_CACHE_PATH=$CACHE_PATH" >> $GITHUB_ENV
 
     - name: Set up Java
-      if: github.event.inputs.test_mode != 'dry' && (inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
+      if: github.event.inputs.build_mode != 'dry' && (inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
       uses: actions/setup-java@v4
       with:
         java-version: ${{ inputs.java-version }}
@@ -116,22 +116,22 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
 
     - name: Set up Node
-      if: github.event.inputs.test_mode != 'dry' && (inputs.build-provider == 'npm' || inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
+      if: github.event.inputs.build_mode != 'dry' && (inputs.build-provider == 'npm' || inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
       uses: actions/setup-node@v4
       with:
         node-version: ${{ inputs.node-version }}
 
     - name: Enable Corepack
-      if: github.event.inputs.test_mode != 'dry' && (inputs.build-provider == 'npm' || inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
+      if: github.event.inputs.build_mode != 'dry' && (inputs.build-provider == 'npm' || inputs.build-provider == 'maven' || inputs.build-provider == 'gradle')
       shell: bash
       run: corepack enable
 
     - name: Set up Rust
-      if: github.event.inputs.test_mode != 'dry' && inputs.build-provider == 'rust'
+      if: github.event.inputs.build_mode != 'dry' && inputs.build-provider == 'rust'
       uses: dtolnay/rust-toolchain@stable
 
     - name: Restore build cache
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.build_mode != 'dry'
       uses: actions/cache@v4
       with:
         path: ${{ env.RESOLVED_CACHE_PATH }}
@@ -139,7 +139,7 @@ runs:
         restore-keys: deps-${{ runner.os }}-${{ inputs.project-key }}-
 
     - name: Restore extra cache
-      if: github.event.inputs.test_mode != 'dry' && inputs.extra-cache-path != ''
+      if: github.event.inputs.build_mode != 'dry' && inputs.extra-cache-path != ''
       uses: actions/cache@v4
       with:
         path: ${{ inputs.extra-cache-path }}
@@ -147,7 +147,7 @@ runs:
         restore-keys: ${{ inputs.extra-cache-key }}-${{ runner.os }}-
 
     - name: Install base modules
-      if: github.event.inputs.test_mode != 'dry' && inputs.base-modules != ''
+      if: github.event.inputs.build_mode != 'dry' && inputs.base-modules != ''
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
@@ -157,7 +157,7 @@ runs:
         provider_install_base
 
     - name: Download build artifacts
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.build_mode != 'dry'
       uses: actions/download-artifact@v4
       continue-on-error: ${{ github.event.inputs.resume_from != '' }}
       with:
@@ -166,14 +166,14 @@ runs:
         merge-multiple: true
 
     - name: Restore project snapshot cache
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.build_mode != 'dry'
       uses: actions/cache/restore@v4
       with:
         path: ${{ env.RESOLVED_CACHE_PATH }}/${{ inputs.artifact-group }}
         key: ${{ inputs.project-key }}-${{ runner.os }}-latest
 
     - name: Validate artifacts
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.build_mode != 'dry'
       shell: bash
       env:
         OVERUNITY_ARTIFACT_GROUP: ${{ inputs.artifact-group }}
@@ -189,7 +189,7 @@ runs:
         fi
 
     - name: Snapshot before build
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.build_mode != 'dry'
       shell: bash
       run: |
         ARTIFACT_PATH="${RESOLVED_CACHE_PATH}/${{ inputs.artifact-group }}"
@@ -217,8 +217,8 @@ runs:
       run: |
         source ${{ inputs.scripts-path }}/providers/${{ inputs.build-provider }}/provider.sh
         SKIP_FLAG=""
-        TEST_MODE="${{ github.event.inputs.test_mode }}"
-        if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
+        BUILD_MODE="${{ github.event.inputs.build_mode }}"
+        if [ "$BUILD_MODE" = "compile" ]; then
           SKIP_FLAG="$PROVIDER_SKIP_TESTS_FLAG"
         fi
         if [ "${{ inputs.skip-tests }}" = "true" ]; then
@@ -246,7 +246,7 @@ runs:
         done
 
     - name: Collect new artifacts
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.build_mode != 'dry'
       shell: bash
       run: |
         ARTIFACT_PATH="${RESOLVED_CACHE_PATH}/${{ inputs.artifact-group }}"
@@ -266,7 +266,7 @@ runs:
         echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/m2-before.txt) before, $(wc -l < /tmp/m2-after.txt) after)"
 
     - name: Upload artifacts
-      if: github.event.inputs.test_mode != 'dry'
+      if: github.event.inputs.build_mode != 'dry'
       uses: actions/upload-artifact@v4
       with:
         name: "m2-${{ inputs.level }}-${{ inputs.name }}"

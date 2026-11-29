@@ -7,14 +7,14 @@
 # Infrastructure (429, corrupt JAR) → resume from the failed level.
 # Code error → resume from the failed level.
 #
-# Usage: bash scripts/auto-retry.sh <retry_count> <test_mode> <submodule_update> <submodule_list>
+# Usage: bash scripts/auto-retry.sh <retry_count> <build_mode> <submodule_update> <submodule_list>
 #   Reads JOB_RESULTS env var: space-separated "job=result" pairs.
 #   Requires GH_TOKEN in env.
 
 set -euo pipefail
 
 RETRY_COUNT="${1:-0}"
-TEST_MODE="${2:-skip}"
+BUILD_MODE="${2:-compile}"
 SUBMODULE_UPDATE="${3:-pinned}"
 SUBMODULE_LIST="${4:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -91,7 +91,7 @@ print(find_heal_level('''$ERROR_TEXT''', '$FAILED_LEVEL', pipeline))
 fi
 
 gh workflow run reactor.yml \
-  -f test_mode="$TEST_MODE" \
+  -f build_mode="$BUILD_MODE" \
   -f submodule_update="$SUBMODULE_UPDATE" \
   -f submodule_list="$SUBMODULE_LIST" \
   -f retry_count="$RETRY" \

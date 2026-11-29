@@ -325,9 +325,9 @@ lifecycle (started, success, failure, cancelled).
 
 | Event | Fires when | Data |
 |-------|-----------|------|
-| `build.started` | Init payload written | run_id, commit, resume_from, test_mode |
-| `build.success` | Build archived as success | run_id, duration_s, total_tests, test_mode |
-| `build.failure` | Build archived as failure | run_id, duration_s, total_tests, test_mode |
+| `build.started` | Init payload written | run_id, commit, resume_from, build_mode |
+| `build.success` | Build archived as success | run_id, duration_s, total_tests, build_mode |
+| `build.failure` | Build archived as failure | run_id, duration_s, total_tests, build_mode |
 | `build.cancelled` | Build archived as cancelled | run_id |
 | `phase.started` | Phase → in_progress | phase, run_id |
 | `phase.success` | Phase → success | phase, run_id, duration_s, tests_run, tests_failed |

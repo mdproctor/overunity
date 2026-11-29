@@ -7,10 +7,10 @@ on:
         description: "Path to overunity.yaml"
         type: string
         default: 'overunity.yaml'
-      test_mode:
-        description: "dry = validate only, skip = compile only, run = full tests"
+      build_mode:
+        description: "dry = validate only, compile = compile (no tests), test = test only (from cache), full = compile + test"
         type: string
-        default: 'skip'
+        default: 'compile'
     secrets:
       DASHBOARD_TOKEN:
         required: false
@@ -52,5 +52,5 @@ jobs:
           echo "Provider: ${{ needs.read-config.outputs.build-provider }}"
           echo "Pipeline: ${{ needs.read-config.outputs.pipeline-path }}"
           echo "Project: ${{ needs.read-config.outputs.project-key }}"
-          echo "Test mode: ${{ inputs.test_mode }}"
+          echo "Build mode: ${{ inputs.build_mode }}"
           echo "Smoke test passed"

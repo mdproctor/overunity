@@ -189,7 +189,7 @@ python3 scripts/read-config.py --config overunity.yaml --json
 python3 scripts/compute-matrices.py --pipeline tests/fixtures/sample-pipeline.yaml --preview
 
 # Trigger a dry run from this repo
-gh workflow run reactor.yml -f test_mode=dry
+gh workflow run reactor.yml -f build_mode=dry
 ```
 
 ## Cross-Org Reusable Workflow

@@ -250,7 +250,7 @@ available:
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
 | `config_path` | string | `overunity.yaml` | Path to config file |
-| `test_mode` | choice | `skip` | `dry` / `skip` / `compile` / `run` |
+| `build_mode` | choice | `compile` | `dry` / `compile` / `test` / `full` |
 | `build_args` | string | `""` | Extra build args (escape hatch) |
 | `resume_from` | choice | `""` | Resume from level (L1–L6) |
 | `resume_repos` | string | `""` | Only rebuild these repos at resume level |

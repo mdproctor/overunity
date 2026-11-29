@@ -217,7 +217,7 @@ def build_all_repos(pipeline):
     return sorted(repos)
 
 
-def collect_test_slices(pipeline, test_mode, repo_root=None, timing_data=None):
+def collect_test_slices(pipeline, build_mode, repo_root=None, timing_data=None):
     """Collect test slices that should be injected into the next level.
 
     Supports three formats for test_slices:
@@ -229,10 +229,10 @@ def collect_test_slices(pipeline, test_mode, repo_root=None, timing_data=None):
     actual build times for bin-packing instead of heuristic estimation.
 
     Returns a dict: next_level_key → list of matrix entries.
-    Only active when test_mode=run.
+    Only active when build_mode is full or test.
     """
     injections = {}
-    if test_mode != 'run':
+    if build_mode not in ('full', 'test'):
         return injections
 
     levels = pipeline.get('levels', [])
@@ -292,8 +292,8 @@ def main():
                         help='Resume level (e.g. L1)')
     parser.add_argument('--resume-repos', default='',
                         help='Only rebuild these repos at the resume level (comma-separated)')
-    parser.add_argument('--test-mode', default='skip',
-                        help='Test mode (skip/run/dry)')
+    parser.add_argument('--build-mode', default='compile',
+                        help='Build mode (dry/compile/test/full)')
     parser.add_argument('--repo-root', default=None,
                         help='Root directory containing repo subdirectories (for auto test_slices)')
     parser.add_argument('--timing-json', default=None,
@@ -313,7 +313,7 @@ def main():
         with open(args.timing_json) as f:
             timing_data = json.load(f)
 
-    test_slices = collect_test_slices(pipeline, args.test_mode,
+    test_slices = collect_test_slices(pipeline, args.build_mode,
                                       repo_root=repo_root, timing_data=timing_data)
 
     matrices = {}
@@ -327,8 +327,8 @@ def main():
         elif not level.get('slices'):
             matrix = build_matrix(level)
 
-            # When test_mode=run and a stack has test_slices, compile-only at this level
-            if args.test_mode == 'run':
+            # When build_mode=full and a stack has test_slices, compile-only at this level
+            if args.build_mode == 'full':
                 for entry in matrix.get('include', []):
                     for stack in level.get('stacks', []):
                         if isinstance(stack, dict) and 'test_slices' in stack:

@@ -338,16 +338,16 @@ run_with_healing() {
 # can tell at a glance whether this phase is running tests, compiling only,
 # or doing a dry run. Without this, you have to dig into MVN_COMMON flags.
 if [ "${DRY_RUN:-}" = "true" ]; then
-  BUILD_MODE="dry-run"
+  DISPLAY_MODE="dry-run"
 elif echo "${MVN_COMMON:-} $*" | grep -q "DskipTests"; then
-  BUILD_MODE="compile-only"
+  DISPLAY_MODE="compile-only"
 else
-  BUILD_MODE="compile+test"
+  DISPLAY_MODE="compile+test"
 fi
-echo "::notice::[$PHASE] mode=$BUILD_MODE"
+echo "::notice::[$PHASE] mode=$DISPLAY_MODE"
 
 # Dry run — skip build entirely, just validate pipeline structure
-if [ "$BUILD_MODE" = "dry-run" ]; then
+if [ "$DISPLAY_MODE" = "dry-run" ]; then
   echo "dry run: $PHASE — skipped" | tee "$LOGFILE"
   FINAL_SENT=1
   bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" success "$LOGFILE" 2>&1 || true
@@ -387,9 +387,9 @@ set -e
 # Final update with stats
 PHASE_ELAPSED=$(( $(date +%s) - PHASE_START ))
 echo "[TIMING] phase=$PHASE elapsed=${PHASE_ELAPSED}s" >> "$LOGFILE"
-if [ "$BUILD_MODE" = "compile+test" ]; then
+if [ "$DISPLAY_MODE" = "compile+test" ]; then
   echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
-elif [ "$BUILD_MODE" = "compile-only" ]; then
+elif [ "$DISPLAY_MODE" = "compile-only" ]; then
   echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
 fi
 echo "::notice::[$PHASE] completed in ${PHASE_ELAPSED}s (exit=$EXIT_CODE)"

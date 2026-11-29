@@ -902,46 +902,46 @@ def _():
         f'resume_from should be L4 in history, got {archived.get("resume_from")}'
 
 
-@test('init: test_mode propagated to current build')
+@test('init: build_mode propagated to current build')
 def _():
     data = run_init()
-    assert data['current'].get('test_mode') == 'skip', \
-        f'default test_mode should be skip, got {data["current"].get("test_mode")}'
+    assert data['current'].get('build_mode') == 'compile', \
+        f'default build_mode should be compile, got {data["current"].get("build_mode")}'
 
 
-@test('init: test_mode preserved in history')
+@test('init: build_mode preserved in history')
 def _():
-    old = {'current': {'run_id': 100, 'test_mode': 'run',
+    old = {'current': {'run_id': 100, 'build_mode': 'full',
                        'phases': [{'name': 'platform', 'status': 'success'}],
                        'started': '2026-01-01T00:00:00Z'},
            'history': []}
     data = run_init(old_progress=old)
     archived = data['history'][0]
-    assert archived.get('test_mode') == 'run', \
-        f'test_mode should be run in history, got {archived.get("test_mode")}'
+    assert archived.get('build_mode') == 'full', \
+        f'build_mode should be full in history, got {archived.get("build_mode")}'
 
 
-@test('init: retroactive fix corrects cancelled builds in history')
+@test('init: retroactive fix only applies to entries without conclusion')
 def _():
-    """Historical entries archived as success/failure but with pending
-    phases should be retroactively corrected to cancelled."""
+    """Retroactive fix only overrides entries WITHOUT a conclusion.
+    Entries with an existing conclusion (set by finalize) are preserved."""
     old = {'current': {'run_id': 200, 'phases': [{'name': 'p', 'status': 'success'}],
                        'started': '2026-01-01T00:00:00Z'},
            'history': [
                {'run_id': 100, 'conclusion': 'success',
                 'phases': [{'name': 'platform', 'status': 'success'},
                            {'name': 'ledger', 'status': 'pending'}]},
-               {'run_id': 99, 'conclusion': 'failure',
+               {'run_id': 99,
                 'phases': [{'name': 'platform', 'status': 'success'},
                            {'name': 'engine', 'status': 'pending'}]},
            ]}
     data = run_init(old_progress=old)
     h100 = next(h for h in data['history'] if h['run_id'] == 100)
     h99 = next(h for h in data['history'] if h['run_id'] == 99)
-    assert h100['conclusion'] == 'cancelled', \
-        f'run 100 should be retroactively cancelled, got {h100["conclusion"]}'
+    assert h100['conclusion'] == 'success', \
+        f'run 100 has finalize conclusion — should be preserved, got {h100["conclusion"]}'
     assert h99['conclusion'] == 'cancelled', \
-        f'run 99 should be retroactively cancelled, got {h99["conclusion"]}'
+        f'run 99 has no conclusion + pending phases — should be cancelled, got {h99["conclusion"]}'
 
 
 # ── Auto-distributed test slices ─────────────────────────────────
@@ -1010,7 +1010,7 @@ def make_temp_repo(tmpdir, repo_name, modules):
     return repo_dir
 
 
-def run_compute_matrices(pipeline_data, test_mode='run', repo_root=None, timing_data=None):
+def run_compute_matrices(pipeline_data, build_mode='full', repo_root=None, timing_data=None):
     """Run compute-matrices.py with a custom pipeline and optional repo root."""
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
         yaml.dump(pipeline_data, f)
@@ -1018,7 +1018,7 @@ def run_compute_matrices(pipeline_data, test_mode='run', repo_root=None, timing_
     timing_path = None
     try:
         cmd = [sys.executable, COMPUTE_MATRICES, '--pipeline', pipeline_path,
-               '--test-mode', test_mode]
+               '--build-mode', build_mode]
         if repo_root:
             cmd.extend(['--repo-root', repo_root])
         if timing_data:
@@ -1038,7 +1038,7 @@ def run_compute_matrices(pipeline_data, test_mode='run', repo_root=None, timing_
 
 @test('auto-test-slices: integer distributes modules into N slices')
 def _():
-    """test_slices: 2 auto-discovers test modules and creates 2 test slice entries."""
+    """test_slices: 2 auto-discovers test modules and creates 2 test slice entries (build_mode=full)."""
     with tempfile.TemporaryDirectory() as tmpdir:
         make_temp_repo(tmpdir, 'myrepo', [
             {'name': 'api', 'has_tests': True},
@@ -1051,7 +1051,7 @@ def _():
             {'id': 'L0', 'stacks': [{'repos': ['myrepo'], 'test_slices': 2}]},
             {'id': 'L1', 'stacks': [['other']]},
         ]}
-        matrices = run_compute_matrices(pipeline_data, test_mode='run', repo_root=tmpdir)
+        matrices = run_compute_matrices(pipeline_data, build_mode='full', repo_root=tmpdir)
         l1 = matrices.get('l1', {}).get('include', [])
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
         assert len(test_entries) == 2, f'expected 2 test slice entries, got {len(test_entries)}: {test_entries}'
@@ -1063,7 +1063,7 @@ def _():
             f'expected all 4 test modules distributed, got {all_modules}'
 
 
-@test('auto-test-slices: compile level has skip_tests when test_mode=run')
+@test('auto-test-slices: compile level has skip_tests when build_mode=full')
 def _():
     """The repo at the compile level should have skip_tests: true."""
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -1075,7 +1075,7 @@ def _():
             {'id': 'L0', 'stacks': [{'repos': ['myrepo'], 'test_slices': 2}]},
             {'id': 'L1', 'stacks': [['other']]},
         ]}
-        matrices = run_compute_matrices(pipeline_data, test_mode='run', repo_root=tmpdir)
+        matrices = run_compute_matrices(pipeline_data, build_mode='full', repo_root=tmpdir)
         l0 = matrices.get('l0', {}).get('include', [])
         myrepo_entry = next((e for e in l0 if 'myrepo' in e.get('repos', '')), None)
         assert myrepo_entry is not None, f'myrepo not found in L0 matrix: {l0}'
@@ -1083,9 +1083,9 @@ def _():
             f'myrepo should have skip_tests=true at compile level, got {myrepo_entry}'
 
 
-@test('auto-test-slices: ignored when test_mode is not run')
+@test('auto-test-slices: ignored when build_mode is not full')
 def _():
-    """Auto test_slices should be ignored when test_mode != run."""
+    """Auto test_slices should be ignored when build_mode != full."""
     with tempfile.TemporaryDirectory() as tmpdir:
         make_temp_repo(tmpdir, 'myrepo', [
             {'name': 'api', 'has_tests': True},
@@ -1095,10 +1095,10 @@ def _():
             {'id': 'L0', 'stacks': [{'repos': ['myrepo'], 'test_slices': 2}]},
             {'id': 'L1', 'stacks': [['other']]},
         ]}
-        matrices = run_compute_matrices(pipeline_data, test_mode='skip', repo_root=tmpdir)
+        matrices = run_compute_matrices(pipeline_data, build_mode='compile', repo_root=tmpdir)
         l1 = matrices.get('l1', {}).get('include', [])
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
-        assert len(test_entries) == 0, f'test slices should not appear when test_mode=skip, got {test_entries}'
+        assert len(test_entries) == 0, f'test slices should not appear when build_mode=compile, got {test_entries}'
 
 
 @test('auto-test-slices: modules without tests are excluded')
@@ -1115,7 +1115,7 @@ def _():
             {'id': 'L0', 'stacks': [{'repos': ['myrepo'], 'test_slices': 2}]},
             {'id': 'L1', 'stacks': [['other']]},
         ]}
-        matrices = run_compute_matrices(pipeline_data, test_mode='run', repo_root=tmpdir)
+        matrices = run_compute_matrices(pipeline_data, build_mode='full', repo_root=tmpdir)
         l1 = matrices.get('l1', {}).get('include', [])
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
         all_modules = set()
@@ -1146,7 +1146,7 @@ def _():
             }}]},
             {'id': 'L1', 'stacks': [['other']]},
         ]}
-        matrices = run_compute_matrices(pipeline_data, test_mode='run', repo_root=tmpdir)
+        matrices = run_compute_matrices(pipeline_data, build_mode='full', repo_root=tmpdir)
         l1 = matrices.get('l1', {}).get('include', [])
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
         assert len(test_entries) == 3, f'expected 3 test slices, got {len(test_entries)}'
@@ -1166,7 +1166,7 @@ def _():
         ]}]},
         {'id': 'L1', 'stacks': [['other']]},
     ]}
-    matrices = run_compute_matrices(pipeline_data, test_mode='run')
+    matrices = run_compute_matrices(pipeline_data, build_mode='full')
     l1 = matrices.get('l1', {}).get('include', [])
     test_entries = [e for e in l1 if e.get('test_only') == 'true']
     assert len(test_entries) == 2, f'expected 2 manual test slice entries, got {len(test_entries)}'
@@ -1189,7 +1189,7 @@ def _():
             {'id': 'L1', 'stacks': [['other']]},
         ]}
         timing = {'myrepo': {'slow': 300.0, 'fast-a': 10.0, 'fast-b': 10.0, 'fast-c': 10.0}}
-        matrices = run_compute_matrices(pipeline_data, test_mode='run',
+        matrices = run_compute_matrices(pipeline_data, build_mode='full',
                                         repo_root=tmpdir, timing_data=timing)
         l1 = matrices.get('l1', {}).get('include', [])
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
@@ -1217,7 +1217,7 @@ def _():
             {'id': 'L1', 'stacks': [['other']]},
         ]}
         timing = {'other-repo': {'mod': 100.0}}
-        matrices = run_compute_matrices(pipeline_data, test_mode='run',
+        matrices = run_compute_matrices(pipeline_data, build_mode='full',
                                         repo_root=tmpdir, timing_data=timing)
         l1 = matrices.get('l1', {}).get('include', [])
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
@@ -1237,7 +1237,7 @@ def _():
             {'id': 'L0', 'stacks': [{'repos': ['engine'], 'test_slices': 2}]},
             {'id': 'L1', 'stacks': [['other']]},
         ]}
-        matrices = run_compute_matrices(pipeline_data, test_mode='run', repo_root=tmpdir)
+        matrices = run_compute_matrices(pipeline_data, build_mode='full', repo_root=tmpdir)
         l1 = matrices.get('l1', {}).get('include', [])
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
         names = [e['name'] for e in test_entries]

@@ -21,7 +21,7 @@
 #     --artifact-group "io/casehub" \
 #     --cache-path "~/.m2/repository" \
 #     --scripts-path ".overunity/scripts" \
-#     --test-mode "skip" \
+#     --build-mode "compile" \
 #     --build-flags "--batch-mode -ntp" \
 #     --build-args "" \
 #     --build-extra "" \
@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
     --artifact-group) ARTIFACT_GROUP="$2"; shift 2 ;;
     --cache-path) CACHE_PATH="$2"; shift 2 ;;
     --scripts-path) SCRIPTS_PATH="$2"; shift 2 ;;
-    --test-mode) TEST_MODE="$2"; shift 2 ;;
+    --build-mode) BUILD_MODE="$2"; shift 2 ;;
     --build-flags) BUILD_FLAGS="$2"; shift 2 ;;
     --build-args) BUILD_ARGS="$2"; shift 2 ;;
     --build-extra) BUILD_EXTRA="$2"; shift 2 ;;
@@ -70,7 +70,7 @@ export MAVEN_ARGS="$BUILD_ARGS"
 source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
 
 # Init submodules (skip if no .gitmodules — not a submodule repo)
-if [ "$TEST_MODE" != "dry" ] && [ -f .gitmodules ]; then
+if [ "$BUILD_MODE" != "dry" ] && [ -f .gitmodules ]; then
   SUBMODULE_ARGS="$BASE_MODULES $REPOS"
   SUBMODULE_ARGS=$(echo "$SUBMODULE_ARGS" | xargs)
   if [ -n "$SUBMODULE_ARGS" ]; then
@@ -79,13 +79,13 @@ if [ "$TEST_MODE" != "dry" ] && [ -f .gitmodules ]; then
 fi
 
 # Install base modules
-if [ "$TEST_MODE" != "dry" ] && [ -n "$BASE_MODULES" ]; then
+if [ "$BUILD_MODE" != "dry" ] && [ -n "$BASE_MODULES" ]; then
   export OVERUNITY_BASE_MODULES="$BASE_MODULES"
   provider_install_base
 fi
 
 # Validate artifacts
-if [ "$TEST_MODE" != "dry" ]; then
+if [ "$BUILD_MODE" != "dry" ]; then
   ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
   if [ -d "$ARTIFACT_PATH" ]; then
     provider_validate_artifacts "$ARTIFACT_PATH"
@@ -104,7 +104,7 @@ eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-before.txt 2>/
 
 # Build
 SKIP_FLAG=""
-if [ "$TEST_MODE" = "skip" ] || [ "$TEST_MODE" = "compile" ]; then
+if [ "$BUILD_MODE" = "compile" ]; then
   SKIP_FLAG="$(provider_skip_tests_flag)"
 fi
 if [ "$SKIP_TESTS" = "true" ]; then
