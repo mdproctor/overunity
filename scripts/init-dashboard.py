@@ -16,6 +16,7 @@ Usage:
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 
@@ -87,6 +88,52 @@ def load_phases(pipeline):
     return phases
 
 
+def carry_forward_compile_data(dashboard_url, source_run_id, phase_list):
+    """Fetch compile build's phase data and merge into test build phases."""
+    if not dashboard_url or not source_run_id:
+        return [{'name': p, 'status': 'pending'} for p in phase_list]
+
+    try:
+        import urllib.request
+        resp = urllib.request.urlopen(f"{dashboard_url}/progress", timeout=10)
+        data = json.loads(resp.read())
+    except Exception:
+        return [{'name': p, 'status': 'pending'} for p in phase_list]
+
+    source = None
+    current = data.get('current', {})
+    if str(current.get('run_id')) == str(source_run_id):
+        source = current
+    else:
+        for h in data.get('history', []):
+            if str(h.get('run_id')) == str(source_run_id):
+                source = h
+                break
+
+    if not source:
+        return [{'name': p, 'status': 'pending'} for p in phase_list]
+
+    source_phases = {p['name']: p for p in source.get('phases', [])}
+
+    phases = []
+    for p_name in phase_list:
+        if p_name in source_phases:
+            sp = dict(source_phases[p_name])
+            sp['status'] = 'testing'
+            sp['compiled_at'] = source.get('started')
+            sp['compiled_duration_s'] = sp.pop('duration_s', None)
+            sp['compiled_status'] = source_phases[p_name].get('status')
+            sp['tests_run'] = 0
+            sp['tests_failed'] = 0
+            sp['tests_flaky'] = 0
+            sp['test_duration_s'] = None
+            phases.append(sp)
+        else:
+            phases.append({'name': p_name, 'status': 'pending'})
+
+    return phases
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--run-id', required=True, type=int)
@@ -97,6 +144,7 @@ def main():
     parser.add_argument('--pipeline', default='pipeline.yaml')
     parser.add_argument('--old-progress', default=None)
     parser.add_argument('--build-mode', default='compile')
+    parser.add_argument('--source-run-id', default='')
     args = parser.parse_args()
 
     now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -196,23 +244,28 @@ def main():
                     if p.get('status') == 'success' and (p.get('duration_s') or p.get('tests_run')):
                         prev_phase_map[p['name']] = p
 
-    phase_objects = []
-    for p_name in phase_list:
-        if p_name in cached_phases:
-            if p_name in prev_phase_map:
-                prev = dict(prev_phase_map[p_name])
-                prev['name'] = p_name
-                prev['cached'] = True
-                prev['status'] = 'success'
+    if args.build_mode == 'test':
+        dashboard_url = os.environ.get('CI_DASHBOARD_URL', '')
+        phase_objects = carry_forward_compile_data(
+            dashboard_url, args.source_run_id, phase_list)
+    else:
+        phase_objects = []
+        for p_name in phase_list:
+            if p_name in cached_phases:
+                if p_name in prev_phase_map:
+                    prev = dict(prev_phase_map[p_name])
+                    prev['name'] = p_name
+                    prev['cached'] = True
+                    prev['status'] = 'success'
+                else:
+                    prev = {'name': p_name, 'status': 'success', 'cached': True}
+                phase_objects.append(prev)
             else:
-                prev = {'name': p_name, 'status': 'success', 'cached': True}
-            phase_objects.append(prev)
-        else:
-            phase_objects.append({'name': p_name, 'status': 'pending'})
+                phase_objects.append({'name': p_name, 'status': 'pending'})
 
-    if phase_objects and not args.resume_from:
-        phase_objects[0]['status'] = 'in_progress'
-        phase_objects[0]['started'] = now
+        if phase_objects and not args.resume_from:
+            phase_objects[0]['status'] = 'in_progress'
+            phase_objects[0]['started'] = now
 
     data = {
         'current': {
@@ -223,6 +276,7 @@ def main():
             'resume_from': args.resume_from or None,
             'retry_count': args.retry_count,
             'build_mode': args.build_mode,
+            'source_run_id': args.source_run_id or None,
             'phases': phase_objects,
         },
         'history': history[:200],
