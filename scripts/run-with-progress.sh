@@ -200,6 +200,15 @@ run_with_healing() {
     return $EXIT_CODE
   fi
 
+  # ── Stale cache in test-only mode ─────────────────────────────────
+  if [ "${TEST_ONLY:-}" = "true" ]; then
+    if grep -qE "ZipException|zip END header not found|ClassNotFoundException|NoClassDefFoundError" "$LOGFILE" 2>/dev/null; then
+      echo "::error::[$PHASE] Corrupt or missing artifact in test-only mode — cache may be stale. Run a compile build."
+      echo "[FAILURE_CLASS] stale_cache" >> "$LOGFILE"
+      return $EXIT_CODE
+    fi
+  fi
+
   # ── Timeout detection ────────────────────────────────────────────
   if grep -qE "TimeoutException|timed out|Build timed out|deadline exceeded" "$LOGFILE" 2>/dev/null; then
     echo "::error::[$PHASE] Build timed out"
@@ -339,6 +348,8 @@ run_with_healing() {
 # or doing a dry run. Without this, you have to dig into MVN_COMMON flags.
 if [ "${DRY_RUN:-}" = "true" ]; then
   DISPLAY_MODE="dry-run"
+elif [ "${TEST_ONLY:-}" = "true" ]; then
+  DISPLAY_MODE="test-only"
 elif echo "${MVN_COMMON:-} $*" | grep -q "DskipTests"; then
   DISPLAY_MODE="compile-only"
 else
@@ -391,6 +402,8 @@ if [ "$DISPLAY_MODE" = "compile+test" ]; then
   echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
 elif [ "$DISPLAY_MODE" = "compile-only" ]; then
   echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
+elif [ "$DISPLAY_MODE" = "test-only" ]; then
+  echo "[TIMING_BREAKDOWN] build_time=0 test_time=$PHASE_ELAPSED" >> "$LOGFILE"
 fi
 echo "::notice::[$PHASE] completed in ${PHASE_ELAPSED}s (exit=$EXIT_CODE)"
 FINAL_SENT=1

@@ -7,7 +7,7 @@
 # Infrastructure (429, corrupt JAR) → resume from the failed level.
 # Code error → resume from the failed level.
 #
-# Usage: bash scripts/auto-retry.sh <retry_count> <build_mode> <submodule_update> <submodule_list>
+# Usage: bash scripts/auto-retry.sh <retry_count> <build_mode> <submodule_update> <submodule_list> <source_run_id>
 #   Reads JOB_RESULTS env var: space-separated "job=result" pairs.
 #   Requires GH_TOKEN in env.
 
@@ -17,6 +17,7 @@ RETRY_COUNT="${1:-0}"
 BUILD_MODE="${2:-compile}"
 SUBMODULE_UPDATE="${3:-pinned}"
 SUBMODULE_LIST="${4:-}"
+SOURCE_RUN_ID="${5:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 RETRY=$(( RETRY_COUNT + 1 ))
@@ -87,6 +88,14 @@ print(find_heal_level('''$ERROR_TEXT''', '$FAILED_LEVEL', pipeline))
     fi
   fi
 
+  if [ "$BUILD_MODE" = "test" ]; then
+    if echo "$ERROR_TEXT" | grep -qE "ClassNotFoundException|NoClassDefFoundError|ZipException|could not resolve"; then
+      echo "::error::Build failed in test mode due to missing artifacts. A compile build is needed."
+      echo "::error::Auto-retry skipped — rerunning test mode would fail the same way."
+      exit 0
+    fi
+  fi
+
   echo "::warning::Build failed at $FAILED_LEVEL (attempt $RETRY/2). Resuming from $RESUME."
 fi
 
@@ -95,4 +104,5 @@ gh workflow run reactor.yml \
   -f submodule_update="$SUBMODULE_UPDATE" \
   -f submodule_list="$SUBMODULE_LIST" \
   -f retry_count="$RETRY" \
-  -f resume_from="$RESUME"
+  -f resume_from="$RESUME" \
+  -f source_run_id="$SOURCE_RUN_ID"
