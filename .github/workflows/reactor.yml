@@ -202,7 +202,7 @@ jobs:
   warm-cache:
     name: "Warm dependency cache"
     needs: [read-config, gate]
-    if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.build_mode != 'dry' }}
+    if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.build_mode != 'dry' && inputs.build_mode != 'test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -377,7 +377,7 @@ jobs:
   prepare:
     name: "Prepare + base build"
     needs: [read-config, gate, warm-cache]
-    if: ${{ always() && !cancelled() && needs.gate.result == 'success' && inputs.resume_from == '' }}
+    if: ${{ always() && !cancelled() && needs.gate.result == 'success' && inputs.resume_from == '' && inputs.build_mode != 'test' }}
     runs-on: ubuntu-latest
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
