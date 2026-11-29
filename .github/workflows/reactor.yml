@@ -1251,4 +1251,4 @@ jobs:
             level3=${{ needs.level3.result }}
             level2=${{ needs.level2.result }}
             level1=${{ needs.level1.result }}
-        run: bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.build_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        run: bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.build_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}" "${{ inputs.source_run_id }}"
