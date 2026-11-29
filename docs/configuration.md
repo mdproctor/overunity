@@ -257,4 +257,5 @@ available:
 | `submodule_update` | choice | `pinned` | `pinned` / `all` / `list` |
 | `submodule_list` | string | `""` | Repos to update (when `submodule_update=list`) |
 | `if_running` | choice | `abort` | `abort` / `cancel_existing` |
+| `source_run_id` | string | `""` | Run ID of a compile build to test against (`build_mode=test`) |
 | `retry_count` | number | `0` | Auto-retry counter (internal) |

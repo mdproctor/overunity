@@ -276,6 +276,59 @@ See [configuration.md](configuration.md) for the full reference.
 | Artifact publishing | Verified-green snapshots to GitHub Pages or R2 |
 | Event system | Subscribe to build/phase events — webhook push or poll-based |
 
+## Build Modes
+
+| Mode | What it does |
+|------|-------------|
+| `dry` | Validate pipeline structure only (~4 min) |
+| `compile` | Compile, skip tests (~25 min) — **default** |
+| `test` | Test only, reuse cached compile (~40-60 min) |
+| `full` | Compile + test (~60-90 min) |
+
+Pass `build_mode` as an input to the reusable workflow:
+
+```yaml
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+    with:
+      build_mode: full
+    secrets: inherit
+```
+
+### Compile→Test Workflow
+
+For faster CI cycles, compile first, then test against cached artifacts:
+
+```bash
+# 1. Compile only
+gh workflow run ci.yml -f build_mode=compile
+# 2. If green, run tests (uses cached artifacts)
+gh workflow run ci.yml -f build_mode=test
+```
+
+Automate this with a second workflow that triggers on compile success:
+
+```yaml
+# .github/workflows/ci-test.yml
+name: CI Tests
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+jobs:
+  test:
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+    with:
+      build_mode: test
+      source_run_id: ${{ github.event.workflow_run.id }}
+    secrets: inherit
+```
+
 ## Next Steps
 
 - [Configuration Reference](configuration.md) — all overunity.yaml options
