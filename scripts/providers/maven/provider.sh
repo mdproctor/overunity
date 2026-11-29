@@ -133,6 +133,36 @@ provider_artifact_extensions() {
   echo ".jar .pom .xml .module"
 }
 
+provider_heal() {
+  local classes="$1" logfile="$2" cache_path="$3" artifact_group="${4:-}"
+  local extra=""
+
+  # .lastUpdated markers — Maven's "don't retry" cache for failed downloads
+  if echo "$classes" | grep -qE "cdn_resolution|network|tls_certificate|rate_limited"; then
+    echo "  → Clearing .lastUpdated markers" >&2
+    find "$cache_path" -name "*.lastUpdated" -delete 2>/dev/null || true
+  fi
+
+  # Jandex index corruption (Quarkus parallel builds write partial indexes)
+  if grep -qE "Corrupt Jandex|IllegalArgumentException.*jandex" "$logfile" 2>/dev/null; then
+    extra="corrupt_jandex"
+    echo "  → Corrupt Jandex index — purging" >&2
+    if [ -n "$artifact_group" ]; then
+      find "$cache_path/$artifact_group" -name "jandex.idx" -delete 2>/dev/null || true
+    else
+      find "$cache_path" -name "jandex.idx" -delete 2>/dev/null || true
+    fi
+  fi
+
+  # Lock files in Maven local repo
+  if echo "$classes" | grep -q "lock_contention"; then
+    echo "  → Clearing Maven lock files" >&2
+    find "$cache_path" -name "*.lock" -delete 2>/dev/null || true
+  fi
+
+  echo "$extra"
+}
+
 provider_parse_stats() {
   local logfile="$1"
   python3 -c "

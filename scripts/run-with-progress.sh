@@ -18,46 +18,40 @@
 # surgically (delete only what's broken), retry once.
 #
 # To add a new self-healing rule:
+#   GENERIC (all providers): add to run_with_healing() in this file
+#   PROVIDER-SPECIFIC: implement provider_heal() in the provider
+#   See providers/INTERFACE.md for the provider_heal contract.
+#
 #   1. Add a grep pattern to the infrastructure section in run_with_healing()
-#   2. Add the targeted repair (delete only what's broken)
+#   2. Add the targeted repair (generic) or delegate to provider_heal()
 #   3. Document it here with the same format
 #   4. If it's a code failure that should NOT retry, add it to the
 #      code-failure detection block instead
 #
-# ── Corrupt JARs ──────────────────────────────────────────────────
+# ── Corrupt Archives ──────────────────────────────────────────────
 #   Cause:   Artifact transfer between GitHub Actions jobs truncates
-#            the JAR (upload-artifact/download-artifact race, or
-#            network interruption during Maven download).
-#   Detect:  Maven output contains:
+#            the archive (upload-artifact/download-artifact race, or
+#            network interruption during dependency download).
+#   Detect:  Build output contains:
 #              "Unexpected end of ZLIB input stream"
 #              "invalid LOC header"
 #              "zip END header not found"
 #              "error reading /path/to/file.jar"
-#   Repair:  Delete the specific corrupt JAR file from ~/.m2/repository.
-#   Retry:   Maven re-downloads the clean copy from the warm cache
-#            or remote repository.
+#   Repair:  Delete the specific corrupt file from the cache.
+#   Retry:   Provider re-downloads the clean copy.
 #
 # ── CDN Resolution Failures ───────────────────────────────────────
-#   Cause:   Maven Central CDN returns 404/503 for artifacts that
-#            exist. Maven caches the failure in .lastUpdated marker
-#            files and won't retry until the update interval elapses.
-#   Detect:  Maven output contains:
-#              "Could not find artifact"
-#              "could not be resolved"
-#              "Plugin not found in any plugin repository"
-#   Repair:  Delete all .lastUpdated files from ~/.m2/repository.
-#            This clears the "don't retry" markers.
-#   Retry:   Maven re-checks all repositories. With -U in MVN_COMMON,
-#            SNAPSHOT metadata is also refreshed.
+#   Cause:   Package registry CDN returns 404/503 for artifacts that
+#            exist. The package manager caches the failure and won't
+#            retry until its update interval elapses.
+#   Detect:  Build output contains resolution failure messages.
+#   Repair:  Delegated to provider_heal() — each provider clears its
+#            own resolution cache (e.g. Maven .lastUpdated markers).
+#   Retry:   Provider re-checks all repositories.
 #
-# ── Corrupt Jandex Indexes ────────────────────────────────────────
-#   Cause:   Parallel Maven builds (-T 1C) can write partial Jandex
-#            index files. Quarkus reads the truncated index and fails.
-#   Detect:  Maven output contains:
-#              "Corrupt Jandex"
-#              "IllegalArgumentException" near "jandex"
-#   Repair:  Delete all jandex.idx files from the artifact cache.
-#   Retry:   Maven regenerates the index during the next build.
+# ── Corrupt Jandex Indexes (Maven/Quarkus) ────────────────────────
+#   Handled entirely by providers/maven/provider.sh:provider_heal().
+#   See that file for detection patterns and repair logic.
 #
 # ── Network / Runner Failures ─────────────────────────────────────
 #   Cause:   GitHub Actions runner loses network, DNS fails, or the
@@ -140,8 +134,13 @@
 set -euo pipefail
 
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CACHE_PATH="${OVERUNITY_CACHE_PATH:-$HOME/.m2/repository}"
+CACHE_PATH="${OVERUNITY_CACHE_PATH:?cache-path not set — check provider config in overunity.yaml}"
 ARTIFACT_GROUP="${OVERUNITY_ARTIFACT_GROUP:-}"
+
+# Source provider for healing and pattern functions
+if [ -n "${OVERUNITY_BUILD_PROVIDER:-}" ] && [ -f "$SCRIPTS_DIR/providers/$OVERUNITY_BUILD_PROVIDER/provider.sh" ]; then
+  source "$SCRIPTS_DIR/providers/$OVERUNITY_BUILD_PROVIDER/provider.sh"
+fi
 
 MODE="phase"
 if [ "${1:-}" = "--parallel" ]; then
@@ -185,7 +184,7 @@ run_with_healing() {
     echo "::warning::[$PHASE] Corrupt JAR detected — treating as infrastructure failure"
   else
     # ── Code failures — these are real, don't retry ──────────────────
-    CODE_FAILURE_PATTERN="${PROVIDER_CODE_FAILURE_PATTERNS:-COMPILATION ERROR}"
+    CODE_FAILURE_PATTERN="$(type -t provider_code_failure_patterns >/dev/null 2>&1 && provider_code_failure_patterns || echo 'COMPILATION ERROR')"
     if grep -qE "$CODE_FAILURE_PATTERN" "$LOGFILE" 2>/dev/null &&
        grep -qE "cannot find symbol|does not exist|is not abstract|cannot access|incompatible types" "$LOGFILE" 2>/dev/null; then
       echo "::error::[$PHASE] Compilation failure — code fix required"
@@ -193,7 +192,7 @@ run_with_healing() {
       return $EXIT_CODE
     fi
   fi
-  TEST_FAILURE_PATTERN="${PROVIDER_TEST_FAILURE_PATTERNS:-Tests run:.*Failures: [1-9]|Tests run:.*Errors: [1-9]}"
+  TEST_FAILURE_PATTERN="$(type -t provider_test_failure_patterns >/dev/null 2>&1 && provider_test_failure_patterns || echo 'Tests run:.*Failures: [1-9]|Tests run:.*Errors: [1-9]')"
   if grep -qE "$TEST_FAILURE_PATTERN" "$LOGFILE" 2>/dev/null; then
     echo "::error::[$PHASE] Test failure — code fix required"
     echo "[FAILURE_CLASS] test_failure" >> "$LOGFILE"
@@ -232,26 +231,13 @@ run_with_healing() {
   # Cached resolution failures (CDN flakiness)
   if grep -qE "Could not find artifact|could not be resolved|Plugin not found|Non-resolvable" "$LOGFILE" 2>/dev/null; then
     HEAL_CLASSES="${HEAL_CLASSES}cdn_resolution,"
-    echo "  → Resolution failure — clearing .lastUpdated markers"
-    find "$CACHE_PATH" -name "*.lastUpdated" -delete 2>/dev/null || true
-  fi
-
-  # Maven/Quarkus specific — harmless no-op for non-Maven builds (grep won't match)
-  if grep -qE "Corrupt Jandex|IllegalArgumentException.*jandex" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}corrupt_jandex,"
-    echo "  → Corrupt Jandex index — purging"
-    if [ -n "$ARTIFACT_GROUP" ]; then
-      find "$CACHE_PATH/$ARTIFACT_GROUP" -name "jandex.idx" -delete 2>/dev/null || true
-    else
-      find "$CACHE_PATH" -name "jandex.idx" -delete 2>/dev/null || true
-    fi
+    echo "  → Resolution failure detected"
   fi
 
   # Network / runner failures
   if grep -qE "Connection reset|Connection refused|UnknownHostException|SocketTimeoutException|NoRouteToHostException|EOFException.*HTTP" "$LOGFILE" 2>/dev/null; then
     HEAL_CLASSES="${HEAL_CLASSES}network,"
-    echo "  → Network failure — clearing cached connection errors"
-    find "$CACHE_PATH" -name "*.lastUpdated" -delete 2>/dev/null || true
+    echo "  → Network failure detected"
   fi
 
   # Out of memory
@@ -272,22 +258,19 @@ run_with_healing() {
   # Stale lock files
   if grep -qE "OverlappingFileLockException|Could not acquire lock|locked by another process" "$LOGFILE" 2>/dev/null; then
     HEAL_CLASSES="${HEAL_CLASSES}lock_contention,"
-    echo "  → Lock contention — clearing lock files"
-    find "$CACHE_PATH" -name "*.lock" -delete 2>/dev/null || true
+    echo "  → Lock contention detected"
   fi
 
   # TLS / certificate failures
   if grep -qE "PKIX path|SSLHandshakeException|SSLException|certificate verify failed|unable to find valid certification" "$LOGFILE" 2>/dev/null; then
     HEAL_CLASSES="${HEAL_CLASSES}tls_certificate,"
-    echo "  → TLS/certificate failure — clearing cached SSL state"
-    find "$CACHE_PATH" -name "*.lastUpdated" -delete 2>/dev/null || true
+    echo "  → TLS/certificate failure detected"
   fi
 
   # Rate limiting (HTTP 429)
   if grep -qE "status code: 429|Too Many Requests|rate limit exceeded" "$LOGFILE" 2>/dev/null; then
     HEAL_CLASSES="${HEAL_CLASSES}rate_limited,"
-    echo "  → Rate limited — clearing resolution markers, retrying"
-    find "$CACHE_PATH" -name "*.lastUpdated" -delete 2>/dev/null || true
+    echo "  → Rate limited — retrying"
   fi
 
   # GitHub API throttling
@@ -316,6 +299,14 @@ run_with_healing() {
     echo "  → Git corruption — resetting index"
     rm -f .git/index 2>/dev/null || true
     git checkout -- . 2>/dev/null || true
+  fi
+
+  # Provider-specific healing (detection + repair)
+  if type -t provider_heal >/dev/null 2>&1; then
+    EXTRA=$(provider_heal "$HEAL_CLASSES" "$LOGFILE" "$CACHE_PATH" "$ARTIFACT_GROUP")
+    if [ -n "$EXTRA" ]; then
+      HEAL_CLASSES="${HEAL_CLASSES}${EXTRA},"
+    fi
   fi
 
   HEAL_CLASSES="${HEAL_CLASSES%,}"
@@ -350,7 +341,7 @@ if [ "${DRY_RUN:-}" = "true" ]; then
   DISPLAY_MODE="dry-run"
 elif [ "${TEST_ONLY:-}" = "true" ]; then
   DISPLAY_MODE="test-only"
-elif echo "${MVN_COMMON:-} $*" | grep -q "DskipTests"; then
+elif _SKIP_FLAG="$(type -t provider_skip_tests_flag >/dev/null 2>&1 && provider_skip_tests_flag || echo '-DskipTests')"; [ "${SKIP_TESTS:-}" = "true" ] || { [ -n "$_SKIP_FLAG" ] && echo "$*" | grep -qF "$_SKIP_FLAG"; }; then
   DISPLAY_MODE="compile-only"
 else
   DISPLAY_MODE="compile+test"
@@ -390,7 +381,8 @@ if [ -d "$PHASE" ]; then
   YAML_LOC=$(_loc_count "$PHASE" \( -name "*.yaml" -o -name "*.yml" \) -not -path "*/target/*")
   JSON_LOC=$(_loc_count "$PHASE" -name "*.json" -not -path "*/target/*" -not -path "*/node_modules/*" -not -path "*/.yarn/*")
   TS_LOC=$(_loc_count "$PHASE" \( -name "*.ts" -o -name "*.tsx" \) -not -path "*/target/*" -not -path "*/node_modules/*" -not -path "*/.yarn/*" -not -path "*/dist/*")
-  XML_LOC=$(_loc_count "$PHASE" -name "pom.xml")
+  BUILD_FILE_NAME="$(type -t provider_build_file >/dev/null 2>&1 && provider_build_file || echo 'pom.xml')"
+  XML_LOC=$(_loc_count "$PHASE" -name "$BUILD_FILE_NAME")
   echo "[LOC] java_src=${JAVA_SRC:-0} java_test=${JAVA_TEST:-0} yaml=${YAML_LOC:-0} json=${JSON_LOC:-0} ts=${TS_LOC:-0} xml=${XML_LOC:-0}" >> "$LOGFILE"
 fi
 set -e

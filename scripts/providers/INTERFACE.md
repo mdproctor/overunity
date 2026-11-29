@@ -31,6 +31,7 @@ source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
 
 | Function | Args | Returns | Purpose |
 |----------|------|---------|---------|
+| `provider_heal` | `classes logfile cache_path artifact_group` | Extra heal classes (stdout only) | Provider-specific self-healing. Diagnostic messages must go to stderr; only extra class names to stdout |
 | `provider_parse_stats` | `logfile` | JSON string | Parse build log for provider-specific stats |
 
 `provider_parse_stats` returns a JSON object with any of these fields:
