@@ -348,6 +348,20 @@ def main():
 
         timeouts[key] = level.get('timeout', 30)
 
+    if args.build_mode == 'test':
+        sliced_repos = set()
+        for level in pipeline.get('levels', []):
+            for stack in level.get('stacks', []):
+                if isinstance(stack, dict) and 'test_slices' in stack:
+                    sliced_repos.add(' '.join(stack['repos']))
+
+        for key, matrix in matrices.items():
+            if sliced_repos:
+                matrix['include'] = [e for e in matrix.get('include', [])
+                                     if e.get('repos') not in sliced_repos]
+            for entry in matrix.get('include', []):
+                entry['test_only'] = 'true'
+
     outputs = {
         'matrices': json.dumps(matrices),
         'timeouts': json.dumps(timeouts),
