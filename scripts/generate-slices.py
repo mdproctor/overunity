@@ -13,7 +13,7 @@ Why this exists:
 
 Algorithm:
   1. Parse <module> entries from the repo's root pom.xml
-  2. For each module, parse its pom.xml for io.casehub dependencies
+  2. For each module, parse its pom.xml for intra-project dependencies
   3. Build intra-repo dependency graph
   4. Topological sort: modules depended on by others go to "base"
   5. Remaining modules are independent — bin-pack into N slices
@@ -44,6 +44,26 @@ NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
 SLICE_LABELS = 'abcdefghijklmnopqrstuvwxyz'
 
 
+def load_config(config_path):
+    """Load artifact-group and org from overunity.yaml.
+
+    Returns (group_id, org) where group_id is dot-form (io.myorg).
+    Returns ('', '') if the file doesn't exist.
+    """
+    if not os.path.isfile(config_path):
+        return '', ''
+    try:
+        import yaml
+    except ImportError:
+        return '', ''
+    with open(config_path) as f:
+        raw = yaml.safe_load(f) or {}
+    artifact_group = raw.get('build', {}).get('artifact-group', '')
+    group_id = artifact_group.replace('/', '.') if artifact_group else ''
+    org = raw.get('org', '')
+    return group_id, org
+
+
 def parse_modules(repo_dir):
     """Parse all <module> entries from the repo's root pom.xml."""
     pom_path = os.path.join(repo_dir, 'pom.xml')
@@ -70,8 +90,10 @@ def get_artifact_id(module_dir):
         return None
 
 
-def get_casehub_deps(module_dir):
-    """Get io.casehub dependency artifactIds from a module's pom.xml."""
+def get_project_deps(module_dir, group_id):
+    """Get dependency artifactIds matching group_id from a module's pom.xml."""
+    if not group_id:
+        return set()
     pom_path = os.path.join(module_dir, 'pom.xml')
     if not os.path.isfile(pom_path):
         return set()
@@ -81,7 +103,7 @@ def get_casehub_deps(module_dir):
         for dep in tree.findall('.//m:dependencies/m:dependency', NS):
             g = dep.find('m:groupId', NS)
             a = dep.find('m:artifactId', NS)
-            if g is not None and a is not None and g.text == 'io.casehub':
+            if g is not None and a is not None and g.text == group_id:
                 deps.add(a.text)
         return deps
     except ET.ParseError:
@@ -124,7 +146,7 @@ def estimate_build_time(module_dir):
     return 3.0 if has_quarkus_test else 1.0
 
 
-def build_dependency_graph(repo_dir, modules):
+def build_dependency_graph(repo_dir, modules, group_id):
     """Build intra-repo dependency graph.
 
     Returns:
@@ -149,7 +171,7 @@ def build_dependency_graph(repo_dir, modules):
 
     for mod in modules:
         mod_dir = os.path.join(repo_dir, mod)
-        deps = get_casehub_deps(mod_dir)
+        deps = get_project_deps(mod_dir, group_id)
         for dep_aid in deps:
             if dep_aid in artifact_to_module:
                 dep_mod = artifact_to_module[dep_aid]
@@ -319,7 +341,7 @@ def bin_pack(modules_with_times, n_slices):
     return slices
 
 
-def generate_aggregator_pom(artifact_id, name, modules, repo_dir):
+def generate_aggregator_pom(artifact_id, name, modules, repo_dir, group_id):
     """Generate an aggregator POM XML string."""
     module_entries = []
     for mod in topo_sort(set(modules), defaultdict(set)):
@@ -334,7 +356,7 @@ def generate_aggregator_pom(artifact_id, name, modules, repo_dir):
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>io.casehub</groupId>
+  <groupId>{group_id}</groupId>
   <artifactId>{artifact_id}</artifactId>
   <version>0.4-SNAPSHOT</version>
   <packaging>pom</packaging>
@@ -348,7 +370,7 @@ def generate_aggregator_pom(artifact_id, name, modules, repo_dir):
 '''
 
 
-def process_level(level, repo_root, output_dir, dry_run=False):
+def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=''):
     """Process a single sliceable level."""
     level_id = level['id']
     repos = level.get('repos', [])
@@ -371,7 +393,7 @@ def process_level(level, repo_root, output_dir, dry_run=False):
         return None
 
     # 2. Build dependency graph
-    artifact_to_module, dependents, deps_of = build_dependency_graph(repo_dir, modules)
+    artifact_to_module, dependents, deps_of = build_dependency_graph(repo_dir, modules, group_id)
 
     # 3. Assign modules: small base (shared deps) + balanced slices
     base_modules, slices, slice_times = assign_modules(
@@ -416,9 +438,9 @@ def process_level(level, repo_root, output_dir, dry_run=False):
     # Base POM
     base_sorted = topo_sort(base_modules, deps_of)
     base_pom = generate_aggregator_pom(
-        f'casehub-{repo_name}-aggregator-base',
-        f'CaseHub :: {repo_name.title()} :: Base',
-        base_sorted, repo_name)
+        f'{org}-{repo_name}-aggregator-base',
+        f'{org.title()} :: {repo_name.title()} :: Base',
+        base_sorted, repo_name, group_id)
     with open(os.path.join(slice_dir, 'aggregator-base.xml'), 'w') as f:
         f.write(base_pom)
 
@@ -426,9 +448,9 @@ def process_level(level, repo_root, output_dir, dry_run=False):
     for i, slice_mods in enumerate(slices):
         label = SLICE_LABELS[i]
         slice_pom = generate_aggregator_pom(
-            f'casehub-{repo_name}-aggregator-slice-{label}',
-            f'CaseHub :: {repo_name.title()} :: Slice {label.upper()}',
-            slice_mods, repo_name)
+            f'{org}-{repo_name}-aggregator-slice-{label}',
+            f'{org.title()} :: {repo_name.title()} :: Slice {label.upper()}',
+            slice_mods, repo_name, group_id)
         with open(os.path.join(slice_dir, f'aggregator-slice-{label}.xml'), 'w') as f:
             f.write(slice_pom)
 
@@ -446,7 +468,16 @@ def main():
                         help='Path to pipeline.yaml')
     parser.add_argument('--output', type=str, default='build',
                         help='Output directory for aggregator POMs')
+    parser.add_argument('--config', type=str, default='overunity.yaml',
+                        help='Path to overunity.yaml')
     args = parser.parse_args()
+
+    # Load config
+    group_id, org = load_config(args.config)
+    if not args.dry_run and (not group_id or not org):
+        print(f'ERROR: {args.config} must define build.artifact-group '
+              f'and org (or use --dry-run)', file=sys.stderr)
+        sys.exit(1)
 
     # Import yaml — available on GitHub Actions runners (pre-installed)
     try:
@@ -479,7 +510,7 @@ def main():
         if args.level and level['id'] != args.level:
             continue
         if level.get('slices'):
-            result = process_level(level, repo_root, args.output, dry_run=args.dry_run)
+            result = process_level(level, repo_root, args.output, dry_run=args.dry_run, group_id=group_id, org=org)
             if result:
                 results.append(result)
 

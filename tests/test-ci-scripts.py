@@ -1519,6 +1519,103 @@ def _():
     assert stats.get('tests_run') == 50
 
 
+# ── generate-slices config-driven tests ─────────────────────────
+
+_gs_spec = importlib.util.spec_from_file_location('generate_slices',
+    os.path.join(REPO_ROOT, 'scripts', 'generate-slices.py'))
+_gs = importlib.util.module_from_spec(_gs_spec)
+_gs_spec.loader.exec_module(_gs)
+
+
+@test('generate-slices: load_config reads artifact-group and org')
+def _():
+    config_path = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-overunity.yaml')
+    group_id, org = _gs.load_config(config_path)
+    assert group_id == 'io.testorg', f'expected io.testorg, got {group_id}'
+    assert org == 'testorg', f'expected testorg, got {org}'
+
+
+@test('generate-slices: load_config returns empty strings for missing file')
+def _():
+    group_id, org = _gs.load_config('/nonexistent/overunity.yaml')
+    assert group_id == '', f'expected empty group_id, got {group_id}'
+    assert org == '', f'expected empty org, got {org}'
+
+
+@test('generate-slices: get_project_deps filters by group_id')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'myrepo', [
+            {'name': 'api', 'has_tests': True, 'deps': ['example-myrepo-core']},
+            {'name': 'core', 'has_tests': True},
+        ])
+        mod_dir = os.path.join(tmpdir, 'myrepo', 'api')
+        deps = _gs.get_project_deps(mod_dir, 'io.example')
+        assert 'example-myrepo-core' in deps, f'expected core dep, got {deps}'
+        deps_wrong = _gs.get_project_deps(mod_dir, 'io.other')
+        assert len(deps_wrong) == 0, f'wrong groupId should find no deps, got {deps_wrong}'
+
+
+@test('generate-slices: get_project_deps returns empty set when group_id empty')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'myrepo', [
+            {'name': 'api', 'has_tests': True, 'deps': ['example-myrepo-core']},
+            {'name': 'core', 'has_tests': True},
+        ])
+        mod_dir = os.path.join(tmpdir, 'myrepo', 'api')
+        deps = _gs.get_project_deps(mod_dir, '')
+        assert len(deps) == 0, f'empty group_id should return empty set, got {deps}'
+
+
+@test('generate-slices: generate_aggregator_pom uses config group_id')
+def _():
+    pom = _gs.generate_aggregator_pom(
+        'myorg-platform-aggregator-base', 'Myorg :: Platform :: Base',
+        ['mod-a', 'mod-b'], 'platform', 'io.myorg')
+    assert '<groupId>io.myorg</groupId>' in pom, f'expected io.myorg groupId in POM'
+    assert 'io.casehub' not in pom, f'casehub should not appear in POM'
+
+
+@test('generate-slices: process_level uses org for artifact naming')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'platform', [
+            {'name': 'api', 'has_tests': True},
+            {'name': 'core', 'has_tests': True},
+        ])
+        output_dir = os.path.join(tmpdir, 'output')
+        os.makedirs(output_dir)
+        level = {'id': 'L0', 'repos': ['platform'], 'slices': 2}
+        result = _gs.process_level(level, tmpdir, output_dir, False,
+                                   'io.myorg', 'myorg')
+        base_pom_path = os.path.join(output_dir, 'platform-slices',
+                                     'aggregator-base.xml')
+        assert os.path.isfile(base_pom_path), 'aggregator-base.xml not created'
+        with open(base_pom_path) as f:
+            content = f.read()
+        assert '<groupId>io.myorg</groupId>' in content, \
+            'base POM should use io.myorg groupId'
+        assert 'myorg-platform-aggregator-base' in content, \
+            f'base POM artifactId should use org prefix'
+        assert 'Myorg :: Platform :: Base' in content, \
+            f'base POM name should use org title'
+        assert 'casehub' not in content.lower(), \
+            f'no casehub references should remain in generated POM'
+
+
+@test('generate-slices: dry-run with missing config succeeds')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'platform', [
+            {'name': 'api', 'has_tests': True},
+            {'name': 'core', 'has_tests': True},
+        ])
+        level = {'id': 'L0', 'repos': ['platform'], 'slices': 2}
+        result = _gs.process_level(level, tmpdir, tmpdir, True, '', '')
+        assert result is not None, 'dry-run should succeed with empty config'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
