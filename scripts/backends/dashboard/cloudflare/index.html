@@ -69,7 +69,11 @@ a:hover { text-decoration: underline; }
 .phase.verified { background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.25); }
 .phase.verified .name { color: var(--blue); }
 .phase.skipped { background: rgba(107,114,128,0.03); border: 1px dashed rgba(107,114,128,0.12); color: var(--dim); }
+.phase.testing { background: #2563eb22; border: 2px solid #2563eb; animation: testing-pulse 2s ease-in-out infinite; position: relative; }
+.phase.testing.has-results { border-color: #f59e0b; }
 @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.5} }
+@keyframes testing-pulse { 0%,100%{border-color:#2563eb}50%{border-color:#f59e0b} }
+.test-progress { position: absolute; bottom: 0; left: 0; height: 3px; transition: width 0.5s ease; }
 .fail-detail { color: var(--red); font-size: 8px; font-weight: 600; margin-top: 1px; }
 
 .detail-panel { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-top: 8px; display: none; }
@@ -216,6 +220,8 @@ a:hover { text-decoration: underline; }
     <h3 id="modal-title">Trigger Build</h3>
     <label>Build mode</label>
     <select id="opt-build-mode"><option value="dry">dry (validate only)</option><option value="compile">compile (no tests)</option><option value="test">test (from cache)</option><option value="full">full (compile + test)</option></select>
+    <label id="source-run-id-label" style="display:none">Source Run ID (optional)</label>
+    <input type="text" id="opt-source-run-id" placeholder="Run ID from compile build" style="display:none">
     <label>Resume from</label>
     <select id="opt-resume"><option value="">From start (full build)</option><option value="auto">From last failure (auto-detect)</option></select>
     <label>Submodule update</label>
@@ -628,6 +634,7 @@ function phaseBox(p,clickFn,run){
     if(beforeResume&&(p.status==='pending'||p.status==='success'))displayStatus='verified';
   }
   if(isResumed&&p.status==='success'&&p.cached)displayStatus='verified';
+  const isTesting=displayStatus==='testing';
   const dur=displayStatus==='in_progress'?ago(p.started):p.duration_s!=null?fmt(p.duration_s):'';
   const parts=[];
   if(p.modules!=null)parts.push(p.modules+' mod');
@@ -638,11 +645,18 @@ function phaseBox(p,clickFn,run){
   const locStr=loc?fmtLoc(loc.total):'';
   const sh=p.self_healing,healed=sh&&(sh.corrupt_jars_deleted||sh.corrupt_jandex_deleted||sh.retries);
   const label='';
-  return`<div class="phase ${displayStatus}" ${clickFn?`onclick="${clickFn}('${p.name}')"`:''}>`+
+  const testingExtra=isTesting?(
+    (p.compiled_duration_s!=null?`<div class="info" style="color:var(--muted)">compiled: ${fmt(p.compiled_duration_s)}</div>`:'')+
+    (p.test_duration_s!=null?`<div class="info">testing: ${fmt(p.test_duration_s)}</div>`:'')+
+    (p.tests_run>0?`<div class="test-progress" style="width:${p.tests_failed>0?Math.round((1-p.tests_failed/p.tests_run)*100):100}%;background:${p.tests_failed>0?'#ef4444':'#22c55e'}"></div>`:'')
+  ):'';
+  const testingClass=isTesting&&p.tests_run>0?' has-results':'';
+  return`<div class="phase ${displayStatus}${testingClass}" ${clickFn?`onclick="${clickFn}('${p.name}')"`:''}>`+
     `<div class="name">${p.name}</div>`+
     `<div class="info">${label||dur||'—'}</div>`+
     (parts.length?`<div class="info">${parts.join(' · ')}</div>`:'')+
     (locStr?`<div class="info loc-info">${locStr}</div>`:'')+
+    testingExtra+
     (p.status==='failure'&&p.test_errors?p.test_errors.slice(0,2).map(e=>`<div class="fail-detail" title="${(e.error||'').replace(/"/g,'&quot;')}">${e.test}: ${(e.error||'').slice(0,50)}</div>`).join(''):
      p.status==='failure'&&p.tests_failed?`<div class="fail-detail">${p.tests_failed} test failure${p.tests_failed>1?'s':''}</div>`:'')+
     (p.status==='failure'&&p.timeouts?`<div class="fail-detail">⏱ timeout</div>`:'')+
@@ -838,6 +852,7 @@ function renderHistory(hist){
       (h.total_flaky?`<span class="htag warn">${h.total_flaky} flaky</span>`:'')+
       (hc?`<span class="htag warn">🔧${hc}</span>`:'')+
       `<span class="htag">${shortDate(h.started)}</span>`+
+      (h.source_run_id&&(h.build_mode||h.test_mode)==='test'?`<span class="htag" style="color:var(--blue);cursor:pointer" onclick="event.stopPropagation();window.location.hash='run='+${h.source_run_id}">compiled: #${h.source_run_id}</span>`:'')+
       `<span class="hexpand" id="hx-${i}">▸</span>`+
       `<button class="hbtn" title="Copy link" onclick="event.stopPropagation();copyLink(${h.run_id})">🔗</button>`+
       `<button class="hbtn" title="Copy build-all command" onclick="event.stopPropagation();copyBuildAll('${h.commit||''}')">📋</button>`+
@@ -941,6 +956,11 @@ function showBuildModal(){
   document.getElementById('build-modal').classList.add('open');
 }
 function closeBuildModal(){document.getElementById('build-modal').classList.remove('open');}
+document.getElementById('opt-build-mode').addEventListener('change',function(){
+  const isTest=this.value==='test';
+  document.getElementById('source-run-id-label').style.display=isTest?'':'none';
+  document.getElementById('opt-source-run-id').style.display=isTest?'':'none';
+});
 
 function toast(msg,type='ok',ms=4000){
   const t=document.createElement('div');t.className='toast '+type;t.textContent=msg;
@@ -950,6 +970,8 @@ function toast(msg,type='ok',ms=4000){
 async function triggerBuild(){
   const token=getToken();if(!token){showSettings();return;}
   const inputs={build_mode:document.getElementById('opt-build-mode').value};
+  const sourceRunId=document.getElementById('opt-source-run-id')?.value;
+  if(sourceRunId)inputs.source_run_id=sourceRunId;
   let resume=document.getElementById('opt-resume').value;
   if(resume==='auto')resume=detectFailedLevel();
   if(resume)inputs.resume_from=resume;
