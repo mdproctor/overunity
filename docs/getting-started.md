@@ -329,6 +329,16 @@ jobs:
     secrets: inherit
 ```
 
+**Important:** Pin the checkout to the compile build's commit so tests
+run against the same code that was compiled:
+
+```yaml
+# In your ci-test.yml, before the reactor call:
+- uses: actions/checkout@v4
+  with:
+    ref: ${{ github.event.workflow_run.head_sha }}
+```
+
 ## Next Steps
 
 - [Configuration Reference](configuration.md) — all overunity.yaml options

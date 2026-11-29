@@ -113,13 +113,15 @@ fi
 
 TIMING_SETUP_END=$(date +%s)
 
-# Snapshot before build
+# Snapshot before build (skip in test-only mode — no artifact collection)
 ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-EXTENSIONS=$(provider_artifact_extensions 2>/dev/null || echo ".jar .pom")
-FIND_ARGS=""
-for ext in $EXTENSIONS; do FIND_ARGS="$FIND_ARGS -name '*$ext' -o"; done
-FIND_ARGS="${FIND_ARGS% -o}"
-eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
+if [ "$TEST_ONLY" != "true" ]; then
+  EXTENSIONS=$(provider_artifact_extensions 2>/dev/null || echo ".jar .pom")
+  FIND_ARGS=""
+  for ext in $EXTENSIONS; do FIND_ARGS="$FIND_ARGS -name '*$ext' -o"; done
+  FIND_ARGS="${FIND_ARGS% -o}"
+  eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
+fi
 
 # Build
 SKIP_FLAG=""
