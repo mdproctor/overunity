@@ -12,6 +12,35 @@ flyway-next-v: none
 covers: mdproctor/overunity#23
 
 ## Queue
+- [ ] mdproctor/overunity#3 — generate-slices.py hardcoded to casehub (S/Low) ← active
+- [ ] mdproctor/overunity#4 — Maven fallback defaults in reactor.yml (S/Low)
+- [ ] mdproctor/overunity#5 — Maven-specific self-healing in core (S/Low)
+- [ ] mdproctor/overunity#6 — Maven fallback in build-level.sh (S/Low)
+- [ ] mdproctor/overunity#7 — casehub names in package.json (XS/Low)
+- [ ] mdproctor/overunity#34 — Non-Maven provider maturity
+- [ ] mdproctor/overunity#35 — PR-triggered builds
+- [ ] mdproctor/overunity#13 — Healing telemetry structured records (M/Med)
+- [ ] mdproctor/overunity#17 — Provider-specific healing hooks (M/Med)
+- [ ] mdproctor/overunity#20 — Storage backend interface (L/High)
+- [ ] mdproctor/overunity#21 — Turso backend (M/Med)
+- [ ] mdproctor/overunity#18 — Flaky test detection (M/High)
+- [ ] mdproctor/overunity#30 — CLI tooling
+- [ ] mdproctor/overunity#24 — Self-healing effectiveness panel
+- [ ] mdproctor/overunity#25 — Build health score
+- [ ] mdproctor/overunity#33 — OpenTelemetry conventions
+- [ ] mdproctor/overunity#32 — GitHub PR annotations
+- [ ] mdproctor/overunity#22 — Worker write-budget management (M/High)
+- [ ] mdproctor/overunity#27 — Build comparison
+- [ ] mdproctor/overunity#28 — DORA-lite metrics
+- [ ] mdproctor/overunity#26 — Flaky test tracker
+- [ ] mdproctor/overunity#19 — Healing effectiveness feedback loop (M/High)
+- [ ] mdproctor/overunity#31 — Notifications
+- [ ] mdproctor/overunity#45 — Setup wizard — core UI
+- [ ] mdproctor/overunity#46 — Setup wizard — scanning
+- [ ] mdproctor/overunity#48 — Setup wizard — File System Access
+- [ ] mdproctor/overunity#47 — Setup wizard — backend config
+- [ ] mdproctor/overunity#49 — Setup wizard — Electron
+- [ ] mdproctor/overunity#50 — Setup wizard — storage login
 - [x] mdproctor/overunity#8 — Issue #8
 - [x] mdproctor/overunity#9 — Test fixtures use casehub examples
 - [x] mdproctor/overunity#10 — Add non-Java quickstart example
@@ -19,22 +48,4 @@ covers: mdproctor/overunity#23
 - [x] mdproctor/overunity#15 — issue 15 (M/Med)
 - [x] mdproctor/overunity#23 — Interactive charts — axes tooltips zoom time axis (M/Med)
 - [x] mdproctor/overunity#29 — Event log upgrade — filtering grouping color-coding (S/Low)
-- [ ] mdproctor/overunity#44 — Test-only mode ← active
-- [ ] mdproctor/overunity#34 — Non-Maven provider maturity
-- [ ] mdproctor/overunity#35 — PR-triggered builds
-- [ ] mdproctor/overunity#24 — Self-healing effectiveness panel
-- [ ] mdproctor/overunity#25 — Build health score
-- [ ] mdproctor/overunity#28 — DORA-lite metrics
-- [ ] mdproctor/overunity#27 — Build comparison
-- [ ] mdproctor/overunity#26 — Flaky test tracker
-- [ ] mdproctor/overunity#33 — OpenTelemetry conventions
-- [ ] mdproctor/overunity#32 — GitHub PR annotations
-- [ ] mdproctor/overunity#30 — CLI tooling
-- [ ] mdproctor/overunity#31 — Notifications
-- [ ] mdproctor/overunity#45 — Setup wizard — core UI
-- [ ] mdproctor/overunity#46 — Setup wizard — scanning
-- [ ] mdproctor/overunity#47 — Setup wizard — backend config
-- [ ] mdproctor/overunity#48 — Setup wizard — File System Access
-- [ ] mdproctor/overunity#49 — Setup wizard — Electron
-- [ ] mdproctor/overunity#50 — Setup wizard — storage login
-- [ ] mdproctor/overunity#51 — Sub-Epic Setup Wizard
+- [x] mdproctor/overunity#44 — Test-only mode
