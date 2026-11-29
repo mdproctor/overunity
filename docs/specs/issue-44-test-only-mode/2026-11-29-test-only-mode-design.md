@@ -60,7 +60,12 @@ Every reference to `test_mode` across the codebase changes to `build_mode`:
 | `reactor.yml:10-13` | `workflow_call` input name and description |
 | `reactor.yml:54-62` | `workflow_dispatch` input name, description, options |
 | `reactor.yml:118` | `DRY_RUN` env derivation |
+| `reactor.yml:328` | init-dashboard.py invocation: `--test-mode` → `--build-mode`, add `--source-run-id "${{ inputs.source_run_id }}"` |
+| `reactor.yml:354` | compute-matrices.py invocation: `--test-mode` → `--build-mode` |
+| `reactor.yml:361-366` | Build flags computation: `TEST_MODE` → `BUILD_MODE`, update enum comparisons to `"compile"` only (drop `"skip"`) |
+| `reactor.yml:383` | Prepare job `DRY_RUN` env: `inputs.test_mode` → `inputs.build_mode` |
 | `reactor.yml:572+` | All `--test-mode` args in build-level.sh calls |
+| `reactor.yml:1155` | Finalize auto-retry invocation: `test_mode` → `build_mode`, add `source_run_id` arg |
 | `build-level.sh:24,45` | `--test-mode` arg → `--build-mode`, `TEST_MODE` var → `BUILD_MODE` |
 | `build-level.sh:73,82,88,107-108` | All `TEST_MODE` comparisons |
 | `compute-matrices.py:295-296` | `--test-mode` arg → `--build-mode` |
@@ -160,8 +165,25 @@ key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sh
 ```
 
 Each level's restore step tries the commit-specific key first, falls back
-to the most recent cache. The finalize job saves under the commit-specific
-key (delete step removes the old key before saving).
+to the most recent cache via prefix matching. The finalize job saves under
+the commit-specific key.
+
+**Cache eviction:** sha-pinned caches are managed by GitHub's automatic
+LRU eviction — caches not accessed within 7 days are evicted, and GitHub
+enforces a 10 GB per-repository limit beyond which oldest entries are
+removed. With typical snapshot caches of 500 MB–1 GB, the 10 GB limit
+accommodates 10–20 concurrent sha-pinned entries. For the transition from
+`latest` to sha-pinned keys, the finalize delete step should clean up the
+old `latest` key once and then be removed:
+
+```yaml
+# Transition: delete legacy latest key (remove this step after first deploy)
+- name: Delete legacy snapshot cache
+  if: steps.result.outputs.build_ok == 'true'
+  env:
+    GH_TOKEN: ${{ secrets.GH_PAT }}
+  run: gh cache delete "${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest" --repo ${{ github.repository }} 2>/dev/null || true
+```
 
 **Benefits beyond test mode:** resume builds and auto-retries on the same
 commit get deterministic cache hits. Concurrent builds on different commits
@@ -185,10 +207,19 @@ Each level job gets a conditional artifact download step when
     github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
 ```
 
-This step runs BEFORE the existing "Download build artifacts" step (which
-downloads from the current run). In test mode, the current run has no
-uploads, so the existing step is a no-op — the source run's artifacts
-provide the data.
+This step runs BEFORE the existing "Download build artifacts" step. The
+existing step must be guarded to skip in test mode, since the current run
+has no uploads and the step would emit misleading "no matching artifacts"
+warnings:
+
+```yaml
+# Existing step — add test mode guard
+- name: Download build artifacts
+  if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
+  uses: actions/download-artifact@v4
+  continue-on-error: ${{ inputs.resume_from != '' }}
+  with: { pattern: "m2-*", ... }
+```
 
 ### 3.4 Level job guards
 
@@ -236,6 +267,62 @@ In the finalize job:
   ...
 ```
 
+### 3.7 Prepare job — skip in test mode
+
+The prepare job (reactor.yml:370–500) compiles base modules and uploads
+them as `m2-L0-base`. Its `if:` condition currently only skips on resume:
+
+```yaml
+# Before (reactor.yml:372)
+if: ${{ always() && !cancelled() && needs.gate.result == 'success' && inputs.resume_from == '' }}
+
+# After
+if: ${{ always() && !cancelled() && needs.gate.result == 'success' && inputs.resume_from == '' && inputs.build_mode != 'test' }}
+```
+
+In test mode, the prepare job's compilation steps (`provider_install_base`,
+`provider_build_cmd` on base modules, `upload-artifact` for `m2-L0-base`)
+all violate the test-only contract — they recompile from source for
+~10–20 min. The snapshot cache already contains base module artifacts, so
+level jobs don't need the prepare job's output.
+
+Level jobs have `always() && !cancelled()` in their `if:` conditions, so
+they still run when prepare is skipped (same as resume builds today).
+
+The prepare job's non-compilation steps (checkout, submodule init, cycle
+check, pipeline consistency check) are either redundant with level jobs
+(checkout, submodule) or are pre-flight validations that apply only when
+compiling. Skipping the entire job is correct.
+
+Also update the `DRY_RUN` env in the prepare job:
+```yaml
+# Before (reactor.yml:383)
+DRY_RUN: ${{ inputs.test_mode == 'dry' }}
+# After
+DRY_RUN: ${{ inputs.build_mode == 'dry' }}
+```
+
+### 3.8 Warm-cache job — skip in test mode
+
+The warm-cache job (reactor.yml:194–297) downloads third-party
+dependencies and calls `provider_install_base`. In test mode this wastes
+5–20 minutes: compiled artifacts from the snapshot cache already contain
+everything needed, and the dependency cache will be warm from the prior
+compile build.
+
+```yaml
+# Before (reactor.yml:197)
+if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.test_mode != 'dry' }}
+
+# After
+if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.build_mode != 'dry' && inputs.build_mode != 'test' }}
+```
+
+If a test build runs without a prior compile (edge case), the dependency
+cache will be cold, but the test build would fail anyway due to missing
+compiled artifacts — the fail-fast validation in §4.2 catches this before
+time is wasted on dependency resolution.
+
 ## 4. Build Lifecycle (build-level.sh)
 
 ### 4.1 Test mode flow
@@ -258,7 +345,7 @@ fi
 
 In test mode, `provider_install_base` must NOT run — it can silently
 recompile missing base modules, violating the test-only contract. Replace
-with a validate-only check:
+with a validate-only check using a new provider function:
 
 ```bash
 # Before (build-level.sh:81-85)
@@ -271,10 +358,9 @@ fi
 if [ "$BUILD_MODE" != "dry" ] && [ -n "$BASE_MODULES" ]; then
   export OVERUNITY_BASE_MODULES="$BASE_MODULES"
   if [ "$TEST_ONLY" = "true" ]; then
-    # Validate base modules exist in cache — fail fast if missing
+    # Validate base modules are installed in cache — fail fast if missing
     for mod in $BASE_MODULES; do
-      MOD_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-      if ! provider_validate_artifacts "$MOD_PATH" 2>/dev/null; then
+      if ! provider_check_base_installed "$mod" "$CACHE_PATH"; then
         echo "::error::[$LEVEL] Base module '$mod' not found in cache. Run a compile build first."
         exit 1
       fi
@@ -284,6 +370,43 @@ if [ "$BUILD_MODE" != "dry" ] && [ -n "$BASE_MODULES" ]; then
   fi
 fi
 ```
+
+**New provider function: `provider_check_base_installed`**
+
+Add to `providers/INTERFACE.md`:
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `provider_check_base_installed` | `module_dir` `cache_path` | exit code (0 = installed) | Check if a base module's artifacts are installed in the local cache |
+
+This replaces the buggy use of `provider_validate_artifacts` for existence
+checking. `provider_validate_artifacts` is a corruption scanner (walks and
+deletes corrupt files, always exits 0) — it cannot detect missing
+artifacts. The new function performs a proper existence check using
+provider-specific artifact layout knowledge.
+
+Maven implementation:
+```bash
+provider_check_base_installed() {
+  local mod="$1"
+  local cache_path="$2"
+  if [ ! -f "$mod/pom.xml" ]; then return 1; fi
+  python3 -c "
+import xml.etree.ElementTree as ET, os, sys
+ns = '{http://maven.apache.org/POM/4.0.0}'
+t = ET.parse('$mod/pom.xml')
+g = (t.find(f'{ns}groupId') or t.find(f'{ns}parent/{ns}groupId')).text
+a = t.find(f'{ns}artifactId').text
+v = (t.find(f'{ns}version') or t.find(f'{ns}parent/{ns}version')).text
+pom = os.path.join('$cache_path', g.replace('.', '/'), a, v, f'{a}-{v}.pom')
+sys.exit(0 if os.path.isfile(pom) else 1)
+"
+}
+```
+
+Each provider must implement this function. For non-Maven providers
+(npm, Gradle, Rust, .NET, custom), the implementation checks for the
+equivalent installed artifact marker in the provider's cache layout.
 
 ### 4.3 Skip artifact collection
 
@@ -317,6 +440,51 @@ fi
 The `skip` synonym is gone. `compile` is the only value that sets the
 skip-tests flag at the global level.
 
+### 4.5 Pre-test artifact validation at level jobs
+
+In test mode, if the snapshot cache misses and no source artifacts are
+available, `mvn test` fails with `ClassNotFoundException` after minutes of
+setup. Add a fail-fast check before entering the build loop:
+
+```bash
+# After base module validation, before build loop (build-level.sh)
+if [ "$TEST_ONLY" = "true" ]; then
+  for repo in $REPOS; do
+    # Check that compiled classes exist for this repo
+    if ! provider_check_test_ready "$repo" "$CACHE_PATH"; then
+      echo "::error::[$LEVEL] No compiled artifacts found for '$repo'. Run a compile build first."
+      exit 1
+    fi
+  done
+fi
+```
+
+**New provider function: `provider_check_test_ready`**
+
+Add to `providers/INTERFACE.md`:
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `provider_check_test_ready` | `repo_dir` `cache_path` | exit code (0 = ready) | Check if compiled artifacts exist for a repo, sufficient to run tests |
+
+Maven implementation — checks that the module's installed JAR or POM
+exists in the local repository:
+```bash
+provider_check_test_ready() {
+  local repo="$1"
+  local cache_path="$2"
+  local artifact_group="${OVERUNITY_ARTIFACT_GROUP:-}"
+  local artifact_path="$cache_path${artifact_group:+/$artifact_group}"
+  if [ ! -d "$artifact_path" ]; then return 1; fi
+  local jar_count
+  jar_count=$(find "$artifact_path" -name "*.jar" -type f 2>/dev/null | head -1)
+  [ -n "$jar_count" ]
+}
+```
+
+This catches missing artifacts early (seconds) rather than late
+(minutes of setup followed by `ClassNotFoundException`).
+
 ## 5. Matrix Generation (compute-matrices.py)
 
 ### 5.1 Rename --test-mode → --build-mode
@@ -331,19 +499,40 @@ parser.add_argument('--build-mode', default='compile', help='Build mode (dry/com
 
 ### 5.2 Global test mode
 
-When `build_mode=test`, set `test_only=true` on ALL matrix entries:
+When `build_mode=test`, set `test_only=true` on matrix entries, but
+**exclude entries for stacks that have `test_slices`** — those stacks'
+testing is handled entirely by the slice entries injected at the next
+level. Including the original entry would cause duplicate test execution
+(the original runs all tests, then slices also run subset tests).
 
 ```python
-# After matrix construction (compute-matrices.py, after line 347)
+# After matrix construction and test slice injection (compute-matrices.py)
 if args.build_mode == 'test':
+    # Identify which repos are covered by test slices
+    sliced_repos = set()
+    for level in pipeline.get('levels', []):
+        for stack in level.get('stacks', []):
+            if isinstance(stack, dict) and 'test_slices' in stack:
+                sliced_repos.add(' '.join(stack['repos']))
+
     for key, matrix in matrices.items():
+        if sliced_repos:
+            # Remove original entries for sliced stacks — slices handle all testing
+            matrix['include'] = [e for e in matrix.get('include', [])
+                                 if e.get('repos') not in sliced_repos]
+        # Set test_only on remaining entries
         for entry in matrix.get('include', []):
             entry['test_only'] = 'true'
 ```
 
-This reuses the existing per-entry `test_only` flag. The semantics are
-identical at both scopes: "run `provider_test_cmd` instead of
-`provider_build_cmd`."
+**Why exclusion, not `skip_tests`:** In `full` mode, the existing code
+sets `skip_tests=true` on original entries for sliced stacks (they compile
+but don't test). But when `test_only=true` is applied globally (§5.2),
+build-level.sh:131–134 clears `SKIP_FLAG` — the `test_only` override
+takes precedence over `skip_tests`. The result would be: original entry
+runs ALL tests (via `provider_test_cmd` with no skip flag), then slices
+also run subset tests at the next level. Excluding the original entry
+eliminates the duplicate entirely.
 
 ### 5.3 Test slicing compatibility
 
@@ -366,8 +555,9 @@ if test_mode not in ('full', 'test'):
 
 In `full` mode, test slicing creates compile entries (`test_only=false`,
 `skip_tests=true`) and test entries (`test_only=true`). In `test` mode,
-all entries are already `test_only=true` from §5.2 — slicing just
-distributes which tests each entry runs.
+the original entries for sliced stacks are excluded from the matrix
+(§5.2), leaving only the slice entries with `test_only=true` — slicing
+distributes which tests each entry runs without duplication.
 
 ## 6. Self-Healing and Retry
 
@@ -401,6 +591,27 @@ Note: `BUILD_MODE` is now used by the actual workflow parameter. The local
 variable in run-with-progress.sh that was also named `BUILD_MODE` (for
 display only) must be renamed to `DISPLAY_MODE` to avoid collision.
 
+The timing breakdown section (run-with-progress.sh:390–397) also
+references the old `BUILD_MODE` local variable and must be updated:
+
+```bash
+# Before (run-with-progress.sh:392-397)
+if [ "$BUILD_MODE" = "compile+test" ]; then
+  echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
+elif [ "$BUILD_MODE" = "compile-only" ]; then
+  echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
+fi
+
+# After — use DISPLAY_MODE, add test-only case
+if [ "$DISPLAY_MODE" = "compile+test" ]; then
+  echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
+elif [ "$DISPLAY_MODE" = "compile-only" ]; then
+  echo "[TIMING_BREAKDOWN] build_time=$PHASE_ELAPSED test_time=0" >> "$LOGFILE"
+elif [ "$DISPLAY_MODE" = "test-only" ]; then
+  echo "[TIMING_BREAKDOWN] build_time=0 test_time=$PHASE_ELAPSED" >> "$LOGFILE"
+fi
+```
+
 ### 6.2 Self-healing — test-mode-aware repair classes
 
 In test mode, compilation repair classes are irrelevant:
@@ -433,6 +644,13 @@ Repair classes that DON'T apply:
 
 ### 6.3 auto-retry.sh — distinguish failure types
 
+auto-retry.sh gains a 5th parameter for source_run_id:
+
+```bash
+# Usage: bash scripts/auto-retry.sh <retry_count> <build_mode> <submodule_update> <submodule_list> <source_run_id>
+SOURCE_RUN_ID="${5:-}"
+```
+
 ```bash
 # auto-retry.sh — after determining FAILED_LEVEL
 
@@ -447,14 +665,27 @@ if [ "$BUILD_MODE" = "test" ]; then
   # Flaky test failures: retry in test mode
 fi
 
-# Existing retry dispatch — rename test_mode → build_mode
+# Retry dispatch — propagate all parameters including source_run_id
 gh workflow run reactor.yml \
   -f build_mode="$BUILD_MODE" \
   -f submodule_update="$SUBMODULE_UPDATE" \
   -f submodule_list="$SUBMODULE_LIST" \
   -f retry_count="$RETRY" \
-  -f resume_from="$RESUME"
+  -f resume_from="$RESUME" \
+  -f source_run_id="$SOURCE_RUN_ID"
 ```
+
+The finalize invocation must pass `source_run_id`:
+```yaml
+# Before (reactor.yml:1155)
+run: bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.test_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+
+# After
+run: bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.build_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}" "${{ inputs.source_run_id }}"
+```
+
+Without `source_run_id` propagation, retried test builds lose artifact
+fallback capability and dashboard linking.
 
 ## 7. Dashboard — Data Model (init-dashboard.py)
 
@@ -469,6 +700,30 @@ gh workflow run reactor.yml \
 ```
 
 Update the `--test-mode` CLI arg to `--build-mode` as well.
+
+**History normalization:** The archival code (init-dashboard.py:116–153)
+copies fields from `prev` (the previous `current` entry). After the
+rename, `prev` entries written before the change still use `test_mode`.
+Normalize during archival:
+
+```python
+# Before (init-dashboard.py:124)
+'test_mode': prev.get('test_mode'),
+
+# After — normalize across the rename boundary
+'build_mode': prev.get('build_mode') or prev.get('test_mode'),
+```
+
+And in the dashboard frontend (index.html), normalize when reading
+history entries:
+
+```javascript
+// In renderHistory() and badge rendering
+const mode = entry.build_mode || entry.test_mode || 'unknown';
+```
+
+This ensures old history entries (with `test_mode`) render correctly
+alongside new entries (with `build_mode`).
 
 ### 7.2 New fields for test mode
 
@@ -717,6 +972,25 @@ The `source_run_id` is automatically available from the trigger context —
 no manual input needed. The `workflow_run` trigger is consumer-side, so
 reactor.yml stays simple.
 
+**Commit pinning:** The `workflow_run` event fires asynchronously — by the
+time the test workflow starts, new commits may have been pushed to the
+branch. Without pinning, the test build checks out the latest branch HEAD
+(commit B) but tests compiled code from the compile build's commit (A).
+Consumers **must** pin the checkout to the compile build's commit:
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+    with:
+      ref: ${{ github.event.workflow_run.head_sha }}
+```
+
+The snapshot cache restore uses `restore-keys` prefix matching, so even
+if `github.sha` differs from the compile build's SHA, the prefix fallback
+(`project-key-os-`) picks up the most recent cache (typically the compile
+build's). The `source_run_id` artifact fallback provides a second safety
+net if the cache misses.
+
 ### 9.3 overunity.yaml — no changes needed
 
 Test mode is controlled entirely by workflow inputs. The `overunity.yaml`
@@ -725,21 +999,28 @@ pipeline topology and build configuration, not the trigger mode.
 
 ## 10. Acceptance Criteria
 
-- [ ] `build_mode` replaces `test_mode` throughout the codebase
+- [ ] `build_mode` replaces `test_mode` throughout the codebase (including reactor.yml invocation sites for compute-matrices.py and init-dashboard.py)
 - [ ] `build_mode=test` runs `provider_test_cmd` at all levels via snapshot cache
-- [ ] Commit-pinned cache keys (`project-key-os-{sha}`) for all build modes
+- [ ] Commit-pinned cache keys (`project-key-os-{sha}`) for all build modes, with legacy `latest` key cleanup
 - [ ] `source_run_id` optional input — enables artifact fallback and dashboard linking
 - [ ] Dashboard shows `testing` status with blue baseline + test progress overlay
 - [ ] Dashboard history links test builds to their compile source
+- [ ] Dashboard history normalizes `build_mode`/`test_mode` across the rename boundary
 - [ ] Dashboard degrades gracefully without backend or `source_run_id`
 - [ ] Concurrency group includes `build_mode` — compile and test don't cancel each other
 - [ ] Artifact upload skipped in test mode
-- [ ] `provider_install_base` replaced with validate-only check in test mode
+- [ ] Existing download-artifact step guarded with `build_mode != 'test'`
+- [ ] Prepare job skipped in test mode (no base module compilation)
+- [ ] Warm-cache job skipped in test mode
+- [ ] `provider_install_base` replaced with `provider_check_base_installed` in test mode
+- [ ] `provider_check_test_ready` validates artifacts exist before running tests
 - [ ] Self-healing skips compilation repair classes in test mode
 - [ ] Auto-retry distinguishes flaky-test (retry as test) from missing-artifact (don't retry)
-- [ ] Test slicing works in test mode
-- [ ] All providers supported (Maven, npm, Gradle, Rust, .NET, custom)
-- [ ] `workflow_run` consumer pattern documented in getting-started.md
+- [ ] Auto-retry propagates `source_run_id` to retried builds
+- [ ] Test slicing in test mode excludes original entries for sliced stacks (no duplicate execution)
+- [ ] `run-with-progress.sh` timing breakdown uses `DISPLAY_MODE`, includes `test-only` case
+- [ ] All providers implement `provider_check_base_installed` and `provider_check_test_ready`
+- [ ] `workflow_run` consumer guide includes commit pinning recommendation
 - [ ] Tests updated for new build_mode parameter
 
 ## 11. References
@@ -763,5 +1044,6 @@ pipeline topology and build configuration, not the trigger mode.
 - `index.html:64-72` — phase status CSS
 - `index.html:618-650` — phaseBox rendering
 - `index.html:815-846` — renderHistory
-- `providers/INTERFACE.md` — provider_test_cmd, provider_cache_paths, provider_validate_artifacts
+- `providers/INTERFACE.md` — provider_test_cmd, provider_cache_paths, provider_validate_artifacts, provider_check_base_installed (new), provider_check_test_ready (new)
 - Decision review: R1-02 (skip/compile confusion), R1-03 (source_run_id friction), R1-04 (artifact retention), R1-06 (concurrency group), R1-09 (install_base recompiles), R1-11 (lifecycle gaps)
+- Adversarial review R1: prepare job guard, test slicing dedup, validate-only fix, auto-retry source_run_id, warm-cache guard, cache eviction, workflow_run commit pinning, history normalization, timing breakdown, config invocations, pre-test validation, download-artifact guard
