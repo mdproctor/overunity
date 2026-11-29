@@ -81,7 +81,16 @@ fi
 # Install base modules
 if [ "$BUILD_MODE" != "dry" ] && [ -n "$BASE_MODULES" ]; then
   export OVERUNITY_BASE_MODULES="$BASE_MODULES"
-  provider_install_base
+  if [ "$TEST_ONLY" = "true" ]; then
+    for mod in $BASE_MODULES; do
+      if ! provider_check_base_installed "$mod" "$CACHE_PATH"; then
+        echo "::error::[$LEVEL] Base module '$mod' not found in cache. Run a compile build first."
+        exit 1
+      fi
+    done
+  else
+    provider_install_base
+  fi
 fi
 
 # Validate artifacts
@@ -90,6 +99,16 @@ if [ "$BUILD_MODE" != "dry" ]; then
   if [ -d "$ARTIFACT_PATH" ]; then
     provider_validate_artifacts "$ARTIFACT_PATH"
   fi
+fi
+
+# Pre-test artifact validation
+if [ "$TEST_ONLY" = "true" ]; then
+  for repo in $REPOS; do
+    if ! provider_check_test_ready "$repo" "$CACHE_PATH"; then
+      echo "::error::[$LEVEL] No compiled artifacts found for '$repo'. Run a compile build first."
+      exit 1
+    fi
+  done
 fi
 
 TIMING_SETUP_END=$(date +%s)
@@ -141,15 +160,20 @@ done
 TIMING_BUILD_END=$(date +%s)
 
 # Collect new artifacts
-eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-after.txt 2>/dev/null || touch /tmp/m2-after.txt
-mkdir -p /tmp/m2-upload
-comm -13 <(sort /tmp/m2-before.txt) <(sort /tmp/m2-after.txt) | while read f; do
-  rel="${f#$ARTIFACT_PATH/}"
-  mkdir -p "/tmp/m2-upload/$(dirname "$rel")"
-  cp "$f" "/tmp/m2-upload/$rel"
-done
-NEW=$(find /tmp/m2-upload -type f | wc -l)
-echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/m2-before.txt) before, $(wc -l < /tmp/m2-after.txt) after)"
+if [ "$TEST_ONLY" != "true" ]; then
+  eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-after.txt 2>/dev/null || touch /tmp/m2-after.txt
+  mkdir -p /tmp/m2-upload
+  comm -13 <(sort /tmp/m2-before.txt) <(sort /tmp/m2-after.txt) | while read f; do
+    rel="${f#$ARTIFACT_PATH/}"
+    mkdir -p "/tmp/m2-upload/$(dirname "$rel")"
+    cp "$f" "/tmp/m2-upload/$rel"
+  done
+  NEW=$(find /tmp/m2-upload -type f | wc -l)
+  echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/m2-before.txt) before, $(wc -l < /tmp/m2-after.txt) after)"
+else
+  echo "::notice::[$LEVEL] Test-only mode — skipping artifact collection"
+  mkdir -p /tmp/m2-upload
+fi
 
 TIMING_ARTIFACT_END=$(date +%s)
 TIMING_SETUP=$(( TIMING_SETUP_END - TIMING_LEVEL_START ))
