@@ -1,5 +1,5 @@
 {
-  "name": "casehub-ci-dashboard-worker",
+  "name": "overunity-dashboard-worker",
   "version": "1.0.0",
   "private": true,
   "scripts": {
