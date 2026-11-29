@@ -132,7 +132,7 @@ if [ "$SKIP_TESTS" = "true" ]; then
   SKIP_FLAG="$(provider_skip_tests_flag)"
 fi
 
-BUILD_FILE="$(provider_build_file 2>/dev/null || echo 'pom.xml')"
+BUILD_FILE="$(provider_build_file)" || { echo "::error::provider must implement provider_build_file"; exit 1; }
 REPO_COUNT=$(echo $REPOS | wc -w)
 
 TIMING_BUILD_START=$(date +%s)
