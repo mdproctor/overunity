@@ -438,24 +438,24 @@ if os.path.exists(WORKFLOW_PATH):
         fin = workflow['jobs']['finalize']
         restore_step = next((s for s in fin['steps']
                             if 'cache/restore' in str(s.get('uses', ''))
-                            and 'latest' in str(s.get('with', {}).get('key', ''))), None)
+                            and 'github.sha' in str(s.get('with', {}).get('key', ''))), None)
         save_step = next((s for s in fin['steps']
                          if 'cache/save' in str(s.get('uses', ''))
-                         and 'latest' in str(s.get('with', {}).get('key', ''))), None)
+                         and 'github.sha' in str(s.get('with', {}).get('key', ''))), None)
         assert restore_step and save_step, 'missing restore or save step'
         restore_key = restore_step['with']['key']
         save_key = save_step['with']['key']
         assert restore_key == save_key, f'cache keys differ: restore={restore_key}, save={save_key}'
 
-    @test('finalize: cache key is stable (no github.sha)')
+    @test('finalize: cache key is commit-pinned (uses github.sha)')
     def _():
         fin = workflow['jobs']['finalize']
         save_step = next((s for s in fin['steps']
                          if 'cache/save' in str(s.get('uses', ''))
-                         and 'latest' in str(s.get('with', {}).get('key', ''))), None)
+                         and 'project-key' in str(s.get('with', {}).get('key', ''))), None)
         assert save_step, 'save step not found'
         key = save_step['with']['key']
-        assert 'github.sha' not in key, f'cache key uses github.sha (creates unique entries that evict): {key}'
+        assert 'github.sha' in key, f'cache key should use github.sha for commit-pinned keys: {key}'
 
     @test('finalize: has cache delete before save (overwrite pattern)')
     def _():

@@ -569,7 +569,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -640,7 +642,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -711,7 +715,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -782,7 +788,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -853,7 +861,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -924,7 +934,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -995,7 +1007,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.read-config.outputs.cache-path || '~/.m2/repository' }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -1094,7 +1108,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Download all build artifacts for cache
         if: steps.result.outputs.build_ok == 'true'
         uses: actions/download-artifact@v4
@@ -1117,13 +1133,15 @@ jobs:
         if: steps.result.outputs.build_ok == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
-        run: gh cache delete "${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest" --repo ${{ github.repository }} 2>/dev/null || true
+        run: |
+          gh cache delete "${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}" --repo ${{ github.repository }} 2>/dev/null || true
+          gh cache delete "${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest" --repo ${{ github.repository }} 2>/dev/null || true
       - name: Save project snapshot cache
         if: steps.result.outputs.build_ok == 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
       - name: Publish artifacts
         if: steps.result.outputs.build_ok == 'true' && needs.read-config.outputs.publish-target != 'none' && needs.read-config.outputs.publish-target != ''
         env:
