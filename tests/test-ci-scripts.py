@@ -944,37 +944,6 @@ def _():
         f'run 99 has no conclusion + pending phases — should be cancelled, got {h99["conclusion"]}'
 
 
-# ── carry_forward_compile_data tests ──────────────────────────────
-
-sys.path.insert(0, os.path.join(REPO_ROOT, 'scripts'))
-import importlib.util
-_spec = importlib.util.spec_from_file_location('init_dashboard', INIT_SCRIPT)
-_init_mod = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_init_mod)
-carry_forward = _init_mod.carry_forward_compile_data
-
-
-@test('carry-forward: returns pending phases without source')
-def _():
-    """carry_forward_compile_data returns pending phases when no source_run_id."""
-    result = carry_forward(None, None, ['platform', 'connectors'])
-    assert len(result) == 2, f'expected 2 phases, got {len(result)}'
-    assert result[0]['status'] == 'pending'
-    assert result[1]['status'] == 'pending'
-
-
-@test('carry-forward: returns pending phases without dashboard URL')
-def _():
-    result = carry_forward('', '12345', ['platform'])
-    assert result[0]['status'] == 'pending'
-
-
-@test('carry-forward: returns pending phases when dashboard unreachable')
-def _():
-    result = carry_forward('http://localhost:1', '12345', ['platform'])
-    assert result[0]['status'] == 'pending'
-
-
 # ── Auto-distributed test slices ─────────────────────────────────
 
 def make_temp_repo(tmpdir, repo_name, modules):
@@ -1130,40 +1099,6 @@ def _():
         l1 = matrices.get('l1', {}).get('include', [])
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
         assert len(test_entries) == 0, f'test slices should not appear when build_mode=compile, got {test_entries}'
-
-
-@test('global-test-mode: build_mode=test sets test_only on all entries')
-def _():
-    """When build_mode=test, every matrix entry should have test_only=true."""
-    pipeline_data = {'levels': [
-        {'id': 'L0', 'stacks': [['platform']]},
-        {'id': 'L1', 'stacks': [['engine', 'work']]},
-    ]}
-    matrices = run_compute_matrices(pipeline_data, build_mode='test')
-    for key in ('l0', 'l1'):
-        entries = matrices.get(key, {}).get('include', [])
-        for e in entries:
-            assert e.get('test_only') == 'true', \
-                f'{key} entry {e.get("name")} missing test_only=true'
-
-
-@test('global-test-mode: sliced-repo originals excluded in test mode')
-def _():
-    """build_mode=test excludes the compile entry for stacks with test_slices."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        make_temp_repo(tmpdir, 'myrepo', [
-            {'name': 'api', 'has_tests': True},
-            {'name': 'core', 'has_tests': True},
-        ])
-        pipeline_data = {'levels': [
-            {'id': 'L0', 'stacks': [{'repos': ['myrepo'], 'test_slices': 2}]},
-            {'id': 'L1', 'stacks': [['other']]},
-        ]}
-        matrices = run_compute_matrices(pipeline_data, build_mode='test', repo_root=tmpdir)
-        l0 = matrices.get('l0', {}).get('include', [])
-        myrepo_entries = [e for e in l0 if 'myrepo' in e.get('repos', '')]
-        assert len(myrepo_entries) == 0, \
-            f'sliced-repo original should be excluded in test mode, got {myrepo_entries}'
 
 
 @test('auto-test-slices: modules without tests are excluded')
