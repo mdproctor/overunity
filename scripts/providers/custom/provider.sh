@@ -15,14 +15,20 @@
 
 provider_build_cmd() {
   local repo="$1"
-  local cmd="${OVERUNITY_CUSTOM_BUILD_CMD:-make -C $repo}"
-  echo "${cmd//\{repo\}/$repo}"
+  local build_file="${2:-$repo/Makefile}"
+  local cmd="${OVERUNITY_CUSTOM_BUILD_CMD:-}"
+  if [ -z "$cmd" ]; then cmd='make -f {build_file}'; fi
+  cmd="${cmd//\{repo\}/$repo}"
+  echo "${cmd//\{build_file\}/$build_file}"
 }
 
 provider_test_cmd() {
   local repo="$1"
-  local cmd="${OVERUNITY_CUSTOM_TEST_CMD:-make -C $repo test}"
-  echo "${cmd//\{repo\}/$repo}"
+  local build_file="${2:-$repo/Makefile}"
+  local cmd="${OVERUNITY_CUSTOM_TEST_CMD:-}"
+  if [ -z "$cmd" ]; then cmd='make -f {build_file} test'; fi
+  cmd="${cmd//\{repo\}/$repo}"
+  echo "${cmd//\{build_file\}/$build_file}"
 }
 
 provider_skip_tests_flag() {

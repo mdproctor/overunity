@@ -3,12 +3,14 @@
 
 provider_build_cmd() {
   local repo="$1"
-  echo "cargo build --manifest-path $repo/Cargo.toml"
+  local build_file="${2:-$repo/Cargo.toml}"
+  echo "cargo build --manifest-path $build_file"
 }
 
 provider_test_cmd() {
   local repo="$1"
-  echo "cargo test --manifest-path $repo/Cargo.toml"
+  local build_file="${2:-$repo/Cargo.toml}"
+  echo "cargo test --manifest-path $build_file"
 }
 
 provider_skip_tests_flag() {

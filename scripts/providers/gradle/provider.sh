@@ -3,12 +3,14 @@
 
 provider_build_cmd() {
   local repo="$1"
-  echo "gradle -p $repo build"
+  local build_file="${2:-$repo/build.gradle}"
+  echo "gradle -b $build_file build"
 }
 
 provider_test_cmd() {
   local repo="$1"
-  echo "gradle -p $repo test"
+  local build_file="${2:-$repo/build.gradle}"
+  echo "gradle -b $build_file test"
 }
 
 provider_skip_tests_flag() {

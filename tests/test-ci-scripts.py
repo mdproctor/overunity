@@ -1916,6 +1916,60 @@ def _():
         'read-config.py should not export OVERUNITY_PUBLISH_FORMAT'
 
 
+# ── Provider contract compliance ──────────────────────────────────
+
+@test('provider: build_cmd uses build_file argument')
+def _():
+    """Every provider's build_cmd must use the build_file argument.
+
+    The build_file (or its dirname, for tools like npm that take a directory)
+    must appear in the output. We use a distinctive override path to verify
+    the argument actually influences the command.
+    """
+    providers = {
+        'maven': ('repo', 'custom-dir/pom.xml'),
+        'npm': ('repo', 'custom-dir/package.json'),
+        'gradle': ('repo', 'custom-dir/build.gradle'),
+        'rust': ('repo', 'custom-dir/Cargo.toml'),
+        'dotnet': ('repo', 'custom-dir/MyProject.csproj'),
+        'custom': ('repo', 'custom-dir/Makefile'),
+    }
+    for provider_name, (repo, build_file) in providers.items():
+        result = subprocess.run(
+            ['bash', '-c', f'source scripts/providers/{provider_name}/provider.sh && provider_build_cmd "{repo}" "{build_file}"'],
+            capture_output=True, text=True, cwd=REPO_ROOT
+        )
+        cmd = result.stdout.strip()
+        bf_dir = os.path.dirname(build_file)
+        assert build_file in cmd or bf_dir in cmd, (
+            f'{provider_name}: provider_build_cmd("{repo}", "{build_file}") '
+            f'returned "{cmd}" — build_file not used'
+        )
+
+@test('provider: test_cmd uses build_file argument')
+def _():
+    """Every provider's test_cmd must use the build_file argument."""
+    providers = {
+        'maven': ('repo', 'custom-dir/pom.xml'),
+        'npm': ('repo', 'custom-dir/package.json'),
+        'gradle': ('repo', 'custom-dir/build.gradle'),
+        'rust': ('repo', 'custom-dir/Cargo.toml'),
+        'dotnet': ('repo', 'custom-dir/MyProject.csproj'),
+        'custom': ('repo', 'custom-dir/Makefile'),
+    }
+    for provider_name, (repo, build_file) in providers.items():
+        result = subprocess.run(
+            ['bash', '-c', f'source scripts/providers/{provider_name}/provider.sh && provider_test_cmd "{repo}" "{build_file}"'],
+            capture_output=True, text=True, cwd=REPO_ROOT
+        )
+        cmd = result.stdout.strip()
+        bf_dir = os.path.dirname(build_file)
+        assert build_file in cmd or bf_dir in cmd, (
+            f'{provider_name}: provider_test_cmd("{repo}", "{build_file}") '
+            f'returned "{cmd}" — build_file not used'
+        )
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

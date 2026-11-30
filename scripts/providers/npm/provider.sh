@@ -3,12 +3,14 @@
 
 provider_build_cmd() {
   local repo="$1"
-  echo "npm run build --prefix $repo"
+  local build_file="${2:-$repo/package.json}"
+  echo "npm run build --prefix $(dirname "$build_file")"
 }
 
 provider_test_cmd() {
   local repo="$1"
-  echo "npm test --prefix $repo"
+  local build_file="${2:-$repo/package.json}"
+  echo "npm test --prefix $(dirname "$build_file")"
 }
 
 provider_skip_tests_flag() {
