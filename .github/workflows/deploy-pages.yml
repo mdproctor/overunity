@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'docs/**'
+      - 'scripts/build-docs.py'
       - '.github/workflows/deploy-pages.yml'
 
 permissions:
@@ -25,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Build docs
+        run: python3 scripts/build-docs.py
       - uses: actions/configure-pages@v4
       - uses: actions/upload-pages-artifact@v4
         with:
