@@ -5,3 +5,4 @@
 | [2026-11-29-mdp01-build-mode-and-backlog.md](2026-11-29-mdp01-build-mode-and-backlog.md) | 2026-11-29 | Redesigned test_mode→build_mode as clean 2×2, designed test-only mode with hybrid cache, prioritised 20-issue backlog |
 | [2026-11-29-mdp02-generate-slices-unbricked.md](2026-11-29-mdp02-generate-slices-unbricked.md) | 2026-11-29 | Removed hardcoded casehub references from generate-slices.py — now config-driven via overunity.yaml |
 | [2026-11-30-mdp01-generics-audit-and-kv-split.md](2026-11-30-mdp01-generics-audit-and-kv-split.md) | 2026-11-30 | Generics audit (4 issues) + KV split restoring events within write budget |
+| [2026-11-30-mdp02-four-cache-and-wiring-fixes.md](2026-11-30-mdp02-four-cache-and-wiring-fixes.md) | 2026-11-30 | Four CI fixes from casehub-all comparison: 429 cascade prevention, warm cache contamination, pipe-to-while subshell bug, and timing data wiring for slice rebalancing |

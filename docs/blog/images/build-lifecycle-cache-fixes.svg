@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" font-family="system-ui, -apple-system, sans-serif">
+  <style>
+    .phase { fill: #f8f9fa; stroke: #dee2e6; stroke-width: 1.5; rx: 6; }
+    .fix { fill: #e8f5e9; stroke: #66bb6a; stroke-width: 2; rx: 6; }
+    .label { font-size: 13px; fill: #495057; font-weight: 600; }
+    .sublabel { font-size: 11px; fill: #868e96; }
+    .arrow { stroke: #adb5bd; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    .fix-label { font-size: 11px; fill: #2e7d32; font-weight: 600; }
+    .issue { font-size: 10px; fill: #66bb6a; }
+    .title { font-size: 16px; fill: #212529; font-weight: 700; }
+    .subtitle { font-size: 12px; fill: #868e96; }
+  </style>
+  <defs>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#adb5bd"/>
+    </marker>
+  </defs>
+
+  <text x="360" y="28" text-anchor="middle" class="title">Build Lifecycle — Cache Fixes</text>
+  <text x="360" y="46" text-anchor="middle" class="subtitle">Green boxes show where each fix applies</text>
+
+  <!-- Warm Cache Job -->
+  <rect x="20" y="70" width="320" height="170" rx="8" fill="#fafafa" stroke="#dee2e6" stroke-width="1" stroke-dasharray="4"/>
+  <text x="30" y="90" class="label" fill="#868e96">warm-cache job</text>
+
+  <rect x="40" y="105" width="280" height="36" class="phase"/>
+  <text x="180" y="128" text-anchor="middle" class="label">dependency:go-offline</text>
+
+  <line x1="180" y1="141" x2="180" y2="155" class="arrow"/>
+
+  <rect x="40" y="155" width="280" height="36" class="fix"/>
+  <text x="180" y="172" text-anchor="middle" class="fix-label">Strip project artifacts</text>
+  <text x="180" y="184" text-anchor="middle" class="issue">#58 — provider_artifact_paths()</text>
+
+  <line x1="180" y1="191" x2="180" y2="205" class="arrow"/>
+
+  <rect x="40" y="205" width="280" height="28" class="phase"/>
+  <text x="180" y="224" text-anchor="middle" class="label">Save cache</text>
+
+  <!-- Build Level Job -->
+  <rect x="380" y="70" width="320" height="330" rx="8" fill="#fafafa" stroke="#dee2e6" stroke-width="1" stroke-dasharray="4"/>
+  <text x="390" y="90" class="label" fill="#868e96">build-level job (per level)</text>
+
+  <rect x="400" y="105" width="280" height="36" class="fix"/>
+  <text x="540" y="122" text-anchor="middle" class="fix-label">Clear resolution cache</text>
+  <text x="540" y="134" text-anchor="middle" class="issue">#57 — .lastUpdated markers</text>
+
+  <line x1="540" y1="141" x2="540" y2="155" class="arrow"/>
+
+  <rect x="400" y="155" width="280" height="28" class="phase"/>
+  <text x="540" y="174" text-anchor="middle" class="label">Build repos</text>
+
+  <line x1="540" y1="183" x2="540" y2="197" class="arrow"/>
+
+  <rect x="400" y="197" width="280" height="28" class="phase"/>
+  <text x="540" y="216" text-anchor="middle" class="label">Collect artifacts</text>
+
+  <line x1="540" y1="225" x2="540" y2="239" class="arrow"/>
+
+  <rect x="400" y="239" width="280" height="36" class="fix"/>
+  <text x="540" y="256" text-anchor="middle" class="fix-label">Publish packages</text>
+  <text x="540" y="268" text-anchor="middle" class="issue">#59 — process substitution fix</text>
+
+  <!-- Config Job -->
+  <rect x="20" y="270" width="320" height="120" rx="8" fill="#fafafa" stroke="#dee2e6" stroke-width="1" stroke-dasharray="4"/>
+  <text x="30" y="290" class="label" fill="#868e96">config job</text>
+
+  <rect x="40" y="305" width="280" height="36" class="fix"/>
+  <text x="180" y="322" text-anchor="middle" class="fix-label">Extract timing → compute-matrices</text>
+  <text x="180" y="334" text-anchor="middle" class="issue">#60 — slice rebalancing</text>
+
+  <line x1="180" y1="341" x2="180" y2="355" class="arrow"/>
+
+  <rect x="40" y="355" width="280" height="28" class="phase"/>
+  <text x="180" y="374" text-anchor="middle" class="label">Compute matrices</text>
+</svg>
