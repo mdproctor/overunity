@@ -1995,6 +1995,143 @@ def _():
         )
 
 
+# ── Provider SPI: slice/verify functions ──────────────────────────
+
+@test('provider-maven: provider_discover_modules lists modules from pom.xml')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'myrepo', [
+            {'name': 'api', 'has_tests': True},
+            {'name': 'core', 'has_tests': True},
+            {'name': 'web', 'has_tests': False},
+        ])
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && '
+             f'provider_discover_modules "{tmpdir}/myrepo"'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        modules = [m for m in result.stdout.strip().split('\n') if m]
+        assert set(modules) == {'api', 'core', 'web'}, f'expected 3 modules, got {modules}'
+
+
+@test('provider-maven: provider_module_graph returns directory-based dep graph')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'myrepo', [
+            {'name': 'api', 'has_tests': True, 'deps': ['example-myrepo-core']},
+            {'name': 'core', 'has_tests': True},
+            {'name': 'web', 'has_tests': True, 'deps': ['example-myrepo-api', 'example-myrepo-core']},
+        ])
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && '
+             f'provider_module_graph "{tmpdir}/myrepo" "io.example"'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        graph = {}
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = line.split('\t')
+            mod = parts[0]
+            deps = set(parts[1].split(',')) if len(parts) > 1 and parts[1] else set()
+            graph[mod] = deps
+        assert graph.get('api') == {'core'}, f'api should depend on core, got {graph.get("api")}'
+        assert graph.get('core') == set(), f'core should have no deps, got {graph.get("core")}'
+        assert graph.get('web') == {'api', 'core'}, f'web should depend on api+core, got {graph.get("web")}'
+
+
+@test('provider-maven: provider_generate_slice_file generates aggregator POM')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        modules_file = os.path.join(tmpdir, 'modules.txt')
+        with open(modules_file, 'w') as f:
+            f.write('api\ncore\n')
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && '
+             f'provider_generate_slice_file "myorg-platform-base" '
+             f'"Myorg :: Platform :: Base" "{modules_file}" "platform" "io.myorg"'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        pom = result.stdout
+        assert '<groupId>io.myorg</groupId>' in pom, f'missing groupId in: {pom[:200]}'
+        assert '<artifactId>myorg-platform-base</artifactId>' in pom, 'missing artifactId'
+        assert '<module>../../platform/api</module>' in pom, 'missing api module'
+        assert '<module>../../platform/core</module>' in pom, 'missing core module'
+        assert 'casehub' not in pom.lower(), 'no casehub references'
+
+
+@test('provider-maven: provider_verify_artifacts detects missing artifacts')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'myrepo', [
+            {'name': 'api', 'has_tests': True, 'deps': ['example-myrepo-core']},
+            {'name': 'core', 'has_tests': True},
+        ])
+        cache = os.path.join(tmpdir, 'cache', 'io', 'example')
+        os.makedirs(cache, exist_ok=True)
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && '
+             f'provider_verify_artifacts "{tmpdir}/myrepo/api" "{tmpdir}/cache" "io/example"'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        assert 'MISSING' in result.stdout, f'expected MISSING, got: {result.stdout}'
+        assert result.returncode == 2, f'expected exit 2 for missing, got {result.returncode}'
+
+
+@test('provider-maven: provider_verify_artifacts returns 0 when no deps')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'myrepo', [
+            {'name': 'api', 'has_tests': True},
+        ])
+        cache = os.path.join(tmpdir, 'cache')
+        os.makedirs(cache, exist_ok=True)
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && '
+             f'provider_verify_artifacts "{tmpdir}/myrepo/api" "{cache}" ""'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        assert result.returncode == 0, f'expected exit 0, got {result.returncode}'
+
+
+@test('provider: all providers implement optional slice/verify functions')
+def _():
+    providers_dir = os.path.join(REPO_ROOT, 'scripts', 'providers')
+    optional_fns = ['provider_discover_modules', 'provider_module_graph',
+                    'provider_generate_slice_file', 'provider_verify_artifacts']
+    for provider_name in sorted(os.listdir(providers_dir)):
+        provider_sh = os.path.join(providers_dir, provider_name, 'provider.sh')
+        if not os.path.isfile(provider_sh):
+            continue
+        for fn in optional_fns:
+            result = subprocess.run(
+                ['bash', '-c',
+                 f'source "{provider_sh}" && type -t {fn}'],
+                capture_output=True, text=True)
+            assert result.returncode == 0, \
+                f'{provider_name}: missing {fn}'
+
+
+@test('provider-maven: provider_module_graph with empty group_id returns no deps')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'myrepo', [
+            {'name': 'api', 'has_tests': True, 'deps': ['example-myrepo-core']},
+            {'name': 'core', 'has_tests': True},
+        ])
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && '
+             f'provider_module_graph "{tmpdir}/myrepo" ""'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = line.split('\t')
+            deps = parts[1] if len(parts) > 1 else ''
+            assert deps == '', f'empty group_id should have no deps, got {deps}'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

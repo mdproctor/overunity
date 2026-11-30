@@ -142,3 +142,8 @@ provider_publish_artifacts() {
 provider_publish_metadata() {
   :
 }
+
+provider_discover_modules() { :; }
+provider_module_graph() { :; }
+provider_generate_slice_file() { :; }
+provider_verify_artifacts() { return 0; }
