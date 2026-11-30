@@ -120,7 +120,7 @@ name: CI
 on: [push, workflow_dispatch]
 jobs:
   build:
-    uses: mdproctor/overunity/.github/workflows/reactor.yml@v1
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
     with:
       config_path: overunity.yaml
     secrets: inherit
@@ -160,6 +160,29 @@ scripts/backends/events/<name>/backend.sh     # source'd by watch-events.sh + up
 
 See [providers.md](providers.md) and [backends.md](backends.md) for the
 full interface specifications.
+
+## Cloudflare KV Architecture
+
+The Cloudflare dashboard backend uses two KV keys:
+
+- **`current`** — the active build: phases, timing, test counts, and
+  an embedded `events[]` array
+- **`history`** — an array of past builds with summary data
+
+**Write-time merge:** phase updates do not use separate KV keys. Each
+phase PUT reads `current`, merges the phase data, appends any state-
+transition event to `current.events[]`, and writes back — a single KV
+operation per phase transition.
+
+**Run-ID ownership:** Init writes (`X-Init: true`) establish a new owner.
+All subsequent writes must include the matching `X-Run-Id` header or get
+rejected with 409. This prevents cancelled builds from corrupting the
+current build's data.
+
+**Budget:** ~76 KV writes per build (2 init + ~72 phase updates +
+2 finalize). With 10 builds/day, this uses ~760 of the 1,000 free-tier
+write limit. See [backends.md](backends.md#daily-budget) for the full
+budget table.
 
 ## Cross-Org Reusable Workflow Limitations
 

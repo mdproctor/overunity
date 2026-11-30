@@ -30,8 +30,10 @@ which passed, test counts, timing, and build history.
 }
 ```
 
-Phase files are stored separately per-phase per-run (`phase-{runId}-{name}`)
-for parallel-safe writes. The dashboard merges them on read.
+The Worker uses a KV split: `current` holds the active build state
+(phases and embedded events), `history` holds past builds. Phase
+updates merge into `current` on write — a single KV operation per
+phase transition.
 
 ### Interface
 
@@ -92,36 +94,37 @@ the write token as a GitHub Actions secret.
 The Cloudflare free tier has strict limits. These techniques keep
 overunity within them, even with 10 builds per day:
 
-**1. TTL-based expiry instead of deletes**
+**1. No deletes**
 
-Phase files are per-build ephemeral data. Instead of deleting them when
-a build finishes (which counts against the 1,000 delete/day limit),
-every PUT includes a 24-hour TTL:
+The DELETE endpoint was removed entirely. With write-time merge, there
+are no separate phase KV keys to clean up — all phase data lives in
+`current`. The only KV keys are `current` and `history`, both
+overwritten on each build.
 
-```javascript
-const kvOptions = key.startsWith('phase-') ? { expirationTtl: 86400 } : {};
-await env.KV.put(key, body, kvOptions);
-```
+**2. Write-time phase merge**
 
-Result: zero deletes. The DELETE endpoint was removed entirely.
-
-**2. Parallel-safe phase files**
-
-Multiple parallel jobs (e.g. 5 L6 stacks) can't safely read-modify-write
-a shared KV key. Instead, each phase writes its own KV key
-(`phase-{runId}-{phaseName}`). The Worker merges them on GET:
+Phase updates merge directly into `current` on PUT. Each `phase-*`
+request reads `current`, finds the matching phase, applies the update,
+and writes back — a single KV operation:
 
 ```javascript
-// On GET /progress: read base, then merge phase files
-const phases = data.current.phases.filter(p => p.status !== 'success');
-await Promise.all(phases.map(async p => {
-    const pd = await env.KV.get(`phase-${runId}-${name}`);
-    if (pd) Object.assign(match, JSON.parse(pd));
-}));
+// Write-time merge: phase updates merge into current immediately.
+if (key.startsWith('phase-') && body) {
+    const phase = JSON.parse(body);
+    const raw = await env.KV.get('current');
+    const current = JSON.parse(raw);
+    const match = current.phases.find(
+      pp => pp.name.toLowerCase() === phase.name.toLowerCase()
+    );
+    if (match) {
+        Object.assign(match, { ...phase, name: match.name });
+        await env.KV.put('current', JSON.stringify(current));
+    }
+}
 ```
 
-N parallel writes become N independent PUTs (no contention). One
-read-time merge gives a consistent view.
+No separate phase KV keys to merge on read, no phase files to expire.
+Events are appended in the same write (see below).
 
 **3. Worker-side response caching**
 
@@ -174,31 +177,46 @@ curl -X PUT "$WORKER_URL/progress" -d @/tmp/init.json
 One write instead of 32. History archival, phase creation, and
 old-build cleanup all happen in this single PUT.
 
-**6. Event log in a single KV key**
+**6. Embedded event log**
 
-Events are appended to one KV key (`event-log`) as a JSON array,
-capped at 500 entries with a 24h TTL:
+Events are embedded directly in the `current` progress object as
+`current.events[]` — not stored in a separate KV key. When a phase
+transition is written, the Worker appends an event to the array in
+the same KV write:
 
 ```javascript
-async function emitEvent(env, type, data) {
-    const events = JSON.parse(await env.KV.get('event-log') || '[]');
-    events.push({ type, ts: Date.now(), ...data });
-    if (events.length > 500) events.splice(0, events.length - 500);
-    await env.KV.put('event-log', JSON.stringify(events), { expirationTtl: 86400 });
+// Write-time merge: phase update + event in one KV PUT
+if (phase.status && phase.status !== prevStatus) {
+    if (!current.events) current.events = [];
+    let eventType = null;
+    if (phase.status === 'in_progress') eventType = 'phase.started';
+    else if (phase.status === 'success') eventType = 'phase.success';
+    else if (phase.status === 'failure') eventType = 'phase.failure';
+    if (eventType) {
+      current.events.push({ type: eventType, phase: phase.name,
+        run_id: current.run_id, ts: Date.now() });
+      if (current.events.length > 200) current.events = current.events.slice(-200);
+    }
 }
 ```
 
+Zero extra KV writes for events. The `/events` endpoint reads from
+`current.events` with filter matching. Capped at 200 entries.
+
 #### Daily Budget
+
+With write-time merge, events are embedded in phase writes — zero
+extra KV operations for events.
 
 | Operation | Per build | Builds/day | Daily total |
 |-----------|-----------|------------|-------------|
-| Init PUT (progress) | 1 | 10 | 10 writes |
-| Phase file PUTs | ~64 | 10 | 640 writes |
-| Event emissions | ~35 | 10 | 350 writes |
-| **Total writes** | | | **1,000 (at limit)** |
+| Init PUT (current + history) | 2 | 10 | 20 writes |
+| Phase updates (merged into current) | ~72 | 10 | 720 writes |
+| Finalize (build completion event) | 2 | 10 | 20 writes |
+| **Total writes** | **~76** | | **~760 (76% of limit)** |
 | Cache-hit GETs | — | — | ~0 KV reads |
-| Cache-miss GETs | ~100 | 10 | 1,000 reads |
-| **Total reads** | | | **1,000 (1% of limit)** |
+| Cache-miss GETs | ~76 | 10 | ~760 reads |
+| **Total reads** | | | **~760 (0.76% of limit)** |
 | **Deletes** | | | **0** |
 
 ### GitHub Pages Backend
@@ -240,9 +258,11 @@ after a successful build.
 | `publish_finalize` | — | — | Post-upload hook (git push, etc.) |
 | `publish_check` | — | exit code | Verify backend is configured |
 
-The orchestration layer (`publish-packages.sh`) handles format-specific
-logic (Maven metadata generation, npm tarball extraction) and calls the
-backend for the actual upload.
+The orchestration layer (`publish-packages.sh`) sources the build
+provider and calls `provider_publish_artifacts` and
+`provider_publish_metadata` to enumerate files. Each `key|path` line
+is piped to the backend's `publish_upload`. The provider handles
+format-specific logic — no `PUBLISH_FORMAT` config key needed.
 
 ### GitHub Pages Backend
 
@@ -254,7 +274,6 @@ served via GitHub Pages — zero-config static hosting.
 ```yaml
 publish:
   target: github-pages
-  format: maven
   repo: myorg/packages
 ```
 
@@ -287,7 +306,6 @@ npx wrangler secret put WRITE_TOKEN
 ```yaml
 publish:
   target: r2
-  format: maven
   url: https://packages.myorg.com
   token-secret: R2_PACKAGES_TOKEN
 ```

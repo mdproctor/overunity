@@ -157,8 +157,18 @@ locked by another process
 
 ## Provider-Specific Healing
 
-Providers can contribute their own healing rules. The Maven provider
-includes Jandex index healing:
+Providers contribute healing rules via the optional `provider_heal()`
+function. The orchestration layer calls it after universal healing
+classification:
+
+```bash
+if type -t provider_heal >/dev/null 2>&1; then
+    EXTRA=$(provider_heal "$HEAL_CLASSES" "$LOGFILE" "$CACHE_PATH" "$ARTIFACT_GROUP")
+fi
+```
+
+`provider_heal` receives the universal heal classes and the build log,
+and returns extra classes on stdout. Diagnostic messages go to stderr.
 
 ### Maven: Corrupt Jandex Indexes
 
@@ -168,6 +178,8 @@ index files. Quarkus reads the truncated index and fails.
 **Detect:** `Corrupt Jandex` or `IllegalArgumentException.*jandex`
 
 **Repair:** Delete all `jandex.idx` files from the artifact cache.
+
+Handled by `scripts/providers/maven/provider.sh:provider_heal()`.
 
 ## Self-Healing Resume
 
@@ -220,14 +232,13 @@ prevent infinite loops.
 
 ## Adding Healing Rules
 
-To add a new universal healing rule, edit `scripts/run-with-progress.sh`:
+**Universal rules:** edit `scripts/run-with-progress.sh`:
 
 1. Add a grep pattern to the infrastructure detection section
 2. Add the targeted repair (delete only what's broken)
 3. Document it in the self-healing registry comment at the top of the file
 
-Provider-specific healing rules are currently inlined in
-`run-with-progress.sh` (e.g. the Jandex healing for Maven). A
-`provider_healing_rules` hook is planned for a future release to allow
-providers to contribute healing rules via their `provider.sh` without
-modifying the orchestration layer.
+**Provider-specific rules:** implement `provider_heal()` in your
+provider's `provider.sh`. The function receives the universal heal
+classes and the build log, and returns extra heal classes on stdout.
+See `scripts/providers/INTERFACE.md` for the contract.

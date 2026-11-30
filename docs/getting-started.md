@@ -250,7 +250,6 @@ dashboard:
 # Artifact publishing — verified-green snapshots
 publish:
   target: github-pages
-  format: maven
   repo: myorg/packages
 
 # Event system — push-based monitoring for LLM agents

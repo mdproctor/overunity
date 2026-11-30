@@ -18,7 +18,7 @@ delegates to `run-with-progress.sh` for self-healing wrapping.
 
 ## Provider Interface
 
-Every provider must implement these functions:
+Every provider must implement these 18 functions:
 
 | Function | Args | Returns | Purpose |
 |----------|------|---------|---------|
@@ -34,7 +34,19 @@ Every provider must implement these functions:
 | `provider_install_base` | — | (side effects) | Install base/parent modules |
 | `provider_code_failure_patterns` | — | Grep pattern | Patterns indicating real code failures |
 | `provider_test_failure_patterns` | — | Grep pattern | Patterns indicating test failures |
+| `provider_check_base_installed` | `module_dir cache_path` | exit code (0 = installed) | Check if base module artifacts are in the cache |
+| `provider_check_test_ready` | `repo_dir cache_path` | exit code (0 = ready) | Check if compiled artifacts exist for test phase |
+| `provider_clear_resolution_cache` | — | (side effects) | Clear cached resolution failures before build |
 | `provider_warm_cache_cmd` | — | Command string | Pre-download dependencies |
+| `provider_publish_artifacts` | `artifact_dir artifact_group` | `key\|path` lines | List publishable files with format-appropriate keys |
+| `provider_publish_metadata` | `artifact_dir artifact_group` | `key\|path` lines | Generate and list format-specific metadata files |
+
+Two additional functions are optional:
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `provider_heal` | `classes logfile cache_path artifact_group` | Extra heal classes (stdout) | Provider-specific self-healing |
+| `provider_parse_stats` | `logfile` | JSON string | Parse build log for provider-specific stats |
 
 ## Provider Lifecycle
 
@@ -44,8 +56,10 @@ Each build job runs these phases, calling provider functions at each step:
 warm-cache:          provider_warm_cache_cmd
                           │
 install-base:        provider_install_base
+                     provider_check_base_installed (verify)
                           │
 build (per repo):    provider_build_cmd  or  provider_test_cmd
+                     provider_check_test_ready (test mode)
                           │
 collect-artifacts:   provider_artifact_extensions (file patterns)
                           │
@@ -53,7 +67,26 @@ validate:            provider_validate_artifacts
                           │
 heal (on failure):   provider_code_failure_patterns (classify)
                      provider_test_failure_patterns (classify)
+                     provider_heal (provider-specific repair)
+                          │
+publish:             provider_publish_artifacts (enumerate)
+                     provider_publish_metadata (generate indexes)
 ```
+
+## Publish Functions
+
+Providers enumerate their own publishable artifacts. The orchestration
+layer (`publish-packages.sh`) sources the provider and calls:
+
+1. `provider_publish_artifacts` — lists files to upload with format-
+   appropriate keys (e.g., Maven paths like
+   `io/myorg/engine/1.0/engine-1.0.jar`)
+2. `provider_publish_metadata` — generates format-specific index files
+   (e.g., `maven-metadata.xml` with SNAPSHOT version entries)
+
+Each function outputs `key|path` lines. The orchestrator pipes each
+line to `publish_upload` from the publish backend. No `PUBLISH_FORMAT`
+config key — the provider already knows its format.
 
 ## Built-in Providers
 
@@ -176,8 +209,10 @@ Set build commands via environment variables:
 
 ## Writing a New Provider
 
-Create `scripts/providers/<name>/provider.sh` and implement all 13
-functions. Use an existing provider as a template.
+Create `scripts/providers/<name>/provider.sh` and implement all 18
+required functions. Use an existing provider as a template. The 2
+optional functions (`provider_heal`, `provider_parse_stats`) add
+provider-specific self-healing and build log parsing.
 
 Example — a Bazel provider:
 
