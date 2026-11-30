@@ -122,8 +122,14 @@ provider_clear_resolution_cache() {
   :
 }
 
-provider_warm_cache_cmd() {
-  echo "npm ci"
+provider_warm_cache_init() {
+  echo ""
+}
+
+provider_warm_cache_repo() {
+  local repo="$1"
+  local build_file="${2:-$repo/package.json}"
+  echo "npm ci --prefix $(dirname "$build_file")"
 }
 
 provider_publish_artifacts() {

@@ -510,12 +510,12 @@ if os.path.exists(WORKFLOW_PATH):
 
 # ── Category 7: Warm cache completeness ───────────────────────────
 
-    @test('warm-cache: uses provider warm cache command')
+    @test('warm-cache: uses two-phase provider warm cache')
     def _():
         warm = workflow['jobs'].get('warm-cache', {})
         steps_text = str(warm.get('steps', []))
-        assert 'provider_warm_cache_cmd' in steps_text or 'warm_cmd' in steps_text, \
-            'warm-cache should use provider warm cache command'
+        assert 'provider_warm_cache_init' in steps_text or 'provider_warm_cache_repo' in steps_text, \
+            'warm-cache should use provider_warm_cache_init and provider_warm_cache_repo'
 
     @test('warm-cache: supports extra warm commands')
     def _():
@@ -1917,6 +1917,31 @@ def _():
 
 
 # ── Provider contract compliance ──────────────────────────────────
+
+@test('provider: warm_cache_init and warm_cache_repo exist')
+def _():
+    """Every provider must implement the two-phase warm-cache interface."""
+    for provider_name in ['maven', 'npm', 'gradle', 'rust', 'dotnet', 'custom']:
+        for func in ['provider_warm_cache_init', 'provider_warm_cache_repo']:
+            result = subprocess.run(
+                ['bash', '-c', f'source scripts/providers/{provider_name}/provider.sh && type {func}'],
+                capture_output=True, text=True, cwd=REPO_ROOT
+            )
+            assert result.returncode == 0, (
+                f'{provider_name}: {func} not defined'
+            )
+
+@test('provider: warm_cache_cmd removed')
+def _():
+    """The old provider_warm_cache_cmd should not exist in any provider."""
+    for provider_name in ['maven', 'npm', 'gradle', 'rust', 'dotnet', 'custom']:
+        result = subprocess.run(
+            ['bash', '-c', f'source scripts/providers/{provider_name}/provider.sh && type provider_warm_cache_cmd'],
+            capture_output=True, text=True, cwd=REPO_ROOT
+        )
+        assert result.returncode != 0, (
+            f'{provider_name}: provider_warm_cache_cmd still exists — should be removed'
+        )
 
 @test('provider: build_cmd uses build_file argument')
 def _():

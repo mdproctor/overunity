@@ -94,7 +94,13 @@ provider_clear_resolution_cache() {
   :
 }
 
-provider_warm_cache_cmd() {
+provider_warm_cache_init() {
+  echo ""
+}
+
+provider_warm_cache_repo() {
+  local repo="$1"
+  local build_file="${2:-}"
   echo "${OVERUNITY_CUSTOM_WARM_CACHE_CMD:-}"
 }
 

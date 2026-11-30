@@ -121,8 +121,18 @@ provider_clear_resolution_cache() {
   :
 }
 
-provider_warm_cache_cmd() {
-  echo "dotnet restore"
+provider_warm_cache_init() {
+  echo ""
+}
+
+provider_warm_cache_repo() {
+  local repo="$1"
+  local build_file="${2:-}"
+  if [ -n "$build_file" ] && [ "$build_file" != "$repo/*.csproj" ]; then
+    echo "dotnet restore $build_file"
+  else
+    echo "dotnet restore $repo"
+  fi
 }
 
 provider_publish_artifacts() {

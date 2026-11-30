@@ -26,9 +26,21 @@ source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
 | `provider_check_base_installed` | `module_dir` `cache_path` | exit code (0 = installed) | Check if a base module's artifacts are installed in the local cache |
 | `provider_check_test_ready` | `repo_dir` `cache_path` | exit code (0 = ready) | Check if compiled artifacts exist for a repo, sufficient to run tests |
 | `provider_clear_resolution_cache` | — | (side effects) | Clear cached resolution failures before build |
-| `provider_warm_cache_cmd` | — | Command string | Pre-download dependencies |
+| `provider_warm_cache_init` | — | Command string | One-time global warm-cache setup (called once before per-repo loop) |
+| `provider_warm_cache_repo` | `repo` `build_file` | Command string | Per-repo warm-cache command with tool-specific flags |
 | `provider_publish_artifacts` | `artifact_dir` `artifact_group` | `key\|path` lines (stdout) | List publishable files with format-appropriate keys |
 | `provider_publish_metadata` | `artifact_dir` `artifact_group` | `key\|path` lines (stdout) | Generate and list format-specific metadata files |
+
+### Build file argument contract
+
+`build_file` is a full path (e.g. `repo/pom.xml`, not just `pom.xml`).
+It is resolved by the orchestration layer — the provider receives either
+the default path (`$repo/<provider_build_file output>`) or an override
+from the consumer's pipeline.yaml or overunity.yaml.
+
+**Providers MUST include `build_file` in the returned command string.**
+Build-file overrides depend on this. A provider that ignores the
+argument breaks the override mechanism for its consumers.
 
 ## Optional Functions
 

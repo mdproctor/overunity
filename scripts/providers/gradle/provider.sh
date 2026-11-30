@@ -137,8 +137,14 @@ provider_clear_resolution_cache() {
   :
 }
 
-provider_warm_cache_cmd() {
-  echo "gradle dependencies --quiet"
+provider_warm_cache_init() {
+  echo ""
+}
+
+provider_warm_cache_repo() {
+  local repo="$1"
+  local build_file="${2:-$repo/build.gradle}"
+  echo "gradle -b $build_file dependencies --quiet"
 }
 
 provider_publish_artifacts() {

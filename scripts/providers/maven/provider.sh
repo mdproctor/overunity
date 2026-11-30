@@ -87,15 +87,21 @@ provider_test_failure_patterns() {
   echo "Tests run:.*Failures: [1-9]|Tests run:.*Errors: [1-9]"
 }
 
-provider_warm_cache_cmd() {
-  # go-offline: project deps. resolve-plugins: plugin JARs.
-  # surefire test provider is resolved at EXECUTION time, not by resolve-plugins.
-  # Detect the surefire version from the first repo's effective POM and pre-resolve.
-  echo "mvn dependency:go-offline dependency:resolve-plugins"
-  echo "_SUREFIRE_VER=\$(mvn help:evaluate -Dexpression=maven-surefire-plugin.version -q -DforceStdout 2>/dev/null || echo '3.5.6')"
-  echo "mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-junit-platform:\$_SUREFIRE_VER -q 2>/dev/null || true"
-  echo "mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-api:\$_SUREFIRE_VER -q 2>/dev/null || true"
-  echo "mvn dependency:resolve -Dartifact=org.apache.maven.surefire:surefire-logger-api:\$_SUREFIRE_VER -q 2>/dev/null || true"
+provider_warm_cache_init() {
+  local base_modules="${OVERUNITY_BASE_MODULES:-}"
+  local first_base
+  first_base=$(echo "$base_modules" | awk '{print $1}')
+  if [ -z "$first_base" ] || [ ! -f "$first_base/pom.xml" ]; then
+    echo ""
+    return
+  fi
+  echo "mvn dependency:go-offline dependency:resolve-plugins -f $first_base/pom.xml --batch-mode -ntp -q"
+}
+
+provider_warm_cache_repo() {
+  local repo="$1"
+  local build_file="${2:-$repo/pom.xml}"
+  echo "mvn dependency:go-offline -f $build_file --batch-mode -ntp -q"
 }
 
 provider_check_base_installed() {

@@ -94,8 +94,14 @@ provider_clear_resolution_cache() {
   :
 }
 
-provider_warm_cache_cmd() {
-  echo "cargo fetch"
+provider_warm_cache_init() {
+  echo ""
+}
+
+provider_warm_cache_repo() {
+  local repo="$1"
+  local build_file="${2:-$repo/Cargo.toml}"
+  echo "cargo fetch --manifest-path $build_file"
 }
 
 provider_publish_artifacts() {
