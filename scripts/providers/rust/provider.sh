@@ -95,3 +95,11 @@ provider_clear_resolution_cache() {
 provider_warm_cache_cmd() {
   echo "cargo fetch"
 }
+
+provider_publish_artifacts() {
+  :
+}
+
+provider_publish_metadata() {
+  :
+}

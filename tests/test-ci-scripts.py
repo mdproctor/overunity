@@ -1842,6 +1842,21 @@ def _():
             assert e.findtext('updated'), 'snapshotVersion missing <updated>'
 
 
+@test('providers: all providers export provider_publish_artifacts and provider_publish_metadata')
+def _():
+    providers_dir = os.path.join(REPO_ROOT, 'scripts', 'providers')
+    for provider in ['maven', 'npm', 'gradle', 'rust', 'dotnet', 'custom']:
+        provider_sh = os.path.join(providers_dir, provider, 'provider.sh')
+        if not os.path.exists(provider_sh):
+            continue
+        for func in ['provider_publish_artifacts', 'provider_publish_metadata']:
+            result = subprocess.run(
+                ['bash', '-c', f'source {provider_sh} && type {func}'],
+                capture_output=True, text=True, timeout=10, cwd=REPO_ROOT)
+            assert result.returncode == 0, \
+                f'{provider}/provider.sh missing {func}'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

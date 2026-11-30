@@ -138,3 +138,11 @@ provider_clear_resolution_cache() {
 provider_warm_cache_cmd() {
   echo "gradle dependencies --quiet"
 }
+
+provider_publish_artifacts() {
+  :
+}
+
+provider_publish_metadata() {
+  :
+}

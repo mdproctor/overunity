@@ -27,6 +27,8 @@ source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
 | `provider_check_test_ready` | `repo_dir` `cache_path` | exit code (0 = ready) | Check if compiled artifacts exist for a repo, sufficient to run tests |
 | `provider_clear_resolution_cache` | — | (side effects) | Clear cached resolution failures before build |
 | `provider_warm_cache_cmd` | — | Command string | Pre-download dependencies |
+| `provider_publish_artifacts` | `artifact_dir` `artifact_group` | `key\|path` lines (stdout) | List publishable files with format-appropriate keys |
+| `provider_publish_metadata` | `artifact_dir` `artifact_group` | `key\|path` lines (stdout) | Generate and list format-specific metadata files |
 
 ## Optional Functions
 
