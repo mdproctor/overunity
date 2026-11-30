@@ -9,3 +9,4 @@
 | [2026-11-30-mdp03-publish-abstraction.md](2026-11-30-mdp03-publish-abstraction.md) | 2026-11-30 | Moved Maven-specific publish logic into provider functions, added snapshotVersions to metadata |
 | [2026-11-30-mdp04-docs-single-source.md](2026-11-30-mdp04-docs-single-source.md) | 2026-11-30 | Documentation single-source: 6 factual errors fixed, README stripped to links, website docs auto-generated from markdown |
 | [2026-11-30-mdp05-build-file-contract.md](2026-11-30-mdp05-build-file-contract.md) | 2026-11-30 | Provider-agnostic consumer contract — build-file replaces pom, two-phase warm-cache, all 6 providers enforce build_file arg |
+| [2026-11-30-mdp06-four-scripts-one-spi.md](2026-11-30-mdp06-four-scripts-one-spi.md) | 2026-11-30 | Four new SPI functions complete provider extraction — slicing, verification, module discovery all go through the provider interface |
