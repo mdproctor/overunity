@@ -250,7 +250,7 @@ try:
 except Exception: pass
 
 print(json.dumps(stats))
-" 2>/dev/null || echo '{}'
+" || echo '{}'
 }
 
 # ── Publish functions ────────────────────────────────────────────────
@@ -268,7 +268,7 @@ for root, dirs, files in os.walk(artifact_dir):
             full = os.path.join(root, f)
             rel = os.path.relpath(full, os.path.dirname(artifact_dir))
             print(f'maven/{rel}|{full}')
-" 2>/dev/null
+"
 }
 
 provider_publish_metadata() {
@@ -351,7 +351,7 @@ for artifact_name in sorted(os.listdir(artifact_dir)):
         with open(meta_path, 'w') as mf:
             mf.write(metadata)
         print(f'maven/{group_last}/{artifact_name}/{version}/maven-metadata.xml|{meta_path}')
-" 2>/dev/null
+"
 }
 
 # ── Direct invocation (compute build flags) ──────────────────────────

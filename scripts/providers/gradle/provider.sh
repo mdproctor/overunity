@@ -128,7 +128,7 @@ try:
 except Exception: pass
 
 print(json.dumps(stats))
-" 2>/dev/null || echo '{}'
+" || echo '{}'
 }
 
 provider_clear_resolution_cache() {

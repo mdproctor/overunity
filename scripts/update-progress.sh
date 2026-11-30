@@ -141,7 +141,7 @@ try:
 except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
 
 print(json.dumps(stats))
-" 2>/dev/null || echo '{}'
+" || echo '{}'
 }
 
 case "${1:-}" in
@@ -327,7 +327,7 @@ if cur:
     data['current'] = None
 
 json.dump(data, open('$TMPDIR/result.json', 'w'))
-" 2>/dev/null
+"
     # Force ownership on finalize — the build is done (current=null),
     # so stale run_id ownership must not block archival to history.
     update_progress_init "$(cat "$TMPDIR/result.json")" "$CONCLUSION"
