@@ -16,8 +16,8 @@ import re
 def build_package_map(artifact_group, pipeline):
     """Build package prefix → repo name mapping from config.
 
-    For artifact group 'io/casehub' and repos ['engine', 'work', ...],
-    generates: [('io.casehub.engine.', 'engine'), ('io.casehub.work.', 'work'), ...]
+    For artifact group 'io/myorg' and repos ['engine', 'work', ...],
+    generates: [('io.myorg.engine.', 'engine'), ('io.myorg.work.', 'work'), ...]
     """
     # Check env override first
     env_map = os.environ.get('OVERUNITY_PACKAGE_MAP', '')

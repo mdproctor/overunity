@@ -28,6 +28,9 @@ def discover_modules(repo_dir):
     result = subprocess.run(
         ['bash', '-c', f'source "{provider_sh}" && provider_discover_modules "{repo_dir}"'],
         capture_output=True, text=True)
+    if result.returncode != 0 and result.stderr:
+        print(f'WARN: provider_discover_modules failed for {repo_dir}: {result.stderr.strip()}',
+              file=sys.stderr)
     return [m for m in result.stdout.strip().split('\n') if m]
 
 
@@ -209,7 +212,7 @@ def build_all_repos(pipeline):
     return sorted(repos)
 
 
-def collect_test_slices(pipeline, build_mode, repo_root=None, timing_data=None, default_build_file='pom.xml'):
+def collect_test_slices(pipeline, build_mode, repo_root=None, timing_data=None, default_build_file=''):
     """Collect test slices that should be injected into the next level.
 
     Supports three formats for test_slices:
@@ -225,6 +228,8 @@ def collect_test_slices(pipeline, build_mode, repo_root=None, timing_data=None, 
     """
     injections = {}
     if build_mode not in ('full', 'test'):
+        return injections
+    if not default_build_file:
         return injections
 
     levels = pipeline.get('levels', [])
@@ -290,8 +295,8 @@ def main():
                         help='Root directory containing repo subdirectories (for auto test_slices)')
     parser.add_argument('--timing-json', default=None,
                         help='Path to JSON with per-module timing data (repo → {module → seconds})')
-    parser.add_argument('--build-file', default='pom.xml',
-                        help='Default build file name from provider (e.g. pom.xml, package.json)')
+    parser.add_argument('--build-file', default='',
+                        help='Default build file name from provider (required for auto test_slices)')
     args = parser.parse_args()
 
     pipeline = load_pipeline(args.pipeline)

@@ -50,11 +50,16 @@ def get_provider_sh():
     return os.path.join(scripts_dir, 'providers', provider, 'provider.sh')
 
 
-def call_provider(fn_call):
+def call_provider(fn_call, fatal=False):
     provider_sh = get_provider_sh()
     result = subprocess.run(
         ['bash', '-c', f'source "{provider_sh}" && {fn_call}'],
         capture_output=True, text=True)
+    if result.returncode != 0 and result.stderr:
+        print(f'  WARN: provider call failed: {fn_call}', file=sys.stderr)
+        print(f'  {result.stderr.strip()}', file=sys.stderr)
+        if fatal:
+            sys.exit(1)
     return result.stdout
 
 
@@ -116,7 +121,8 @@ def generate_slice_file(artifact_id, name, modules, repo_dir, group_id, output_p
     try:
         content = call_provider(
             f'provider_generate_slice_file "{artifact_id}" "{name}" '
-            f'"{modules_file}" "{repo_dir}" "{group_id}"')
+            f'"{modules_file}" "{repo_dir}" "{group_id}"',
+            fatal=True)
         with open(output_path, 'w') as out:
             out.write(content)
     finally:

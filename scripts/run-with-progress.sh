@@ -84,7 +84,7 @@
 #              "OverlappingFileLockException"
 #              "Could not acquire lock"
 #              "locked by another process"
-#   Repair:  Delete .lock files from ~/.m2/repository.
+#   Repair:  Delete .lock files from the provider cache directory.
 #   Retry:   Clean locks allow normal file access.
 #
 # ── TLS / Certificate ────────────────────────────────────────────
@@ -381,7 +381,7 @@ if [ -d "$PHASE" ]; then
   YAML_LOC=$(_loc_count "$PHASE" \( -name "*.yaml" -o -name "*.yml" \) -not -path "*/target/*")
   JSON_LOC=$(_loc_count "$PHASE" -name "*.json" -not -path "*/target/*" -not -path "*/node_modules/*" -not -path "*/.yarn/*")
   TS_LOC=$(_loc_count "$PHASE" \( -name "*.ts" -o -name "*.tsx" \) -not -path "*/target/*" -not -path "*/node_modules/*" -not -path "*/.yarn/*" -not -path "*/dist/*")
-  BUILD_FILE_NAME="$(type -t provider_build_file >/dev/null 2>&1 && provider_build_file || echo 'pom.xml')"
+  BUILD_FILE_NAME="$(type -t provider_build_file >/dev/null 2>&1 && provider_build_file || echo '')"
   XML_LOC=$(_loc_count "$PHASE" -name "$BUILD_FILE_NAME")
   echo "[LOC] java_src=${JAVA_SRC:-0} java_test=${JAVA_TEST:-0} yaml=${YAML_LOC:-0} json=${JSON_LOC:-0} ts=${TS_LOC:-0} xml=${XML_LOC:-0}" >> "$LOGFILE"
 fi

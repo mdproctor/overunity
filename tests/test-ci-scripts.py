@@ -1155,7 +1155,8 @@ def run_compute_matrices(pipeline_data, build_mode='full', repo_root=None, timin
     timing_path = None
     try:
         cmd = [sys.executable, COMPUTE_MATRICES, '--pipeline', pipeline_path,
-               '--build-mode', build_mode]
+               '--build-mode', build_mode, '--build-file', 'pom.xml']
+        env = dict(os.environ, OVERUNITY_BUILD_PROVIDER='maven')
         if repo_root:
             cmd.extend(['--repo-root', repo_root])
         if timing_data:
@@ -1163,7 +1164,7 @@ def run_compute_matrices(pipeline_data, build_mode='full', repo_root=None, timin
                 json.dump(timing_data, tf)
                 timing_path = tf.name
             cmd.extend(['--timing-json', timing_path])
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=10, env=env)
         assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
         matrices_line = next(l for l in result.stdout.strip().split('\n') if l.startswith('matrices='))
         return json.loads(matrices_line.split('=', 1)[1])

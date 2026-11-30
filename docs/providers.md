@@ -42,12 +42,16 @@ Every provider must implement these 19 functions:
 | `provider_publish_artifacts` | `artifact_dir artifact_group` | `key\|path` lines | List publishable files with format-appropriate keys |
 | `provider_publish_metadata` | `artifact_dir artifact_group` | `key\|path` lines | Generate and list format-specific metadata files |
 
-Two additional functions are optional:
+Six additional functions are optional:
 
 | Function | Args | Returns | Purpose |
 |----------|------|---------|---------|
 | `provider_heal` | `classes logfile cache_path artifact_group` | Extra heal classes (stdout) | Provider-specific self-healing |
 | `provider_parse_stats` | `logfile` | JSON string | Parse build log for provider-specific stats |
+| `provider_discover_modules` | `repo_dir` | Module dirs (stdout, one per line) | List module directories from the repo's root build file |
+| `provider_module_graph` | `repo_dir group_id` | `dir\tdep1,dep2` lines (stdout) | Intra-project dependency graph using directory names |
+| `provider_generate_slice_file` | `artifact_id name modules_file repo_dir group_id` | Build file content (stdout) | Generate an aggregator build file for a test slice |
+| `provider_verify_artifacts` | `repo cache_path artifact_group` | `VERIFIED\|MISSING\|CORRUPT name` lines | Verify prior-level artifacts. Exit 0=ok, 1=corrupt, 2=missing |
 
 ## Provider Lifecycle
 
@@ -211,9 +215,12 @@ Set build commands via environment variables:
 ## Writing a New Provider
 
 Create `scripts/providers/<name>/provider.sh` and implement all 19
-required functions. Use an existing provider as a template. The 2
-optional functions (`provider_heal`, `provider_parse_stats`) add
-provider-specific self-healing and build log parsing.
+required functions. Use an existing provider as a template. The 6
+optional functions (`provider_heal`, `provider_parse_stats`,
+`provider_discover_modules`, `provider_module_graph`,
+`provider_generate_slice_file`, `provider_verify_artifacts`) add
+provider-specific self-healing, build log parsing, test slicing,
+and artifact verification.
 
 Example — a Bazel provider:
 

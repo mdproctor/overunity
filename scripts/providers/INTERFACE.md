@@ -48,6 +48,10 @@ argument breaks the override mechanism for its consumers.
 |----------|------|---------|---------|
 | `provider_heal` | `classes logfile cache_path artifact_group` | Extra heal classes (stdout only) | Provider-specific self-healing. Diagnostic messages must go to stderr; only extra class names to stdout |
 | `provider_parse_stats` | `logfile` | JSON string | Parse build log for provider-specific stats |
+| `provider_discover_modules` | `repo_dir` | Module dirs (stdout, one per line) | List module directories from the repo's root build file |
+| `provider_module_graph` | `repo_dir group_id` | `dir\tdep1,dep2` lines (stdout) | Intra-project dependency graph using directory names |
+| `provider_generate_slice_file` | `artifact_id name modules_file repo_dir group_id` | Build file content (stdout) | Generate an aggregator build file for a test slice |
+| `provider_verify_artifacts` | `repo cache_path artifact_group` | `VERIFIED\|MISSING\|CORRUPT name` lines | Verify prior-level artifacts. Exit 0=ok, 1=corrupt, 2=missing |
 
 `provider_parse_stats` returns a JSON object with any of these fields:
 

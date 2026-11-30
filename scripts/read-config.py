@@ -16,7 +16,7 @@ Outputs (shell variables):
   OVERUNITY_JAVA_VERSION        — Java version (provider-specific)
   OVERUNITY_NODE_VERSION        — Node version (provider-specific)
   OVERUNITY_BASE_MODULES        — space-separated base module dirs
-  OVERUNITY_ARTIFACT_GROUP      — artifact group path (e.g. io/casehub)
+  OVERUNITY_ARTIFACT_GROUP      — artifact group path (e.g. io/myorg)
   OVERUNITY_PIPELINE            — path to pipeline.yaml
   OVERUNITY_DASHBOARD_BACKEND   — cloudflare | github-pages | none
   OVERUNITY_DASHBOARD_URL       — dashboard worker URL (cloudflare)

@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-CACHE_PATH="${OVERUNITY_CACHE_PATH:-${M2_REPO:-$HOME/.m2/repository}}"
+CACHE_PATH="${OVERUNITY_CACHE_PATH:?ERROR: OVERUNITY_CACHE_PATH not set — check overunity.yaml build.cache-path}"
 MANIFEST="$CACHE_PATH/.cache-manifest"
 HEAL=false
 VERBOSE=false

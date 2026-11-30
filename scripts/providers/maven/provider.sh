@@ -3,7 +3,7 @@
 #
 # Two modes:
 #   1. Sourced by other scripts for provider functions
-#   2. Called directly to compute build flags (backward compat with casehub-all)
+#   2. Called directly to compute build flags (backward compat)
 #
 # Direct usage: bash scripts/providers/maven/provider.sh <build_mode> [build_args]
 #   --env    also write to GITHUB_ENV
@@ -394,7 +394,10 @@ pom = os.path.join('$repo_dir', 'pom.xml')
 if not os.path.isfile(pom):
     exit(0)
 tree = ET.parse(pom)
-for mod in tree.findall('.//m:modules/m:module', ns):
+mods = tree.findall('.//m:modules/m:module', ns)
+if not mods:
+    mods = tree.findall('.//modules/module')
+for mod in mods:
     if mod.text:
         print(mod.text)
 "

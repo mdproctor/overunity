@@ -45,7 +45,7 @@ inputs:
     description: 'Space-separated base module directories'
     default: ''
   artifact-group:
-    description: 'Artifact group path (e.g. io/casehub)'
+    description: 'Artifact group path (e.g. io/myorg)'
     default: ''
   cache-path:
     description: 'Build cache path'

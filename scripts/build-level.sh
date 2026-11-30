@@ -18,7 +18,7 @@
 #     --level "L3" \
 #     --provider "maven" \
 #     --base-modules "parent platform" \
-#     --artifact-group "io/casehub" \
+#     --artifact-group "io/myorg" \
 #     --cache-path "~/.m2/repository" \
 #     --scripts-path ".overunity/scripts" \
 #     --build-mode "compile" \
