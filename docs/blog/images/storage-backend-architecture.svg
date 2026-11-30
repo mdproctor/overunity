@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="none" stroke="#475569" stroke-width="1.5"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="none" stroke="#3b82f6" stroke-width="1.5"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" font-size="16" font-weight="600" fill="#1e293b">Storage Backend Architecture</text>
+
+  <!-- Build Phase -->
+  <rect x="20" y="50" width="200" height="130" rx="8" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+  <text x="120" y="72" text-anchor="middle" font-weight="600" fill="#166534" font-size="12">BUILD PHASE</text>
+  <text x="120" y="95" text-anchor="middle" fill="#475569" font-size="11">build-level.sh</text>
+  <text x="120" y="115" text-anchor="middle" fill="#475569" font-size="11">→ provider_parse_stats</text>
+  <text x="120" y="135" text-anchor="middle" fill="#475569" font-size="11">→ dashboard_write_phase</text>
+  <text x="120" y="158" text-anchor="middle" fill="#64748b" font-size="10" font-style="italic">real-time dashboard updates</text>
+
+  <!-- Finalize Phase -->
+  <rect x="260" y="50" width="200" height="130" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+  <text x="360" y="72" text-anchor="middle" font-weight="600" fill="#1e40af" font-size="12">FINALIZE</text>
+  <text x="360" y="95" text-anchor="middle" fill="#475569" font-size="11">dashboard_read_progress</text>
+  <text x="360" y="115" text-anchor="middle" fill="#475569" font-size="11">→ assemble-storage-payload.py</text>
+  <text x="360" y="135" text-anchor="middle" fill="#475569" font-size="11">→ storage_flush(json)</text>
+  <text x="360" y="158" text-anchor="middle" fill="#64748b" font-size="10" font-style="italic">single HTTP call, batch insert</text>
+
+  <!-- Arrow build → finalize -->
+  <line x1="220" y1="115" x2="258" y2="115" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Backend Selection -->
+  <rect x="500" y="50" width="200" height="130" rx="8" fill="#fef3c7" stroke="#fcd34d" stroke-width="1.5"/>
+  <text x="600" y="72" text-anchor="middle" font-weight="600" fill="#92400e" font-size="12">BACKEND SELECT</text>
+  <text x="600" y="100" text-anchor="middle" fill="#475569" font-size="11">overunity.yaml</text>
+  <text x="600" y="120" text-anchor="middle" fill="#475569" font-size="11">storage.backend: turso</text>
+  <text x="600" y="145" text-anchor="middle" fill="#64748b" font-size="10">→ source turso/backend.sh</text>
+  <text x="600" y="162" text-anchor="middle" fill="#64748b" font-size="10">→ curl wrappers (~5 lines each)</text>
+
+  <!-- Arrow finalize → backend -->
+  <line x1="460" y1="115" x2="498" y2="115" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Shared Turso Worker -->
+  <rect x="180" y="230" width="360" height="100" rx="8" fill="#faf5ff" stroke="#c084fc" stroke-width="1.5"/>
+  <text x="360" y="255" text-anchor="middle" font-weight="600" fill="#6b21a8" font-size="12">SHARED TURSO WORKER</text>
+  <text x="360" y="275" text-anchor="middle" fill="#475569" font-size="11">backends/turso/worker/src/index.js</text>
+
+  <!-- Routes inside Worker -->
+  <rect x="195" y="288" width="150" height="32" rx="4" fill="#f5f3ff" stroke="#c084fc" stroke-width="1"/>
+  <text x="270" y="308" text-anchor="middle" fill="#6b21a8" font-size="10">POST /storage/flush</text>
+
+  <rect x="375" y="288" width="150" height="32" rx="4" fill="#f5f3ff" stroke="#c084fc" stroke-width="1"/>
+  <text x="450" y="308" text-anchor="middle" fill="#6b21a8" font-size="10">GET /storage/builds|flaky|heal</text>
+
+  <!-- Arrow from finalize down to Worker -->
+  <line x1="360" y1="180" x2="360" y2="228" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+
+  <!-- Turso DB -->
+  <rect x="230" y="380" width="260" height="80" rx="8" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+  <text x="360" y="405" text-anchor="middle" font-weight="600" fill="#9a3412" font-size="12">TURSO (libSQL)</text>
+  <text x="360" y="425" text-anchor="middle" fill="#475569" font-size="11">builds · phases · test_failures · heal_events</text>
+  <text x="360" y="445" text-anchor="middle" fill="#64748b" font-size="10" font-style="italic">5 GB free · SQLite at the edge</text>
+
+  <!-- Arrow Worker → Turso -->
+  <line x1="360" y1="330" x2="360" y2="378" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+
+  <!-- Future dashboard routes label -->
+  <rect x="540" y="260" width="160" height="50" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="620" y="280" text-anchor="middle" fill="#64748b" font-size="10" font-style="italic">future: dashboard</text>
+  <text x="620" y="295" text-anchor="middle" fill="#64748b" font-size="10" font-style="italic">routes (same Worker)</text>
+
+  <!-- Dashed arrow from future to Worker -->
+  <line x1="540" y1="285" x2="542" y2="285" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4,3"/>
+
+  <!-- none backend label -->
+  <rect x="540" y="380" width="160" height="50" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="620" y="400" text-anchor="middle" fill="#475569" font-size="11" font-weight="600">none/backend.sh</text>
+  <text x="620" y="418" text-anchor="middle" fill="#64748b" font-size="10">flush → no-op</text>
+  <text x="620" y="433" text-anchor="middle" fill="#64748b" font-size="10">queries → []</text>
+</svg>
