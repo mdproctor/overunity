@@ -18,22 +18,13 @@
 #     Build tool resolves them from remote repos at build time. Missing = expected
 #     → warning only. Corrupt = still hard fail.
 #
-# Intra-repo module handling:
-#   Multi-module repos (e.g. desiredstate) list their own sub-modules as
-#   project-group dependencies in dependencyManagement. These are built together
-#   in the same Maven invocation, not downloaded from prior levels. We walk
-#   ALL subdirectories (not just first-level <modules>) because repos like
-#   desiredstate have nested modules (annotations/spring/) whose artifactIds
-#   wouldn't be found by only checking the root POM's <modules> list.
-#
 # Dashboard marker: writes /tmp/artifact-status.json for progress reporting.
 
 set -euo pipefail
 
 ARTIFACT_GROUP="${OVERUNITY_ARTIFACT_GROUP:-}"
-CACHE_PATH="${OVERUNITY_CACHE_PATH:-$HOME/.m2/repository}"
-ARTIFACT_DIR="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-GROUP_ID="${ARTIFACT_GROUP//\//.}"
+CACHE_PATH="${OVERUNITY_CACHE_PATH:?ERROR: OVERUNITY_CACHE_PATH not set — check overunity.yaml build.cache-path}"
+PROVIDER="${OVERUNITY_BUILD_PROVIDER:-maven}"
 RESUME="${RESUME_FROM:-}"
 MISSING=0
 CORRUPT=0
@@ -41,69 +32,23 @@ VERIFIED=0
 
 echo "=== Artifact verification (mode: ${RESUME:+resume}${RESUME:-full}) ==="
 
-PROVIDER="${OVERUNITY_BUILD_PROVIDER:-maven}"
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPTS_DIR/providers/$PROVIDER/provider.sh"
 
 for repo in "$@"; do
-  # Provider-specific dependency resolution
-  # Maven: parse pom.xml for cross-repo deps in the artifact group
-  # Other providers: skip dep verification (build itself catches missing deps)
-  deps=""
-  if [ "$PROVIDER" = "maven" ] || [ "$PROVIDER" = "gradle" ]; then
-    build_file="$repo/pom.xml"
-    [ -f "$build_file" ] || continue
+  output=$(provider_verify_artifacts "$repo" "$CACHE_PATH" "$ARTIFACT_GROUP" 2>/dev/null) || true
 
-    deps=$(python3 -c "
-import xml.etree.ElementTree as ET, os
-ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
-try:
-    tree = ET.parse('$build_file')
-    own_modules = set()
-    for root, dirs, files in os.walk('$repo'):
-        if 'pom.xml' in files and root != '$repo':
-            try:
-                mtree = ET.parse(os.path.join(root, 'pom.xml'))
-                aid = mtree.find('m:artifactId', ns)
-                if aid is not None and aid.text:
-                    own_modules.add(aid.text)
-            except: pass
-    for dep in tree.findall('.//m:dependencies/m:dependency', ns):
-        g = dep.find('m:groupId', ns)
-        a = dep.find('m:artifactId', ns)
-        if g is not None and a is not None and g.text == '$GROUP_ID':
-            if a.text not in own_modules:
-                print(a.text)
-except: pass
-" 2>/dev/null)
-  else
-    continue
-  fi
-
-  for artifact in $deps; do
-    dir="$ARTIFACT_DIR/$artifact"
-    if [ ! -d "$dir" ]; then
-      echo "  MISSING: $artifact (needed by $repo)"
-      MISSING=$((MISSING + 1))
-      continue
-    fi
-
-    jar=$(find "$dir" -name "*.jar" -not -name "*-sources.jar" -not -name "*-javadoc.jar" | head -1)
-    if [ -z "$jar" ]; then
-      echo "  MISSING JAR: $artifact (directory exists but no JAR)"
-      MISSING=$((MISSING + 1))
-      continue
-    fi
-
-    # ZIP magic number check — catches corrupt downloads (truncated, empty
-    # central directory) before Maven tries to read the JAR as a classpath entry.
-    magic=$(xxd -l4 -p "$jar" 2>/dev/null || echo "")
-    if [ "$magic" != "504b0304" ]; then
-      echo "  CORRUPT: $artifact ($jar)"
-      CORRUPT=$((CORRUPT + 1))
-      continue
-    fi
-
-    VERIFIED=$((VERIFIED + 1))
-  done
+  while IFS= read -r line; do
+    case "$line" in
+      VERIFIED*) VERIFIED=$((VERIFIED + 1)) ;;
+      MISSING*)
+        echo "  $line (needed by $repo)"
+        MISSING=$((MISSING + 1)) ;;
+      CORRUPT*)
+        echo "  $line (in $repo)"
+        CORRUPT=$((CORRUPT + 1)) ;;
+    esac
+  done <<< "$output"
 done
 
 echo "  verified=$VERIFIED missing=$MISSING corrupt=$CORRUPT"
@@ -116,19 +61,11 @@ fi
 
 echo '{"verified":false,"missing":'$MISSING',"corrupt":'$CORRUPT'}' > /tmp/artifact-status.json
 
-# Corrupt artifacts always block — Maven will fail with ZipException anyway,
-# and the error from here is clearer than a compiler error 5 minutes later.
 if [ "$CORRUPT" -gt 0 ]; then
   echo "::error::Artifact verification failed: $MISSING missing, $CORRUPT corrupt"
   echo "::error::Corrupt artifacts will cause build failures."
   exit 1
 fi
 
-# Missing artifacts: in resume mode, build tool resolves from remote repos
-# at build time. In full build mode, missing means the upload/download chain
-# between levels is broken.
-# Missing artifacts are non-fatal — build tool re-resolves from remote repos.
-# Full builds may have missing due to: corrupt artifact self-healing (deleted
-# and awaiting re-resolve), download-artifact merge issues, or upload truncation.
 echo "::warning::$MISSING artifacts missing — build tool will attempt remote resolution"
 exit 0

@@ -15,27 +15,20 @@ import json
 import os
 import sys
 import argparse
-import xml.etree.ElementTree as ET
+import subprocess
 
-POM_NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
 SLICE_LABELS = 'abcdefghijklmnopqrstuvwxyz'
 
 
-def parse_modules(repo_dir):
-    """Parse <module> entries from a repo's root pom.xml."""
-    pom_path = os.path.join(repo_dir, 'pom.xml')
-    if not os.path.isfile(pom_path):
-        return []
-    tree = ET.parse(pom_path)
-    modules = []
-    for mod in tree.findall('.//m:modules/m:module', POM_NS):
-        if mod.text:
-            modules.append(mod.text)
-    if not modules:
-        for mod in tree.findall('.//modules/module'):
-            if mod.text:
-                modules.append(mod.text)
-    return modules
+def discover_modules(repo_dir):
+    """Call provider_discover_modules to list repo modules."""
+    provider = os.environ.get('OVERUNITY_BUILD_PROVIDER', 'maven')
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    provider_sh = os.path.join(scripts_dir, 'providers', provider, 'provider.sh')
+    result = subprocess.run(
+        ['bash', '-c', f'source "{provider_sh}" && provider_discover_modules "{repo_dir}"'],
+        capture_output=True, text=True)
+    return [m for m in result.stdout.strip().split('\n') if m]
 
 
 def has_tests(repo_dir, module):
@@ -71,7 +64,7 @@ def auto_distribute_test_slices(repo_dir, repo_name, n_slices, pin=None, timing_
 
     Returns list of dicts: [{'name': 'repo-tests-a', 'modules': 'mod1,mod2'}, ...]
     """
-    all_modules = parse_modules(repo_dir)
+    all_modules = discover_modules(repo_dir)
     test_modules = [m for m in all_modules if has_tests(repo_dir, m)]
 
     if not test_modules:
