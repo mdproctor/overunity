@@ -372,12 +372,56 @@ jobs:
               echo "::notice::No failed jobs found at $LEVEL in previous run — rebuilding all"
             fi
           fi
+      - name: Extract timing data for slice rebalancing
+        id: timing
+        if: needs.read-config.outputs.dashboard-url != ''
+        run: |
+          python3 -c "
+          import json, sys
+          try:
+              data = json.load(open('/tmp/old-progress.json'))
+          except Exception:
+              sys.exit(0)
+          current = data.get('current', {})
+          history = data.get('history', [])
+          source = None
+          if current.get('phases'):
+              has_timing = any(p.get('all_module_times') for p in current['phases'])
+              if has_timing:
+                  source = current
+          if not source:
+              for entry in history:
+                  if any(p.get('all_module_times') for p in entry.get('phases', [])):
+                      source = entry
+                      break
+          if not source:
+              sys.exit(0)
+          import re
+          def to_dir_name(display_name):
+              s = display_name.strip().lower()
+              s = re.sub(r'[^a-z0-9]+', '-', s)
+              return s.strip('-')
+          timing = {}
+          for phase in source.get('phases', []):
+              mt = phase.get('all_module_times')
+              if mt:
+                  timing[phase['name']] = {to_dir_name(k): v for k, v in mt.items()}
+          if timing:
+              with open('/tmp/timing-data.json', 'w') as f:
+                  json.dump(timing, f)
+              print(f'::notice::Extracted timing data for {len(timing)} phase(s)')
+          "
+        continue-on-error: true
       - name: Compute matrices from pipeline.yaml
         id: matrices
         run: |
           pip install --user pyyaml 2>&1 || true
           RESUME_REPOS="${{ inputs.resume_repos || steps.detect-failed.outputs.repos }}"
-          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" >> "$GITHUB_OUTPUT"
+          TIMING_ARG=""
+          if [ -f /tmp/timing-data.json ]; then
+            TIMING_ARG="--timing-json /tmp/timing-data.json"
+          fi
+          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" $TIMING_ARG >> "$GITHUB_OUTPUT"
       - name: Compute build flags
         id: flags
         run: |

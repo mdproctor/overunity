@@ -546,7 +546,92 @@ if os.path.exists(WORKFLOW_PATH):
             'strip step should use provider_artifact_paths for generic artifact location'
 
 
-# ── Category 8: Sparse checkout completeness ──────────────────────
+# ── Category 8: Timing data for slice rebalancing ────────────────
+
+    @test('config: has timing extraction step before compute-matrices')
+    def _():
+        config = workflow['jobs'].get('config', {})
+        steps = config.get('steps', [])
+        step_names = [s.get('name', '') for s in steps]
+        timing_idx = next((i for i, n in enumerate(step_names) if 'timing' in n.lower()), None)
+        matrices_idx = next((i for i, n in enumerate(step_names) if 'compute matrices' in n.lower()), None)
+        assert timing_idx is not None, 'config job missing timing extraction step'
+        assert matrices_idx is not None, 'config job missing compute matrices step'
+        assert timing_idx < matrices_idx, 'timing extraction must come before compute matrices'
+
+    @test('config: compute-matrices passes --timing-json when available')
+    def _():
+        config = workflow['jobs'].get('config', {})
+        matrices_step = next((s for s in config.get('steps', [])
+                             if 'compute matrices' in s.get('name', '').lower()), None)
+        assert matrices_step, 'compute matrices step not found'
+        run_text = str(matrices_step.get('run', ''))
+        assert '--timing-json' in run_text, \
+            'compute-matrices should pass --timing-json when timing data is available'
+
+    @test('config: timing step extracts all_module_times from progress')
+    def _():
+        config = workflow['jobs'].get('config', {})
+        timing_step = next((s for s in config.get('steps', [])
+                           if 'timing' in s.get('name', '').lower()), None)
+        assert timing_step, 'timing extraction step not found'
+        run_text = str(timing_step.get('run', ''))
+        assert 'all_module_times' in run_text, \
+            'timing step should extract all_module_times from dashboard progress'
+
+    @test('config: timing extraction normalizes display names to directory names')
+    def _():
+        config = workflow['jobs'].get('config', {})
+        timing_step = next((s for s in config.get('steps', [])
+                           if 'timing' in s.get('name', '').lower()), None)
+        assert timing_step, 'timing extraction step not found'
+        run_text = str(timing_step.get('run', ''))
+        assert 'to_dir_name' in run_text, \
+            'timing step should normalize Maven display names to directory-style slugs'
+
+    @test('config: timing extraction produces directory-style keys from display names')
+    def _():
+        with tempfile.TemporaryDirectory() as tmpdir:
+            progress = {
+                'current': {'phases': [
+                    {'name': 'engine', 'status': 'success',
+                     'all_module_times': {'Engine Core': 45.2, 'Engine API': 12.3}},
+                    {'name': 'work', 'status': 'success',
+                     'all_module_times': {'Work Services': 30.0}},
+                ]},
+                'history': []
+            }
+            progress_path = os.path.join(tmpdir, 'old-progress.json')
+            output_path = os.path.join(tmpdir, 'timing-data.json')
+            with open(progress_path, 'w') as f:
+                json.dump(progress, f)
+            config = workflow['jobs'].get('config', {})
+            timing_step = next((s for s in config.get('steps', [])
+                               if 'timing' in s.get('name', '').lower()), None)
+            run_text = timing_step.get('run', '')
+            python_start = run_text.index('python3 -c "') + len('python3 -c "')
+            python_end = run_text.rindex('"')
+            script = run_text[python_start:python_end]
+            import textwrap
+            script = textwrap.dedent(script)
+            script = script.replace('/tmp/old-progress.json', progress_path)
+            script = script.replace('/tmp/timing-data.json', output_path)
+            result = subprocess.run(
+                ['python3', '-c', script],
+                capture_output=True, text=True, timeout=10)
+            assert result.returncode == 0, f'timing extraction failed: {result.stderr}'
+            assert os.path.exists(output_path), 'timing-data.json not created'
+            with open(output_path) as f:
+                timing = json.load(f)
+            assert 'engine' in timing, f'missing engine phase, got: {list(timing.keys())}'
+            assert 'engine-core' in timing['engine'], \
+                f'expected normalized key "engine-core", got: {list(timing["engine"].keys())}'
+            assert 'engine-api' in timing['engine'], \
+                f'expected normalized key "engine-api", got: {list(timing["engine"].keys())}'
+            assert timing['engine']['engine-core'] == 45.2
+
+
+# ── Category 9: Sparse checkout completeness ──────────────────────
 
     @test('config: sparse checkout includes all referenced scripts')
     def _():
