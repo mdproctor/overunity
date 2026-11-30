@@ -67,7 +67,10 @@ for root, dirs, files in os.walk(artifact_dir):
 " 2>/dev/null)
 
   # Generate maven-metadata.xml for SNAPSHOT resolution
-  python3 -c "
+  while IFS='|' read -r key local_path; do
+    publish_upload "$key" "$local_path"
+    UPLOADED=$((UPLOADED + 1))
+  done < <(python3 -c "
 import os, re
 from datetime import datetime, timezone
 
@@ -111,10 +114,7 @@ for artifact_name in os.listdir(artifact_dir):
         with open(meta_path, 'w') as mf:
             mf.write(metadata)
         print(f'maven/{group_last}/{artifact_name}/{version}/maven-metadata.xml|{meta_path}')
-" 2>/dev/null | while IFS='|' read -r key local_path; do
-    publish_upload "$key" "$local_path"
-    UPLOADED=$((UPLOADED + 1))
-  done
+" 2>/dev/null)
 fi
 
 echo "==> Uploaded $UPLOADED files"

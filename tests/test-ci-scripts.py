@@ -1665,6 +1665,18 @@ def _():
         'provider_clear_resolution_cache must be called before build execution'
 
 
+@test('publish: no pipe-to-while subshell pattern in publish-packages.sh')
+def _():
+    publish_path = os.path.join(REPO_ROOT, 'scripts', 'publish-packages.sh')
+    with open(publish_path) as f:
+        lines = f.readlines()
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if '| while' in stripped and 'read' in stripped:
+            assert False, \
+                f'line {i+1}: pipe-to-while loses variable updates in subshell — use process substitution'
+
+
 @test('maven: provider_clear_resolution_cache clears .lastUpdated files')
 def _():
     with tempfile.TemporaryDirectory() as tmpdir:
