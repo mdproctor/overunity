@@ -1784,6 +1784,64 @@ def _():
             'non-.lastUpdated files should be preserved'
 
 
+# ── Publish provider tests ────────────────────────────────────────
+
+@test('maven: provider_publish_artifacts lists jars and poms with maven/ prefix')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        version_dir = os.path.join(tmpdir, 'myartifact', '1.0-SNAPSHOT')
+        os.makedirs(version_dir)
+        for name in ['myartifact-1.0-SNAPSHOT.jar', 'myartifact-1.0-SNAPSHOT.pom',
+                      'myartifact-1.0-SNAPSHOT-sources.jar', '_remote.repositories']:
+            open(os.path.join(version_dir, name), 'w').close()
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && provider_publish_artifacts "{tmpdir}" "io/myorg"'],
+            capture_output=True, text=True, timeout=10, cwd=REPO_ROOT)
+        assert result.returncode == 0, f'provider_publish_artifacts failed: {result.stderr}'
+        lines = [l for l in result.stdout.strip().split('\n') if l]
+        assert len(lines) == 3, f'expected 3 files (jar, pom, sources jar), got {len(lines)}: {lines}'
+        keys = [l.split('|')[0] for l in lines]
+        assert all(k.startswith('maven/') for k in keys), f'all keys should start with maven/: {keys}'
+        paths = [l.split('|')[1] for l in lines]
+        assert all(os.path.isfile(p) for p in paths), 'all paths should be valid files'
+
+
+@test('maven: provider_publish_metadata generates snapshotVersions in metadata XML')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        version_dir = os.path.join(tmpdir, 'myartifact', '1.0-SNAPSHOT')
+        os.makedirs(version_dir)
+        for name in ['myartifact-1.0-SNAPSHOT.jar', 'myartifact-1.0-SNAPSHOT.pom',
+                      'myartifact-1.0-SNAPSHOT-sources.jar']:
+            open(os.path.join(version_dir, name), 'w').close()
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && provider_publish_metadata "{tmpdir}" "io/myorg"'],
+            capture_output=True, text=True, timeout=10, cwd=REPO_ROOT)
+        assert result.returncode == 0, f'provider_publish_metadata failed: {result.stderr}'
+        lines = [l for l in result.stdout.strip().split('\n') if l]
+        assert len(lines) >= 1, f'expected at least 1 metadata file, got {len(lines)}'
+        version_meta = os.path.join(version_dir, 'maven-metadata.xml')
+        assert os.path.exists(version_meta), 'maven-metadata.xml not generated in version dir'
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(version_meta)
+        root = tree.getroot()
+        versioning = root.find('versioning')
+        assert versioning is not None, 'missing <versioning>'
+        sv = versioning.find('snapshotVersions')
+        assert sv is not None, 'missing <snapshotVersions> block'
+        entries = sv.findall('snapshotVersion')
+        assert len(entries) == 3, f'expected 3 snapshotVersion entries (jar, pom, sources jar), got {len(entries)}'
+        extensions = {(e.findtext('extension'), e.findtext('classifier') or '') for e in entries}
+        assert ('jar', '') in extensions, 'missing jar entry without classifier'
+        assert ('pom', '') in extensions, 'missing pom entry'
+        assert ('jar', 'sources') in extensions, 'missing sources jar entry'
+        for e in entries:
+            assert e.findtext('value'), 'snapshotVersion missing <value>'
+            assert e.findtext('updated'), 'snapshotVersion missing <updated>'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

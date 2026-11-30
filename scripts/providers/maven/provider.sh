@@ -253,6 +253,107 @@ print(json.dumps(stats))
 " 2>/dev/null || echo '{}'
 }
 
+# ── Publish functions ────────────────────────────────────────────────
+
+provider_publish_artifacts() {
+  local artifact_dir="$1"
+  local artifact_group="$2"
+  python3 -c "
+import os
+artifact_dir = '$artifact_dir'
+artifact_group = '$artifact_group'
+for root, dirs, files in os.walk(artifact_dir):
+    for f in files:
+        if f.endswith(('.jar', '.pom', '.xml', '.module')):
+            full = os.path.join(root, f)
+            rel = os.path.relpath(full, os.path.dirname(artifact_dir))
+            print(f'maven/{rel}|{full}')
+" 2>/dev/null
+}
+
+provider_publish_metadata() {
+  local artifact_dir="$1"
+  local artifact_group="$2"
+  python3 -c "
+import os, re
+from datetime import datetime, timezone
+
+artifact_dir = '$artifact_dir'
+artifact_group = '$artifact_group'
+group_id = artifact_group.replace('/', '.') if artifact_group else ''
+group_last = artifact_group.rsplit('/', 1)[-1] if artifact_group else ''
+now = datetime.now(timezone.utc)
+ts = now.strftime('%Y%m%d.%H%M%S')
+updated = now.strftime('%Y%m%d%H%M%S')
+
+for artifact_name in sorted(os.listdir(artifact_dir)):
+    artifact_path = os.path.join(artifact_dir, artifact_name)
+    if not os.path.isdir(artifact_path):
+        continue
+    for version in sorted(os.listdir(artifact_path)):
+        version_path = os.path.join(artifact_path, version)
+        if not os.path.isdir(version_path) or 'SNAPSHOT' not in version:
+            continue
+        base_version = version
+        jars = [f for f in os.listdir(version_path)
+                if f.endswith('.jar')
+                and not f.endswith('-sources.jar')
+                and not f.endswith('-javadoc.jar')]
+        if not jars:
+            continue
+        build_num = 1
+        for j in jars:
+            m = re.search(r'-(\d+)\.jar$', j)
+            if m:
+                build_num = max(build_num, int(m.group(1)))
+        snapshot_version = base_version.replace('-SNAPSHOT', '') + '-' + ts + '-' + str(build_num)
+
+        sv_entries = ''
+        for f_name in sorted(os.listdir(version_path)):
+            if not f_name.startswith(artifact_name):
+                continue
+            ext_match = re.search(r'\.(jar|pom|module)$', f_name)
+            if not ext_match:
+                continue
+            ext = ext_match.group(1)
+            classifier = ''
+            prefix = artifact_name + '-' + base_version
+            if f_name.startswith(prefix):
+                after = f_name[len(prefix):]
+                cm = re.match(r'-([a-zA-Z][\w-]*)\.{}$'.format(re.escape(ext)), after)
+                if cm:
+                    classifier = cm.group(1)
+            classifier_xml = f'<classifier>{classifier}</classifier>' if classifier else ''
+            sv_entries += '''
+      <snapshotVersion>
+        {}<extension>{}</extension>
+        <value>{}</value>
+        <updated>{}</updated>
+      </snapshotVersion>'''.format(classifier_xml, ext, snapshot_version, updated)
+
+        metadata = '''<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<metadata modelVersion=\"1.1.0\">
+  <groupId>{}</groupId>
+  <artifactId>{}</artifactId>
+  <version>{}</version>
+  <versioning>
+    <snapshot>
+      <timestamp>{}</timestamp>
+      <buildNumber>{}</buildNumber>
+    </snapshot>
+    <lastUpdated>{}</lastUpdated>
+    <snapshotVersions>{}
+    </snapshotVersions>
+  </versioning>
+</metadata>
+'''.format(group_id, artifact_name, base_version, ts, build_num, updated, sv_entries)
+        meta_path = os.path.join(version_path, 'maven-metadata.xml')
+        with open(meta_path, 'w') as mf:
+            mf.write(metadata)
+        print(f'maven/{group_last}/{artifact_name}/{version}/maven-metadata.xml|{meta_path}')
+" 2>/dev/null
+}
+
 # ── Direct invocation (compute build flags) ──────────────────────────
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
