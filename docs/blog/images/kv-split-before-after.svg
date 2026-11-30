@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340">
+  <style>
+    text { font-family: -apple-system, system-ui, sans-serif; }
+    .title { font-size: 14px; font-weight: 600; fill: #1a1a2e; }
+    .label { font-size: 12px; fill: #4a4a6a; }
+    .size { font-size: 11px; fill: #888; font-style: italic; }
+    .key { font-size: 13px; font-weight: 600; fill: #fff; }
+    .arrow { stroke: #666; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    .note { font-size: 10px; fill: #666; }
+  </style>
+  <defs>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#666"/>
+    </marker>
+  </defs>
+
+  <!-- Before -->
+  <text x="160" y="24" text-anchor="middle" class="title">Before</text>
+  <rect x="40" y="40" width="240" height="140" rx="6" fill="#e8e0f0" stroke="#7c5cbf" stroke-width="1.5"/>
+  <rect x="55" y="52" width="210" height="24" rx="4" fill="#7c5cbf"/>
+  <text x="160" y="68" text-anchor="middle" class="key">progress</text>
+  <text x="70" y="100" class="label">current { phases, run_id... }</text>
+  <text x="70" y="118" class="label">history [ ...30 entries... ]</text>
+  <text x="70" y="136" class="label">_archives []</text>
+  <text x="160" y="168" text-anchor="middle" class="size">~700 KB — parsed on every phase merge</text>
+
+  <text x="160" y="210" text-anchor="middle" class="note">72 merges/build × full parse = CPU pressure</text>
+  <text x="160" y="225" text-anchor="middle" class="note">No events (stripped to save writes)</text>
+
+  <!-- Arrow -->
+  <line x1="320" y1="110" x2="370" y2="110" class="arrow"/>
+
+  <!-- After -->
+  <text x="540" y="24" text-anchor="middle" class="title">After</text>
+
+  <rect x="400" y="40" width="280" height="90" rx="6" fill="#e0f0e8" stroke="#4caf50" stroke-width="1.5"/>
+  <rect x="415" y="52" width="250" height="24" rx="4" fill="#4caf50"/>
+  <text x="540" y="68" text-anchor="middle" class="key">current</text>
+  <text x="425" y="92" class="label">phases, run_id, events[]</text>
+  <text x="540" y="118" text-anchor="middle" class="size">~30 KB — fast parse</text>
+
+  <rect x="400" y="150" width="280" height="80" rx="6" fill="#e0e8f0" stroke="#2196f3" stroke-width="1.5"/>
+  <rect x="415" y="162" width="250" height="24" rx="4" fill="#2196f3"/>
+  <text x="540" y="178" text-anchor="middle" class="key">history</text>
+  <text x="425" y="202" class="label">entries[], _archives[]</text>
+  <text x="540" y="218" text-anchor="middle" class="size">~700 KB — read on GET + finalize only</text>
+
+  <text x="540" y="260" text-anchor="middle" class="note">Phase merges: 30 KB parse (was 700 KB)</text>
+  <text x="540" y="275" text-anchor="middle" class="note">Events embedded — zero additional KV writes</text>
+  <text x="540" y="290" text-anchor="middle" class="note">Budget: 76 writes/build (was 74)</text>
+</svg>
