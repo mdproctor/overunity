@@ -27,7 +27,7 @@
 #     --build-extra "" \
 #     --test-only "false" \
 #     --skip-tests "false" \
-#     [--pom-overrides '{}']
+#     [--build-file-overrides '{}']
 
 set -euo pipefail
 
@@ -48,13 +48,13 @@ while [ $# -gt 0 ]; do
     --build-extra) BUILD_EXTRA="$2"; shift 2 ;;
     --test-only) TEST_ONLY="$2"; shift 2 ;;
     --skip-tests) SKIP_TESTS="$2"; shift 2 ;;
-    --pom-overrides) POM_OVERRIDES="$2"; shift 2 ;;
+    --build-file-overrides) BUILD_FILE_OVERRIDES="$2"; shift 2 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
 
 CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
-POM_OVERRIDES="${POM_OVERRIDES:-{}}"
+BUILD_FILE_OVERRIDES="${BUILD_FILE_OVERRIDES:-{}}"
 
 # Timing breakdown — capture wall-clock seconds at each lifecycle boundary
 TIMING_LEVEL_START=$(date +%s)
@@ -63,8 +63,8 @@ TIMING_LEVEL_START=$(date +%s)
 export OVERUNITY_ARTIFACT_GROUP="${ARTIFACT_GROUP:-}"
 export OVERUNITY_CACHE_PATH="$CACHE_PATH"
 export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
-export MVN_COMMON="$BUILD_FLAGS"
-export MAVEN_ARGS="$BUILD_ARGS"
+export OVERUNITY_BUILD_FLAGS="$BUILD_FLAGS"
+export OVERUNITY_BUILD_EXTRA="$BUILD_ARGS"
 
 # Source provider
 source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
@@ -144,8 +144,8 @@ TIMING_BUILD_START=$(date +%s)
 
 for repo in $REPOS; do
   BF="$repo/$BUILD_FILE"
-  if [ "$POM_OVERRIDES" != "{}" ]; then
-    OVERRIDE=$(echo "$POM_OVERRIDES" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('$repo',''))" 2>/dev/null || true)
+  if [ "$BUILD_FILE_OVERRIDES" != "{}" ]; then
+    OVERRIDE=$(echo "$BUILD_FILE_OVERRIDES" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('$repo',''))" 2>/dev/null || true)
     if [ -n "$OVERRIDE" ]; then BF="$OVERRIDE"; fi
   fi
 
@@ -161,7 +161,7 @@ for repo in $REPOS; do
     BUILD_CMD=$(provider_build_cmd "$repo" "$BF")
   fi
 
-  bash "$SCRIPTS_PATH/run-with-progress.sh" --parallel "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $MVN_COMMON $MAVEN_ARGS $BUILD_EXTRA
+  bash "$SCRIPTS_PATH/run-with-progress.sh" --parallel "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA $BUILD_EXTRA
 done
 
 TIMING_BUILD_END=$(date +%s)

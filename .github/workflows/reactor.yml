@@ -237,7 +237,6 @@ jobs:
         run: |
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
-          echo "warm_cmd=$(provider_warm_cache_cmd)" >> $GITHUB_OUTPUT
           echo "build_file=$(provider_build_file)" >> $GITHUB_OUTPUT
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
@@ -261,16 +260,18 @@ jobs:
           echo "Cache MISS — downloading dependencies..."
           export OVERUNITY_BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
           provider_install_base
-          WARM_CMD="${{ steps.provider.outputs.warm_cmd }}"
           BUILD_FILE="${{ steps.provider.outputs.build_file }}"
           PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
-          FIRST_BASE=$(echo "$OVERUNITY_BASE_MODULES" | awk '{print $1}')
-          if [ -n "$FIRST_BASE" ] && [ -n "$WARM_CMD" ] && [ -f "$FIRST_BASE/$BUILD_FILE" ]; then
-            $WARM_CMD -f "$FIRST_BASE/$BUILD_FILE" --batch-mode -ntp 2>/dev/null || true
+          INIT_CMD=$(provider_warm_cache_init)
+          if [ -n "$INIT_CMD" ]; then
+            eval "$INIT_CMD" 2>/dev/null || true
           fi
-          for repo in $(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in _s])))))"); do
+          for repo in $(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in (_s['repos'] if isinstance(_s,dict) else _s)])))))"); do
             if [ -f "$repo/$BUILD_FILE" ]; then
-              ( $WARM_CMD -f "$repo/$BUILD_FILE" --batch-mode -ntp -q 2>/dev/null || true; echo "  ✓ $repo" ) &
+              WARM_CMD=$(provider_warm_cache_repo "$repo" "$repo/$BUILD_FILE")
+              if [ -n "$WARM_CMD" ]; then
+                ( eval "$WARM_CMD" 2>/dev/null || true; echo "  ✓ $repo" ) &
+              fi
             fi
           done
           wait
@@ -651,7 +652,7 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L1" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L1" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --build-file-overrides '${{ matrix.build_file_overrides || '{}' }}'
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
@@ -734,7 +735,7 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L2" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L2" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --build-file-overrides '${{ matrix.build_file_overrides || '{}' }}'
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
@@ -817,7 +818,7 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L3" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L3" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --build-file-overrides '${{ matrix.build_file_overrides || '{}' }}'
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
@@ -900,7 +901,7 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L4" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L4" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --build-file-overrides '${{ matrix.build_file_overrides || '{}' }}'
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
@@ -983,7 +984,7 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L5" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L5" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --build-file-overrides '${{ matrix.build_file_overrides || '{}' }}'
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
@@ -1066,7 +1067,7 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L6" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L6" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --build-file-overrides '${{ matrix.build_file_overrides || '{}' }}'
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
@@ -1149,7 +1150,7 @@ jobs:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L7" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.maven_extra || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --pom-overrides '${{ matrix.pom_overrides || '{}' }}'
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "L7" --provider "${{ needs.read-config.outputs.build-provider }}" --base-modules "${{ needs.read-config.outputs.base-modules }}" --artifact-group "${{ needs.read-config.outputs.artifact-group }}" --cache-path "${{ needs.read-config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ needs.config.outputs.build-flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --build-file-overrides '${{ matrix.build_file_overrides || '{}' }}'
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4

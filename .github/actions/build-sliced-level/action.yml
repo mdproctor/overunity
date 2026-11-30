@@ -154,8 +154,8 @@ runs:
     - name: Build
       shell: bash
       env:
-        MVN_COMMON: ${{ inputs.build-flags }}
-        MAVEN_ARGS: ${{ inputs.build-args }}
+        OVERUNITY_BUILD_FLAGS: ${{ inputs.build-flags }}
+        OVERUNITY_BUILD_EXTRA: ${{ inputs.build-args }}
         GH_TOKEN: ${{ inputs.gh-token }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         GH_PACKAGES_TOKEN: ${{ inputs.github-token }}
@@ -170,9 +170,9 @@ runs:
           SKIP_FLAG="-DskipTests"
         fi
         if [ "${{ inputs.mode }}" = "base" ]; then
-          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-base.xml $MVN_COMMON $MAVEN_ARGS
+          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-base.xml $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA
         else
-          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-slice-${{ inputs.slice }}.xml $MVN_COMMON $MAVEN_ARGS
+          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-slice-${{ inputs.slice }}.xml $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA
         fi
 
     - name: Upload artifacts

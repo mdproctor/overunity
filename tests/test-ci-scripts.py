@@ -156,11 +156,11 @@ def _():
                 assert expected in names, f'object stack name {expected} not in phases'
 
 
-@test('init: no garbage names (repos/name/maven_extra)')
+@test('init: no garbage names (repos/name/extra_args)')
 def _():
     data = run_init()
     names = [p['name'] for p in data['current']['phases']]
-    for bad in ['repos', 'name', 'maven_extra']:
+    for bad in ['repos', 'name', 'extra_args']:
         assert bad not in names, f'garbage phase name "{bad}" found'
 
 
@@ -655,7 +655,7 @@ if os.path.exists(WORKFLOW_PATH):
 @test('cross: pipeline_phases() in update-progress.sh handles object stacks')
 def _():
     """The pipeline_phases() bash function iterates stacks raw. If object stacks
-    (dicts) aren't handled, it yields dict keys like 'repos', 'name', 'maven_extra'
+    (dicts) aren't handled, it yields dict keys like 'repos', 'name', 'extra_args'
     instead of the actual phase name."""
     update_progress_path = os.path.join(SCRIPT_DIR, 'update-progress.sh')
     if not os.path.exists(update_progress_path):
@@ -687,7 +687,7 @@ for lv in p['levels']:
             capture_output=True, text=True, timeout=5)
         if result.returncode == 0:
             names = result.stdout.strip().split('\n')
-            for bad in ['repos', 'name', 'maven_extra']:
+            for bad in ['repos', 'name', 'extra_args']:
                 assert bad not in names, \
                     f'pipeline_phases() produces garbage name "{bad}" from object stacks'
 
@@ -713,47 +713,47 @@ def _():
     assert not dupes, f'JOB_RESULTS has duplicate keys: {dupes}'
 
 
-@test('cross: level jobs pass build-extra when pipeline has maven_extra')
+@test('cross: level jobs pass build-extra when pipeline has extra-args')
 def _():
-    """If pipeline.yaml defines maven_extra for a level, the workflow job
-    must pass it through to the composite action as build-extra."""
+    """If pipeline.yaml defines extra-args for a level, the workflow job
+    must pass it through via build-level.sh --build-extra."""
     if not os.path.exists(WORKFLOW_PATH):
         return
     for level in pipeline['levels']:
         level_id = level['id']
-        has_maven_extra = bool(level.get('maven_extra'))
-        has_object_maven_extra = any(isinstance(s, dict) and s.get('maven_extra')
-                                    for s in level.get('stacks', []))
-        if has_maven_extra or has_object_maven_extra:
+        has_extra_args = bool(level.get('extra-args'))
+        has_object_extra_args = any(isinstance(s, dict) and s.get('extra-args')
+                                   for s in level.get('stacks', []))
+        if has_extra_args or has_object_extra_args:
             job_key = f'level{level_id[1:]}'
             job = workflow['jobs'].get(job_key, {})
             steps = job.get('steps', [])
-            composite_step = next((s for s in steps if '.github/actions/build-level' in str(s.get('uses', ''))), None)
-            if composite_step:
-                with_block = composite_step.get('with', {})
-                has_extra = 'build-extra' in with_block or 'maven-extra' in with_block or 'maven_extra' in with_block
+            build_steps = [s for s in steps if 'build-level.sh' in str(s.get('run', ''))]
+            if build_steps:
+                run_text = str(build_steps[0].get('run', ''))
+                has_extra = 'build-extra' in run_text or 'extra_args' in run_text
                 assert has_extra, \
-                    f'{level_id} has maven_extra in pipeline.yaml but job {job_key} does not pass build-extra to composite action'
+                    f'{level_id} has extra-args in pipeline.yaml but job {job_key} does not pass build-extra'
 
 
-@test('cross: level jobs pass pom-overrides when pipeline has pom')
+@test('cross: level jobs pass build-file-overrides when pipeline has build-file')
 def _():
-    """If pipeline.yaml defines pom overrides for a level, the workflow job
-    must pass pom-overrides through."""
+    """If pipeline.yaml defines build-file overrides for a level, the workflow job
+    must pass build-file-overrides through."""
     if not os.path.exists(WORKFLOW_PATH):
         return
     for level in pipeline['levels']:
         level_id = level['id']
-        if level.get('pom'):
+        if level.get('build-file'):
             job_key = f'level{level_id[1:]}'
             job = workflow['jobs'].get(job_key, {})
             steps = job.get('steps', [])
-            composite_step = next((s for s in steps if '.github/actions/build-level' in str(s.get('uses', ''))), None)
-            if composite_step:
-                with_block = composite_step.get('with', {})
-                has_pom = 'pom-overrides' in with_block or 'pom_overrides' in with_block
-                assert has_pom, \
-                    f'{level_id} has pom overrides in pipeline.yaml but job {job_key} does not pass pom-overrides'
+            build_steps = [s for s in steps if 'build-level.sh' in str(s.get('run', ''))]
+            if build_steps:
+                run_text = str(build_steps[0].get('run', ''))
+                has_bf = 'build-file-overrides' in run_text or 'build_file_overrides' in run_text
+                assert has_bf, \
+                    f'{level_id} has build-file overrides in pipeline.yaml but job {job_key} does not pass build-file-overrides'
 
 
 @test('cross: all pipeline repos appear in publish.yaml')
@@ -1194,7 +1194,7 @@ def _():
         assert len(test_entries) == 2, f'expected 2 test slice entries, got {len(test_entries)}: {test_entries}'
         all_modules = set()
         for e in test_entries:
-            mods = e['maven_extra'].replace('-pl ', '').split(',')
+            mods = e['extra_args'].replace('-pl ', '').split(',')
             all_modules.update(mods)
         assert all_modules == {'api', 'core', 'runtime', 'utils'}, \
             f'expected all 4 test modules distributed, got {all_modules}'
@@ -1291,7 +1291,7 @@ def _():
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
         all_modules = set()
         for e in test_entries:
-            mods = e['maven_extra'].replace('-pl ', '').split(',')
+            mods = e['extra_args'].replace('-pl ', '').split(',')
             all_modules.update(mods)
         assert 'spi' not in all_modules, f'spi has no tests, should not be in test slices: {all_modules}'
         assert 'build-support' not in all_modules, f'build-support has no tests: {all_modules}'
@@ -1322,7 +1322,7 @@ def _():
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
         assert len(test_entries) == 3, f'expected 3 test slices, got {len(test_entries)}'
         pinned = test_entries[0]
-        pinned_mods = pinned['maven_extra'].replace('-pl ', '').split(',')
+        pinned_mods = pinned['extra_args'].replace('-pl ', '').split(',')
         assert 'integration-test' in pinned_mods, \
             f'first slice should contain pinned integration-test, got {pinned_mods}'
 
@@ -1342,7 +1342,7 @@ def _():
     test_entries = [e for e in l1 if e.get('test_only') == 'true']
     assert len(test_entries) == 2, f'expected 2 manual test slice entries, got {len(test_entries)}'
     assert test_entries[0]['name'] == 'work-tests-a'
-    assert '-pl api,core' in test_entries[0]['maven_extra']
+    assert '-pl api,core' in test_entries[0]['extra_args']
 
 
 @test('auto-test-slices: timing data drives bin-packing over heuristics')
@@ -1365,8 +1365,8 @@ def _():
         l1 = matrices.get('l1', {}).get('include', [])
         test_entries = [e for e in l1 if e.get('test_only') == 'true']
         assert len(test_entries) == 2, f'expected 2 slices, got {len(test_entries)}'
-        slice_a_mods = test_entries[0]['maven_extra'].replace('-pl ', '').split(',')
-        slice_b_mods = test_entries[1]['maven_extra'].replace('-pl ', '').split(',')
+        slice_a_mods = test_entries[0]['extra_args'].replace('-pl ', '').split(',')
+        slice_b_mods = test_entries[1]['extra_args'].replace('-pl ', '').split(',')
         if 'slow' in slice_a_mods:
             assert len(slice_a_mods) == 1, f'slow module (300s) should be alone, got {slice_a_mods}'
             assert len(slice_b_mods) == 3, f'3 fast modules should be together, got {slice_b_mods}'

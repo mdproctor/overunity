@@ -336,7 +336,7 @@ run_with_healing() {
 
 # Announce build mode — visible in GitHub Actions step output so observers
 # can tell at a glance whether this phase is running tests, compiling only,
-# or doing a dry run. Without this, you have to dig into MVN_COMMON flags.
+# or doing a dry run. Without this, you have to dig into build flags.
 if [ "${DRY_RUN:-}" = "true" ]; then
   DISPLAY_MODE="dry-run"
 elif [ "${TEST_ONLY:-}" = "true" ]; then

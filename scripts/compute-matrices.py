@@ -152,26 +152,25 @@ def build_matrix(level):
         labels = [chr(ord('a') + i) for i in range(level['slices'])]
         return {'slice': labels}
 
-    pom_overrides = level.get('pom', {})
-    maven_extra = level.get('maven_extra', {})
+    build_file_overrides = level.get('build-file', {})
+    extra_args = level.get('extra-args', {})
     name_overrides = level.get('names', {})
 
     includes = []
     for stack in stacks:
-        # Stack can be a list of repo names OR an object with repos/name/maven_extra
         if isinstance(stack, dict):
             repos = stack['repos']
             repos_str = ' '.join(repos)
             name = stack.get('name', ', '.join(repos))
             entry = {'name': name, 'repos': repos_str}
-            if stack.get('maven_extra'):
-                entry['maven_extra'] = stack['maven_extra']
-            stack_poms = {}
+            if stack.get('extra-args'):
+                entry['extra_args'] = stack['extra-args']
+            stack_bfs = {}
             for repo in repos:
-                if repo in pom_overrides:
-                    stack_poms[repo] = pom_overrides[repo]
-            if stack_poms:
-                entry['pom_overrides'] = json.dumps(stack_poms)
+                if repo in build_file_overrides:
+                    stack_bfs[repo] = build_file_overrides[repo]
+            if stack_bfs:
+                entry['build_file_overrides'] = json.dumps(stack_bfs)
         else:
             repos_str = ' '.join(stack)
             display_parts = [name_overrides.get(r, r) for r in stack]
@@ -180,17 +179,17 @@ def build_matrix(level):
 
             extras = []
             for repo in stack:
-                if repo in maven_extra:
-                    extras.append(maven_extra[repo])
+                if repo in extra_args:
+                    extras.append(extra_args[repo])
             if extras:
-                entry['maven_extra'] = ' '.join(extras)
+                entry['extra_args'] = ' '.join(extras)
 
-            stack_poms = {}
+            stack_bfs = {}
             for repo in stack:
-                if repo in pom_overrides:
-                    stack_poms[repo] = pom_overrides[repo]
-            if stack_poms:
-                entry['pom_overrides'] = json.dumps(stack_poms)
+                if repo in build_file_overrides:
+                    stack_bfs[repo] = build_file_overrides[repo]
+            if stack_bfs:
+                entry['build_file_overrides'] = json.dumps(stack_bfs)
 
         includes.append(entry)
 
@@ -217,7 +216,7 @@ def build_all_repos(pipeline):
     return sorted(repos)
 
 
-def collect_test_slices(pipeline, build_mode, repo_root=None, timing_data=None):
+def collect_test_slices(pipeline, build_mode, repo_root=None, timing_data=None, default_build_file='pom.xml'):
     """Collect test slices that should be injected into the next level.
 
     Supports three formats for test_slices:
@@ -245,8 +244,8 @@ def collect_test_slices(pipeline, build_mode, repo_root=None, timing_data=None):
                 continue
 
             repos = stack['repos']
-            pom_overrides = level.get('pom', {})
-            pom = pom_overrides.get(repos[0], repos[0] + '/pom.xml')
+            build_file_overrides = level.get('build-file', {})
+            bf = build_file_overrides.get(repos[0], repos[0] + '/' + default_build_file)
             ts_config = stack['test_slices']
 
             if isinstance(ts_config, list):
@@ -275,10 +274,10 @@ def collect_test_slices(pipeline, build_mode, repo_root=None, timing_data=None):
                     'name': ts['name'],
                     'repos': ' '.join(repos),
                     'test_only': 'true',
-                    'maven_extra': f"-pl {ts['modules']}",
+                    'extra_args': f"-pl {ts['modules']}",
                 }
-                if pom != repos[0] + '/pom.xml':
-                    entry['pom_overrides'] = json.dumps({repos[0]: pom})
+                if bf != repos[0] + '/' + default_build_file:
+                    entry['build_file_overrides'] = json.dumps({repos[0]: bf})
                 injections.setdefault(next_key, []).append(entry)
     return injections
 
@@ -298,6 +297,8 @@ def main():
                         help='Root directory containing repo subdirectories (for auto test_slices)')
     parser.add_argument('--timing-json', default=None,
                         help='Path to JSON with per-module timing data (repo → {module → seconds})')
+    parser.add_argument('--build-file', default='pom.xml',
+                        help='Default build file name from provider (e.g. pom.xml, package.json)')
     args = parser.parse_args()
 
     pipeline = load_pipeline(args.pipeline)
@@ -314,7 +315,8 @@ def main():
             timing_data = json.load(f)
 
     test_slices = collect_test_slices(pipeline, args.build_mode,
-                                      repo_root=repo_root, timing_data=timing_data)
+                                      repo_root=repo_root, timing_data=timing_data,
+                                      default_build_file=args.build_file)
 
     matrices = {}
     timeouts = {}
