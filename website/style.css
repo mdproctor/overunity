@@ -80,9 +80,22 @@ pre code {
   font-size: 1.2rem;
   font-weight: 700;
   color: var(--text);
+  overflow: hidden;
 }
 
 .nav-brand .zap { font-size: 1.4rem; }
+
+.nav-logo {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.hero-logo {
+  width: 120px;
+  height: 120px;
+  margin-bottom: 1.5rem;
+}
 
 .nav-links {
   display: flex;
