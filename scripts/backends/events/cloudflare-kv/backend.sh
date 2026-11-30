@@ -1,22 +1,19 @@
 #!/usr/bin/env bash
 # Cloudflare KV events backend.
 #
-# Events are emitted by the dashboard Worker on state transitions (phase
-# file writes and progress writes). This backend queries the Worker's
-# /events endpoint. Emission happens server-side — the client calls
-# events_emit as a no-op since the Worker handles it internally.
+# Events are embedded in the `current` KV key by the Worker on phase
+# merges and init/finalize writes. This backend queries the Worker's
+# /events endpoint, which reads from current.events[].
 #
 # The dashboard Worker (backends/dashboard/cloudflare/worker/) must be
-# deployed for this backend to work. Events are stored in KV with a
-# 24h TTL, capped at 500 entries.
+# deployed for this backend to work. Events are capped at 50 per build.
 #
 # Required env:
 #   CI_DASHBOARD_URL — Worker URL
 
 events_emit() {
-  # Events are emitted server-side by the Worker on PUT operations.
-  # Client-side emit is a no-op — the event is already recorded
-  # when update-progress.sh writes the phase file.
+  # Events are embedded server-side by the Worker in current.events[].
+  # Client-side emit is a no-op.
   :
 }
 

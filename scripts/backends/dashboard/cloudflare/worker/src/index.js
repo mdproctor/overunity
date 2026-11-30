@@ -15,14 +15,36 @@ export default {
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
 
-        const value = await env.KV.get('progress');
-        const data = value || '{}';
+        const [currentRaw, historyRaw] = await Promise.all([
+          env.KV.get('current'),
+          env.KV.get('history'),
+        ]);
+        const current = currentRaw ? JSON.parse(currentRaw) : null;
+        const historyData = historyRaw ? JSON.parse(historyRaw) : [];
+        const history = Array.isArray(historyData) ? historyData : (historyData.entries || []);
+        const _archives = Array.isArray(historyData) ? [] : (historyData._archives || []);
+        const data = JSON.stringify({ current, history, _archives });
 
         const response = new Response(data, {
           headers: { ...corsHeaders(), 'content-type': 'application/json', 'cache-control': 'max-age=25' }
         });
         await cache.put(cacheKey, response.clone());
         return response;
+      }
+
+      if (key === 'events') {
+        const since = parseInt(url.searchParams.get('since') || '0');
+        const filter = url.searchParams.get('filter') || '*';
+        const raw = await env.KV.get('current');
+        const current = raw ? JSON.parse(raw) : {};
+        const events = current.events || [];
+        const filtered = events.filter(e => {
+          if (e.ts <= since) return false;
+          return matchFilter(e.type + (e.phase ? ':' + e.phase : ''), filter);
+        });
+        return new Response(JSON.stringify(filtered), {
+          headers: { ...corsHeaders(), 'content-type': 'application/json' }
+        });
       }
 
       const value = await env.KV.get(key);
@@ -45,11 +67,10 @@ export default {
       // All other writes with X-Run-Id must match the current owner.
       // This prevents cancelled/stale builds from corrupting the current build's data.
       if (runId && !isInit) {
-        const progress = await env.KV.get('progress');
-        if (progress) {
-          // Extract run_id without JSON.parse (progress can be 2MB+)
-          const m = progress.match(/"current"\s*:\s*\{[^}]*"run_id"\s*:\s*(\d+)/);
-          const ownerRunId = m ? parseInt(m[1]) : null;
+        const raw = await env.KV.get('current');
+        if (raw) {
+          const current = JSON.parse(raw);
+          const ownerRunId = current?.run_id || null;
           if (ownerRunId && parseInt(runId) !== ownerRunId) {
             return new Response(
               JSON.stringify({ error: 'stale_run', owner: ownerRunId, rejected: parseInt(runId) }),
@@ -59,30 +80,68 @@ export default {
         }
       }
 
-      // Write-time merge: phase updates merge into progress immediately.
-      // Single KV write per phase — no backup files, no event emission.
-      // Budget: ~74 writes/build × 10 builds = 740/day (free tier: 1,000).
+      // Write-time merge: phase updates merge into current immediately.
+      // Single KV write per phase with events embedded — zero extra writes.
+      // Budget: 2 (init) + ~72 (phases) + 2 (finalize) = ~76 writes/build.
       if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
           if (phase.name) {
-            const raw = await env.KV.get('progress');
+            const raw = await env.KV.get('current');
             if (raw) {
-              const data = JSON.parse(raw);
-              if (data.current?.phases) {
-                const match = data.current.phases.find(
+              const current = JSON.parse(raw);
+              if (current?.phases) {
+                const match = current.phases.find(
                   pp => pp.name.toLowerCase() === phase.name.toLowerCase()
                 );
                 if (match) {
+                  const prevStatus = match.status;
                   Object.assign(match, { ...phase, name: match.name });
-                  await env.KV.put('progress', JSON.stringify(data));
+
+                  if (phase.status && phase.status !== prevStatus) {
+                    if (!current.events) current.events = [];
+                    let eventType = null;
+                    if (phase.status === 'in_progress') eventType = 'phase.started';
+                    else if (phase.status === 'success') eventType = 'phase.success';
+                    else if (phase.status === 'failure') eventType = 'phase.failure';
+                    if (eventType) {
+                      current.events.push({ type: eventType, phase: phase.name, run_id: current.run_id, ts: Date.now() });
+                      if (current.events.length > 200) current.events = current.events.slice(-200);
+                    }
+                  }
+
+                  await env.KV.put('current', JSON.stringify(current));
                 }
               }
             }
           }
         } catch (e) {}
       } else if (key === 'progress') {
-        await env.KV.put(key, body);
+        const data = JSON.parse(body);
+        const current = data.current || {};
+
+        if (data.current === null) {
+          // Finalize — emit build completion event, write history
+          const conclusion = request.headers.get('X-Conclusion') || 'unknown';
+          const existingRaw = await env.KV.get('current');
+          if (existingRaw) {
+            const existing = JSON.parse(existingRaw);
+            if (!existing.events) existing.events = [];
+            existing.events.push({
+              type: conclusion === 'success' ? 'build.success' : conclusion === 'cancelled' ? 'build.cancelled' : 'build.failure',
+              run_id: existing.run_id, ts: Date.now()
+            });
+            await env.KV.put('current', JSON.stringify(existing));
+          }
+          await env.KV.put('history', JSON.stringify({ entries: data.history || [], _archives: data._archives || [] }));
+        } else if (isInit) {
+          if (!current.events) current.events = [];
+          current.events.push({ type: 'build.started', run_id: current.run_id, ts: Date.now() });
+          await env.KV.put('current', JSON.stringify(current));
+          await env.KV.put('history', JSON.stringify({ entries: data.history || [], _archives: data._archives || [] }));
+        } else {
+          await env.KV.put('current', JSON.stringify(current));
+        }
       } else {
         await env.KV.put(key, body);
       }
@@ -130,20 +189,6 @@ export default {
       return new Response(await ghResp.text(), { status: ghResp.status, headers: { ...corsHeaders(), 'content-type': 'application/json' } });
     }
 
-    if (request.method === 'GET' && key === 'events') {
-      const since = parseInt(url.searchParams.get('since') || '0');
-      const filter = url.searchParams.get('filter') || '*';
-      const raw = await env.KV.get('event-log');
-      const events = raw ? JSON.parse(raw) : [];
-      const filtered = events.filter(e => {
-        if (e.ts <= since) return false;
-        return matchFilter(e.type + (e.phase ? ':' + e.phase : ''), filter);
-      });
-      return new Response(JSON.stringify(filtered), {
-        headers: { ...corsHeaders(), 'content-type': 'application/json' }
-      });
-    }
-
     return new Response('Method not allowed', { status: 405 });
     } catch (e) {
       return new Response(JSON.stringify({ error: e.message, stack: e.stack }), {
@@ -161,13 +206,6 @@ function matchFilter(eventKey, filter) {
   });
 }
 
-async function emitEvent(env, type, data) {
-  const raw = await env.KV.get('event-log');
-  const events = raw ? JSON.parse(raw) : [];
-  events.push({ type, ts: Date.now(), ...data });
-  if (events.length > 500) events.splice(0, events.length - 500);
-  await env.KV.put('event-log', JSON.stringify(events), { expirationTtl: 86400 });
-}
 
 function corsHeaders() {
   return {
