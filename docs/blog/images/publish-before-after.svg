@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="none" stroke="#555" stroke-width="1.2"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="380" y="24" text-anchor="middle" font-size="15" font-weight="600" fill="#222">publish-packages.sh — Before and After</text>
+
+  <!-- BEFORE side -->
+  <text x="190" y="52" text-anchor="middle" font-size="13" font-weight="600" fill="#666">Before</text>
+
+  <!-- Orchestrator box (tall, monolithic) -->
+  <rect x="40" y="65" width="300" height="310" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.5"/>
+  <text x="190" y="85" text-anchor="middle" font-weight="600" fill="#e65100">publish-packages.sh</text>
+  <text x="190" y="102" text-anchor="middle" font-size="11" fill="#888">~125 lines</text>
+
+  <!-- Inline blocks inside orchestrator -->
+  <rect x="60" y="115" width="260" height="50" rx="4" fill="#ffccbc" stroke="#e65100" stroke-width="1" stroke-dasharray="4,2"/>
+  <text x="190" y="136" text-anchor="middle" font-size="11" fill="#bf360c">Inline Python: os.walk() for .jar .pom .xml</text>
+  <text x="190" y="152" text-anchor="middle" font-size="11" fill="#bf360c">Hardcoded maven/ key prefix</text>
+
+  <rect x="60" y="175" width="260" height="70" rx="4" fill="#ffccbc" stroke="#e65100" stroke-width="1" stroke-dasharray="4,2"/>
+  <text x="190" y="196" text-anchor="middle" font-size="11" fill="#bf360c">Inline Python: maven-metadata.xml</text>
+  <text x="190" y="212" text-anchor="middle" font-size="11" fill="#bf360c">Missing &lt;snapshotVersions&gt;</text>
+  <text x="190" y="228" text-anchor="middle" font-size="11" fill="#bf360c">Hardcoded PUBLISH_FORMAT guard</text>
+
+  <rect x="60" y="255" width="260" height="35" rx="4" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1"/>
+  <text x="190" y="277" text-anchor="middle" font-size="11" fill="#2e7d32">publish_upload / publish_finalize</text>
+
+  <rect x="60" y="300" width="260" height="30" rx="4" fill="#e3f2fd" stroke="#1565c0" stroke-width="1"/>
+  <text x="190" y="320" text-anchor="middle" font-size="11" fill="#1565c0">Publish Backend (github-pages, r2)</text>
+
+  <text x="190" y="360" text-anchor="middle" font-size="11" fill="#c62828">⚠ Maven-specific logic in orchestrator</text>
+  <text x="190" y="375" text-anchor="middle" font-size="11" fill="#c62828">⚠ No snapshotVersions</text>
+
+  <!-- Arrow between sides -->
+  <line x1="365" y1="220" x2="395" y2="220" stroke="#555" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- AFTER side -->
+  <text x="580" y="52" text-anchor="middle" font-size="13" font-weight="600" fill="#666">After</text>
+
+  <!-- Orchestrator box (small) -->
+  <rect x="420" y="65" width="320" height="85" rx="6" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+  <text x="580" y="85" text-anchor="middle" font-weight="600" fill="#2e7d32">publish-packages.sh</text>
+  <text x="580" y="102" text-anchor="middle" font-size="11" fill="#888">~76 lines — provider-agnostic</text>
+  <text x="580" y="120" text-anchor="middle" font-size="11" fill="#2e7d32">source provider → call functions → upload</text>
+  <text x="580" y="136" text-anchor="middle" font-size="11" fill="#2e7d32">publish_upload / publish_finalize</text>
+
+  <!-- Provider box -->
+  <rect x="420" y="165" width="320" height="130" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.5"/>
+  <text x="580" y="185" text-anchor="middle" font-weight="600" fill="#1565c0">Maven Provider</text>
+
+  <rect x="440" y="195" width="135" height="45" rx="4" fill="#bbdefb" stroke="#1565c0" stroke-width="1"/>
+  <text x="507" y="213" text-anchor="middle" font-size="10" fill="#0d47a1">provider_publish_</text>
+  <text x="507" y="228" text-anchor="middle" font-size="10" fill="#0d47a1">artifacts()</text>
+
+  <rect x="585" y="195" width="135" height="45" rx="4" fill="#bbdefb" stroke="#1565c0" stroke-width="1"/>
+  <text x="652" y="213" text-anchor="middle" font-size="10" fill="#0d47a1">provider_publish_</text>
+  <text x="652" y="228" text-anchor="middle" font-size="10" fill="#0d47a1">metadata()</text>
+
+  <text x="580" y="265" text-anchor="middle" font-size="11" fill="#1565c0">Full &lt;snapshotVersions&gt; with classifier detection</text>
+  <text x="580" y="280" text-anchor="middle" font-size="11" fill="#1565c0">key|path output format</text>
+
+  <!-- Other providers -->
+  <rect x="420" y="310" width="320" height="45" rx="6" fill="#f3e5f5" stroke="#7b1fa2" stroke-width="1"/>
+  <text x="580" y="330" text-anchor="middle" font-size="11" fill="#7b1fa2">npm · gradle · rust · dotnet · custom</text>
+  <text x="580" y="345" text-anchor="middle" font-size="11" fill="#7b1fa2">No-op stubs — ready for future implementation</text>
+
+  <!-- Arrows -->
+  <line x1="580" y1="150" x2="580" y2="163" stroke="#555" stroke-width="1.2" marker-end="url(#arr)"/>
+  <line x1="580" y1="295" x2="580" y2="308" stroke="#555" stroke-width="1.2" marker-end="url(#arr)"/>
+
+  <text x="580" y="390" text-anchor="middle" font-size="11" fill="#2e7d32">✓ Provider-agnostic orchestrator</text>
+  <text x="580" y="405" text-anchor="middle" font-size="11" fill="#2e7d32">✓ Full Maven metadata spec</text>
+</svg>

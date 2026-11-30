@@ -6,3 +6,4 @@
 | [2026-11-29-mdp02-generate-slices-unbricked.md](2026-11-29-mdp02-generate-slices-unbricked.md) | 2026-11-29 | Removed hardcoded casehub references from generate-slices.py — now config-driven via overunity.yaml |
 | [2026-11-30-mdp01-generics-audit-and-kv-split.md](2026-11-30-mdp01-generics-audit-and-kv-split.md) | 2026-11-30 | Generics audit (4 issues) + KV split restoring events within write budget |
 | [2026-11-30-mdp02-four-cache-and-wiring-fixes.md](2026-11-30-mdp02-four-cache-and-wiring-fixes.md) | 2026-11-30 | Four CI fixes from casehub-all comparison: 429 cascade prevention, warm cache contamination, pipe-to-while subshell bug, and timing data wiring for slice rebalancing |
+| [2026-11-30-mdp03-publish-abstraction.md](2026-11-30-mdp03-publish-abstraction.md) | 2026-11-30 | Moved Maven-specific publish logic into provider functions, added snapshotVersions to metadata |
