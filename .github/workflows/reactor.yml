@@ -149,6 +149,9 @@ jobs:
       extra-cache-key: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_KEY }}
       events-backend: ${{ steps.config.outputs.OVERUNITY_EVENTS_BACKEND }}
       extra-warm-commands: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS }}
+      storage-backend: ${{ steps.config.outputs.OVERUNITY_STORAGE_BACKEND }}
+      storage-url: ${{ steps.config.outputs.OVERUNITY_STORAGE_URL }}
+      storage-token-secret: ${{ steps.config.outputs.OVERUNITY_STORAGE_TOKEN_SECRET }}
       cache-key-pattern: ${{ steps.cache-pattern.outputs.pattern }}
     steps:
       - name: Checkout caller repo
@@ -1229,6 +1232,20 @@ jobs:
           else
             bash .overunity/scripts/update-progress.sh finish failure || true
           fi
+      - name: Flush storage
+        if: always() && steps.result.outputs.cancelled != 'true' && needs.read-config.outputs.storage-backend != 'none' && needs.read-config.outputs.storage-backend != ''
+        env:
+          OVERUNITY_STORAGE_BACKEND: ${{ needs.read-config.outputs.storage-backend }}
+          OVERUNITY_STORAGE_URL: ${{ needs.read-config.outputs.storage-url }}
+          OVERUNITY_STORAGE_TOKEN: ${{ secrets[needs.read-config.outputs.storage-token-secret] }}
+        run: |
+          source .overunity/scripts/backends/storage/${OVERUNITY_STORAGE_BACKEND}/backend.sh
+          FINISHED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          source .overunity/scripts/backends/dashboard/${OVERUNITY_DASHBOARD_BACKEND}/backend.sh
+          dashboard_read_progress > /tmp/progress.json
+          python3 .overunity/scripts/assemble-storage-payload.py \
+            --progress /tmp/progress.json --finished "$FINISHED" > /tmp/storage-payload.json
+          storage_flush "$(cat /tmp/storage-payload.json)" || true
       - name: Advance submodule pointers
         if: steps.result.outputs.build_ok == 'true' && hashFiles('.gitmodules') != ''
         run: |

@@ -28,7 +28,8 @@ Orchestration Layer (build-tool agnostic)
 ├── Build Providers      scripts/providers/{maven,npm,gradle,rust,dotnet,custom}/provider.sh
 ├── Dashboard Backends   scripts/backends/dashboard/{cloudflare,github-pages,none}/backend.sh
 ├── Publish Backends     scripts/backends/publish/{github-pages,r2,none}/backend.sh
-└── Event Backends       scripts/backends/events/{cloudflare-kv,webhook,github-artifacts,none}/backend.sh
+├── Event Backends       scripts/backends/events/{cloudflare-kv,webhook,github-artifacts,none}/backend.sh
+└── Storage Backends     scripts/backends/storage/{turso,none}/backend.sh
 ```
 
 Each extension has an INTERFACE.md documenting the contract. Adding a new
@@ -64,6 +65,7 @@ scripts/
   generate-slices.py         ← auto test slicing
   heal_resume.py             ← DEAD — moved to providers/maven/heal_resume.py
   update-submodules.sh       ← submodule management
+  assemble-storage-payload.py ← dashboard progress → storage flush payload
   init-dashboard.sh          ← simple dashboard init wrapper
 
   providers/
@@ -99,6 +101,12 @@ scripts/
       webhook/backend.sh     ← POST to subscriber URLs
       github-artifacts/backend.sh ← JSON file in build artifacts
       none/backend.sh
+    storage/
+      INTERFACE.md           ← 4 functions: flush, query_builds, query_flaky_tests, query_heal_stats
+      turso/backend.sh       ← curl wrappers to shared Turso Worker
+      none/backend.sh
+    turso/
+      worker/                ← shared Turso Worker (storage routes, dashboard routes later)
 
 docs/                        ← reference documentation (markdown)
   architecture.md

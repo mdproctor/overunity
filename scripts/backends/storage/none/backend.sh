@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# No-op storage backend — all writes silently succeed, all queries return empty.
+# Used when storage.backend is 'none' in overunity.yaml.
+
+storage_flush() { :; }
+storage_query_builds() { echo '[]'; }
+storage_query_flaky_tests() { echo '[]'; }
+storage_query_heal_stats() { echo '[]'; }

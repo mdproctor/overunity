@@ -1,8 +1,8 @@
 # Backends
 
-Overunity has three backend extension points beyond the build provider:
-dashboard, publish, and events. Each is a folder under `scripts/backends/`
-with a `backend.sh` implementing shell functions.
+Overunity has four backend extension points beyond the build provider:
+dashboard, publish, events, and storage. Each is a folder under
+`scripts/backends/` with a `backend.sh` implementing shell functions.
 
 ---
 
@@ -464,3 +464,89 @@ bash scripts/watch-events.sh "*.failure" --poll=15
 A backend can implement both emit and query (like `github-artifacts`),
 only emit (like `webhook`), or only query (like `cloudflare-kv` where
 emission happens server-side).
+
+---
+
+## Storage Backends
+
+Storage persists build intelligence for historical analytics: build
+history, failed/flaky test tracking, and healing effectiveness. While
+the dashboard stores current state (what's happening now), storage
+stores history (what happened over time).
+
+Storage is independent of the dashboard — you can use Turso storage
+with any dashboard backend (or none at all).
+
+### What It Stores
+
+The storage backend receives a complete build payload at finalize:
+
+```json
+{
+  "run_id": 12345,
+  "repo": "myorg/myrepo",
+  "commit": "abc1234",
+  "conclusion": "success",
+  "phases": [
+    {"name": "platform", "status": "success", "tests_run": 500,
+     "failed_tests": [], "flaky_tests": []}
+  ],
+  "heal_events": [
+    {"phase": "engine", "class": "corrupt_jar", "result": "repaired"}
+  ]
+}
+```
+
+### Interface
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `storage_flush` | `build_data_json` | — | Persist complete build payload |
+| `storage_query_builds` | `since limit` | JSON array to stdout | Historical build list |
+| `storage_query_flaky_tests` | `window_days` | JSON array to stdout | Flaky test rankings |
+| `storage_query_heal_stats` | `window_days` | JSON array to stdout | Healing effectiveness |
+
+### Turso Backend
+
+**Location:** `scripts/backends/storage/turso/`
+**Infrastructure:** Shared Cloudflare Worker in `scripts/backends/turso/worker/`
+
+The Turso backend stores build data in a Turso SQLite database via a
+Cloudflare Worker proxy. The Worker handles schema creation, batch
+inserts, and query execution. Shell functions are curl wrappers (~5
+lines each).
+
+The Worker lives at `backends/turso/worker/` (not inside `storage/turso/`)
+because it's shared infrastructure — a future Turso dashboard backend
+will add routes to the same Worker.
+
+#### Deploying the Turso Worker
+
+```bash
+cd scripts/backends/turso/worker
+
+npm install
+
+# Create Turso database
+turso db create overunity-storage
+# Get the URL: turso db show overunity-storage --url
+
+# Edit wrangler.toml — set TURSO_URL
+
+npx wrangler deploy
+
+# Set secrets
+npx wrangler secret put TURSO_AUTH_TOKEN
+# Paste token from: turso db tokens create overunity-storage
+npx wrangler secret put WRITE_TOKEN
+# Paste your chosen write token
+```
+
+Then set `storage.url` and `storage.token-secret` in overunity.yaml and
+add the write token as a GitHub Actions secret.
+
+### Writing a New Storage Backend
+
+1. Create `scripts/backends/storage/<name>/backend.sh`
+2. Implement all 4 functions from the interface table
+3. Set `storage.backend: <name>` in overunity.yaml

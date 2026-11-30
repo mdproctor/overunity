@@ -26,6 +26,9 @@ Outputs (shell variables):
   OVERUNITY_PUBLISH_URL         — target URL (r2)
   OVERUNITY_PUBLISH_TOKEN_SECRET — secret name for publish auth
   OVERUNITY_PUBLISH_REPOS       — space-separated repos to publish
+  OVERUNITY_STORAGE_BACKEND     — turso | none
+  OVERUNITY_STORAGE_URL         — storage Worker URL
+  OVERUNITY_STORAGE_TOKEN_SECRET — secret name for storage auth
 """
 
 import argparse
@@ -54,6 +57,7 @@ def resolve_config(raw):
     dashboard = raw.get('dashboard', {})
     publish = raw.get('publish', {})
     events = raw.get('events', {})
+    storage = raw.get('storage', {})
 
     return {
         'OVERUNITY_ORG': raw.get('org', ''),
@@ -77,6 +81,9 @@ def resolve_config(raw):
         'OVERUNITY_EXTRA_WARM_COMMANDS': '|'.join(build.get('extra-warm-commands', [])),
         'OVERUNITY_EVENTS_BACKEND': events.get('backend', 'none'),
         'OVERUNITY_EVENT_SUBSCRIBERS': json.dumps(events.get('subscribers', [])),
+        'OVERUNITY_STORAGE_BACKEND': storage.get('backend', 'none'),
+        'OVERUNITY_STORAGE_URL': storage.get('url', ''),
+        'OVERUNITY_STORAGE_TOKEN_SECRET': storage.get('token-secret', ''),
     }
 
 

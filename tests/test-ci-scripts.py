@@ -19,6 +19,7 @@ PIPELINE_PATH = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-pipeline.yaml')
 WORKFLOW_PATH = os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')
 INIT_SCRIPT = os.path.join(REPO_ROOT, 'scripts', 'init-dashboard.py')
 COMPUTE_MATRICES = os.path.join(REPO_ROOT, 'scripts', 'compute-matrices.py')
+READ_CONFIG = os.path.join(REPO_ROOT, 'scripts', 'read-config.py')
 
 failures = []
 
@@ -2112,6 +2113,207 @@ def _():
             parts = line.split('\t')
             deps = parts[1] if len(parts) > 1 else ''
             assert deps == '', f'empty group_id should have no deps, got {deps}'
+
+
+# ── Storage payload assembler tests ──────────────────────────────
+
+ASSEMBLE_PAYLOAD = os.path.join(REPO_ROOT, 'scripts', 'assemble-storage-payload.py')
+SAMPLE_PROGRESS = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-progress.json')
+
+@test('assemble-payload: produces valid JSON')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    payload = json.loads(result.stdout)
+    assert payload['run_id'] == 12345
+    assert payload['repo'] == 'myorg/myrepo'
+    assert payload['conclusion'] == 'failure'
+
+@test('assemble-payload: extracts phases')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    assert len(payload['phases']) == 2
+    engine = [p for p in payload['phases'] if p['name'] == 'engine'][0]
+    assert engine['tests_failed'] == 2
+    assert len(engine['failed_tests']) == 2
+    assert 'FooTest.testBar' in engine['failed_tests']
+
+@test('assemble-payload: extracts flaky tests')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    engine = [p for p in payload['phases'] if p['name'] == 'engine'][0]
+    assert engine['flaky_tests'] == ['FooTest.testBar']
+
+@test('assemble-payload: extracts heal events')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    assert len(payload['heal_events']) == 1
+    assert payload['heal_events'][0]['class'] == 'corrupt_jar'
+    assert payload['heal_events'][0]['phase'] == 'engine'
+
+@test('assemble-payload: computes duration')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    assert payload['duration_s'] == 2700
+
+
+# ── Storage config tests ─────────────────────────────────────────
+
+@test('read-config: storage defaults to none')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test'}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_STORAGE_BACKEND'] == 'none'
+    assert config['OVERUNITY_STORAGE_URL'] == ''
+    assert config['OVERUNITY_STORAGE_TOKEN_SECRET'] == ''
+
+@test('read-config: storage config parsed')
+def _():
+    cfg = {
+        'org': 'test',
+        'storage': {
+            'backend': 'turso',
+            'url': 'https://storage.example.com',
+            'token-secret': 'STORAGE_TOKEN'
+        }
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(cfg, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_STORAGE_BACKEND'] == 'turso'
+    assert config['OVERUNITY_STORAGE_URL'] == 'https://storage.example.com'
+    assert config['OVERUNITY_STORAGE_TOKEN_SECRET'] == 'STORAGE_TOKEN'
+
+
+# ── Storage backend tests ────────────────────────────────────────
+
+STORAGE_NONE = os.path.join(REPO_ROOT, 'scripts', 'backends', 'storage', 'none', 'backend.sh')
+
+@test('storage: none backend sources without error')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {STORAGE_NONE}'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'source failed: {result.stderr}'
+
+@test('storage: none flush is no-op')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {STORAGE_NONE} && storage_flush "{{}}"'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0
+
+@test('storage: none query_builds returns empty array')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {STORAGE_NONE} && storage_query_builds "2026-01-01" 50'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout.strip()) == []
+
+@test('storage: none query_flaky_tests returns empty array')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {STORAGE_NONE} && storage_query_flaky_tests 30'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout.strip()) == []
+
+@test('storage: none query_heal_stats returns empty array')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {STORAGE_NONE} && storage_query_heal_stats 30'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout.strip()) == []
+
+
+@test('reactor.yml: storage outputs declared in read-config')
+def _():
+    with open(WORKFLOW_PATH) as f:
+        content = f.read()
+    assert 'storage-backend:' in content, 'Missing storage-backend output'
+    assert 'OVERUNITY_STORAGE_BACKEND' in content, 'Missing OVERUNITY_STORAGE_BACKEND'
+
+@test('reactor.yml: storage flush step in finalize')
+def _():
+    with open(WORKFLOW_PATH) as f:
+        content = f.read()
+    assert 'Flush storage' in content, 'Missing storage flush in finalize'
+
+
+STORAGE_TURSO = os.path.join(REPO_ROOT, 'scripts', 'backends', 'storage', 'turso', 'backend.sh')
+
+@test('storage: turso backend sources without error')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {STORAGE_TURSO}'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'source failed: {result.stderr}'
+
+@test('storage: turso flush gracefully fails without URL')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {STORAGE_TURSO} && storage_flush "{{}}"'],
+        capture_output=True, text=True,
+        env={**os.environ, 'OVERUNITY_STORAGE_URL': '', 'OVERUNITY_STORAGE_TOKEN': ''}
+    )
+    assert result.returncode == 0
+
+@test('storage: turso query_builds returns empty without URL')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {STORAGE_TURSO} && storage_query_builds "2026-01-01" 50'],
+        capture_output=True, text=True,
+        env={**os.environ, 'OVERUNITY_STORAGE_URL': '', 'OVERUNITY_STORAGE_TOKEN': ''}
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout.strip()) == []
 
 
 # ── Summary ───────────────────────────────────────────────────────

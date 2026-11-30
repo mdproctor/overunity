@@ -87,6 +87,18 @@ events:
       url: https://slack-webhook-url
       filter: "build.*"
 
+# Build history and analytics
+storage:
+  # Backend implementation
+  # Options: turso | none
+  backend: turso
+
+  # Turso backend: shared Worker URL
+  url: https://my-storage.workers.dev
+
+  # Name of the GitHub Actions secret containing the write token
+  token-secret: STORAGE_TOKEN
+
 # Per-repo overrides — exceptions to the defaults
 overrides:
   legacy-service:
@@ -160,6 +172,14 @@ Each subscriber:
 | `url` | string | POST target URL |
 | `filter` | string | Event filter pattern (see [backends.md](backends.md#event-filter-patterns)) |
 
+### `storage`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `backend` | string | `none` | Backend: `turso`, `none` |
+| `url` | string | `""` | Shared Turso Worker URL |
+| `token-secret` | string | `""` | Secret name for write auth |
+
 ### `overrides`
 
 Per-repo overrides. Keys are repo directory names. Values:
@@ -197,6 +217,9 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `OVERUNITY_EXTRA_WARM_COMMANDS` | `build.extra-warm-commands` (pipe-separated) |
 | `OVERUNITY_EVENTS_BACKEND` | `events.backend` |
 | `OVERUNITY_EVENT_SUBSCRIBERS` | `events.subscribers` (JSON) |
+| `OVERUNITY_STORAGE_BACKEND` | `storage.backend` |
+| `OVERUNITY_STORAGE_URL` | `storage.url` |
+| `OVERUNITY_STORAGE_TOKEN_SECRET` | `storage.token-secret` |
 
 ## Caller Workflow Requirements
 
