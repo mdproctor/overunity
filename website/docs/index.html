@@ -49,6 +49,21 @@
   <li>Repos with a build tool (Maven, npm, Gradle, Rust/Cargo, .NET, or custom)</li>
   <li>GitHub Actions enabled on the parent repo</li>
 </ul>
+<h2 id="how-it-works">How It Works</h2>
+<p>You configure three things, each in its own file:</p>
+<ol>
+  <li><strong>Workflow</strong> (<code>.github/workflows/ci.yml</code>) — the one-liner that calls</li>
+</ol>
+<p>overunity. You write this once and never touch it again.</p>
+<ol>
+  <li><strong>Config</strong> (<code>overunity.yaml</code>) — which build tool, which language</li>
+</ol>
+<p>version, which optional features. Provider-agnostic settings.</p>
+<ol>
+  <li><strong>Topology</strong> (<code>pipeline.yaml</code>) — which repos depend on which, how to</li>
+</ol>
+<p>parallelize them. Build-tool-agnostic structure.</p>
+<p>Overunity handles everything else: dependency ordering, parallel runners, artifact flow between levels, caching, self-healing, and retry.</p>
 <h2 id="setup-3-files">Setup — 3 Files</h2>
 <h3 id="1-the-workflow-file">1. The workflow file</h3>
 <pre><code># .github/workflows/ci.yml
@@ -199,6 +214,24 @@ pipeline: pipeline.yaml</code></pre>
 <h2 id="automated-setup-coming-soon">Automated Setup (coming soon)</h2>
 <pre><code>npx overunity init</code></pre>
 <p>Scans your GitHub org, discovers repos and dependencies, generates all three files, and optionally pushes.</p>
+<h2 id="per-repo-overrides">Per-Repo Overrides</h2>
+<p>Most repos follow the provider&#x27;s conventions — a Maven project has <code>pom.xml</code> at the root, an npm project has <code>package.json</code>, etc. When a repo breaks convention, override it in <code>pipeline.yaml</code>:</p>
+<pre><code># pipeline.yaml
+levels:
+  - id: L3
+    build-file:
+      my-service: my-service/server/pom.xml     # non-standard build file location
+    extra-args:
+      my-service: &quot;-pl api -am&quot;                 # only build specific modules
+    stacks:
+      - [my-service]</code></pre>
+<p>Or set a global override in <code>overunity.yaml</code> for a repo that always uses a non-standard path:</p>
+<pre><code># overunity.yaml
+overrides:
+  my-service:
+    build-file: server/pom.xml
+    timeout: 60</code></pre>
+<p>Overrides work for any provider — the orchestration resolves the build file path and passes it to the provider. The provider knows how to use it with its build tool (<code>mvn -f</code>, <code>npm --prefix</code>, <code>cargo --manifest-path</code>, etc.).</p>
 <h2 id="optional-features">Optional Features</h2>
 <p>Add these sections to <code>overunity.yaml</code> to enable more features:</p>
 <pre><code># Live dashboard — real-time build visualization
@@ -371,7 +404,7 @@ events:
 # Per-repo overrides — exceptions to the defaults
 overrides:
   legacy-service:
-    pom: server/pom.xml      # non-standard build file path
+    build-file: server/pom.xml  # non-standard build file path
     skip_tests: true          # exclude from test runs
     timeout: 60               # needs more than the default 30 min</code></pre>
 <h2 id="section-reference">Section Reference</h2>
@@ -427,7 +460,7 @@ overrides:
 <p>Per-repo overrides. Keys are repo directory names. Values:</p>
 <table>
   <tr><th>Key</th><th>Type</th><th>Description</th></tr>
-  <tr><td><code>pom</code></td><td>string</td><td>Override build file path</td></tr>
+  <tr><td><code>build-file</code></td><td>string</td><td>Override build file path</td></tr>
   <tr><td><code>skip_tests</code></td><td>boolean</td><td>Skip tests for this repo</td></tr>
   <tr><td><code>timeout</code></td><td>integer</td><td>Build timeout in minutes (default: 30)</td></tr>
 </table>
@@ -523,9 +556,9 @@ overrides:
   <tr><td><code>stacks</code></td><td>list</td><td>yes</td><td>—</td><td>List of stacks (see below)</td></tr>
   <tr><td><code>resume</code></td><td>boolean</td><td>no</td><td>false</td><td>Allow resuming from this level</td></tr>
   <tr><td><code>timeout</code></td><td>integer</td><td>no</td><td>30</td><td>Build timeout in minutes</td></tr>
-  <tr><td><code>maven_extra</code></td><td>map</td><td>no</td><td>—</td><td>Per-repo extra build args</td></tr>
+  <tr><td><code>extra-args</code></td><td>map</td><td>no</td><td>—</td><td>Per-repo extra build args</td></tr>
   <tr><td><code>names</code></td><td>map</td><td>no</td><td>—</td><td>Display name overrides</td></tr>
-  <tr><td><code>pom</code></td><td>map</td><td>no</td><td>—</td><td>Build file path overrides</td></tr>
+  <tr><td><code>build-file</code></td><td>map</td><td>no</td><td>—</td><td>Build file path overrides</td></tr>
 </table>
 <h2 id="stack-types">Stack Types</h2>
 <h3 id="simple-list-repos-as-directory-names">Simple list — repos as directory names</h3>
@@ -539,20 +572,20 @@ overrides:
     test_slices: 2         # Auto-distributed test slicing
   - repos: [engine]
     test_slices: 3</code></pre>
-<p>Object stacks support <code>repos</code>, <code>name</code>, <code>maven_extra</code>, and <code>test_slices</code>.</p>
+<p>Object stacks support <code>repos</code>, <code>name</code>, <code>extra-args</code>, and <code>test_slices</code>.</p>
 <h2 id="name-overrides">Name Overrides</h2>
 <p>When a repo&#x27;s display name differs from its directory name:</p>
 <pre><code>- id: L1
   names:
     qhorus: qhorus-api     # Display &quot;qhorus-api&quot; on dashboard
-  maven_extra:
+  extra-args:
     qhorus: &quot;-pl api -am&quot;  # Only build the api module
   stacks:
     - [qhorus]</code></pre>
 <h2 id="build-file-overrides">Build File Overrides</h2>
 <p>When a repo&#x27;s build file isn&#x27;t at the standard path:</p>
 <pre><code>- id: L5
-  pom:
+  build-file:
     drafthouse: drafthouse/server/pom.xml
   stacks:
     - [drafthouse]</code></pre>
@@ -586,8 +619,8 @@ overrides:
 <ul>
   <li><code>name</code> — display name (from names override or comma-joined repo list)</li>
   <li><code>repos</code> — space-separated repo directories</li>
-  <li><code>maven_extra</code> — extra build args (if any)</li>
-  <li><code>pom_overrides</code> — build file path overrides (if any)</li>
+  <li><code>extra_args</code> — extra build args (if any)</li>
+  <li><code>build_file_overrides</code> — build file path overrides (if any)</li>
   <li><code>test_only</code> — true for test slice entries</li>
   <li><code>skip_tests</code> — true for compile-only entries (when test slices active)</li>
 </ul>
@@ -677,11 +710,11 @@ overrides:
 <pre><code>source &quot;.overunity/scripts/providers/${BUILD_PROVIDER}/provider.sh&quot;</code></pre>
 <p>The build logic for each level job is in <code>scripts/build-level.sh</code>, which sources the provider, calls its functions for setup/build/validate, and delegates to <code>run-with-progress.sh</code> for self-healing wrapping.</p>
 <h2 id="provider-interface">Provider Interface</h2>
-<p>Every provider must implement these 18 functions:</p>
+<p>Every provider must implement these 19 functions:</p>
 <table>
   <tr><th>Function</th><th>Args</th><th>Returns</th><th>Purpose</th></tr>
-  <tr><td><code>provider_build_cmd</code></td><td><code>repo [build-file]</code></td><td>Command string</td><td>Build command for one repo</td></tr>
-  <tr><td><code>provider_test_cmd</code></td><td><code>repo [build-file]</code></td><td>Command string</td><td>Test command for one repo</td></tr>
+  <tr><td><code>provider_build_cmd</code></td><td><code>repo</code> <code>build_file</code></td><td>Command string</td><td>Build command for one repo (must use build_file)</td></tr>
+  <tr><td><code>provider_test_cmd</code></td><td><code>repo</code> <code>build_file</code></td><td>Command string</td><td>Test command for one repo (must use build_file)</td></tr>
   <tr><td><code>provider_skip_tests_flag</code></td><td>—</td><td>Flag string</td><td>Flag to skip tests (e.g. <code>-DskipTests</code>)</td></tr>
   <tr><td><code>provider_build_file</code></td><td>—</td><td>Filename</td><td>Default build file name</td></tr>
   <tr><td><code>provider_cache_paths</code></td><td>—</td><td>Path(s)</td><td>Directories to cache between runs</td></tr>
@@ -695,7 +728,8 @@ overrides:
   <tr><td><code>provider_check_base_installed</code></td><td><code>module_dir cache_path</code></td><td>exit code (0 = installed)</td><td>Check if base module artifacts are in the cache</td></tr>
   <tr><td><code>provider_check_test_ready</code></td><td><code>repo_dir cache_path</code></td><td>exit code (0 = ready)</td><td>Check if compiled artifacts exist for test phase</td></tr>
   <tr><td><code>provider_clear_resolution_cache</code></td><td>—</td><td>(side effects)</td><td>Clear cached resolution failures before build</td></tr>
-  <tr><td><code>provider_warm_cache_cmd</code></td><td>—</td><td>Command string</td><td>Pre-download dependencies</td></tr>
+  <tr><td><code>provider_warm_cache_init</code></td><td>—</td><td>Command string</td><td>One-time global warm-cache setup</td></tr>
+  <tr><td><code>provider_warm_cache_repo</code></td><td><code>repo</code> <code>build_file</code></td><td>Command string</td><td>Per-repo warm-cache command</td></tr>
   <tr><td><code>provider_publish_artifacts</code></td><td><code>artifact_dir artifact_group</code></td><td>`key\</td><td>path` lines</td><td>List publishable files with format-appropriate keys</td></tr>
   <tr><td><code>provider_publish_metadata</code></td><td><code>artifact_dir artifact_group</code></td><td>`key\</td><td>path` lines</td><td>Generate and list format-specific metadata files</td></tr>
 </table>
@@ -707,7 +741,7 @@ overrides:
 </table>
 <h2 id="provider-lifecycle">Provider Lifecycle</h2>
 <p>Each build job runs these phases, calling provider functions at each step:</p>
-<pre><code>warm-cache:          provider_warm_cache_cmd
+<pre><code>warm-cache:          provider_warm_cache_init → provider_warm_cache_repo (per repo)
                           │
 install-base:        provider_install_base
                      provider_check_base_installed (verify)
@@ -811,26 +845,28 @@ publish:             provider_publish_artifacts (enumerate)
 <p>Set build commands via environment variables:</p>
 <table>
   <tr><th>Variable</th><th>Default</th><th>Description</th></tr>
-  <tr><td><code>OVERUNITY_CUSTOM_BUILD_CMD</code></td><td><code>make -C {repo}</code></td><td>Build command (<code>{repo}</code> is replaced)</td></tr>
-  <tr><td><code>OVERUNITY_CUSTOM_TEST_CMD</code></td><td><code>make -C {repo} test</code></td><td>Test command</td></tr>
+  <tr><td><code>OVERUNITY_CUSTOM_BUILD_CMD</code></td><td><code>make -f {build_file}</code></td><td>Build command (<code>{repo}</code> and <code>{build_file}</code> are replaced)</td></tr>
+  <tr><td><code>OVERUNITY_CUSTOM_TEST_CMD</code></td><td><code>make -f {build_file} test</code></td><td>Test command</td></tr>
   <tr><td><code>OVERUNITY_CUSTOM_SKIP_TESTS_FLAG</code></td><td><code>&quot;&quot;</code></td><td>Skip tests flag</td></tr>
   <tr><td><code>OVERUNITY_CUSTOM_CACHE_PATHS</code></td><td><code>.cache</code></td><td>Cache directories</td></tr>
   <tr><td><code>OVERUNITY_CUSTOM_ARTIFACT_PATHS</code></td><td><code>{repo}/build</code></td><td>Artifact directories</td></tr>
 </table>
 <h2 id="writing-a-new-provider">Writing a New Provider</h2>
-<p>Create <code>scripts/providers/&lt;name&gt;/provider.sh</code> and implement all 18 required functions. Use an existing provider as a template. The 2 optional functions (<code>provider_heal</code>, <code>provider_parse_stats</code>) add provider-specific self-healing and build log parsing.</p>
+<p>Create <code>scripts/providers/&lt;name&gt;/provider.sh</code> and implement all 19 required functions. Use an existing provider as a template. The 2 optional functions (<code>provider_heal</code>, <code>provider_parse_stats</code>) add provider-specific self-healing and build log parsing.</p>
 <p>Example — a Bazel provider:</p>
 <pre><code>#!/usr/bin/env bash
 # Bazel build provider for overunity.
 
 provider_build_cmd() {
   local repo=&quot;$1&quot;
-  echo &quot;bazel build //$repo/...&quot;
+  local build_file=&quot;${2:-$repo/BUILD}&quot;
+  echo &quot;bazel build //$(dirname &quot;$build_file&quot;)/...&quot;
 }
 
 provider_test_cmd() {
   local repo=&quot;$1&quot;
-  echo &quot;bazel test //$repo/...&quot;
+  local build_file=&quot;${2:-$repo/BUILD}&quot;
+  echo &quot;bazel test //$(dirname &quot;$build_file&quot;)/...&quot;
 }
 
 provider_skip_tests_flag() {
@@ -873,8 +909,14 @@ provider_test_failure_patterns() {
   echo &quot;FAILED|There were test failures&quot;
 }
 
-provider_warm_cache_cmd() {
-  echo &quot;bazel fetch //...&quot;
+provider_warm_cache_init() {
+  echo &quot;&quot;
+}
+
+provider_warm_cache_repo() {
+  local repo=&quot;$1&quot;
+  local build_file=&quot;${2:-$repo/BUILD}&quot;
+  echo &quot;bazel fetch //$repo/...&quot;
 }</code></pre>
 <p>Then set <code>build.provider: bazel</code> in <code>overunity.yaml</code>. No changes to the orchestration layer needed.</p>
 
@@ -1452,7 +1494,7 @@ io.myorg.platform. → platform</code></pre>
   <tr><th>Job</th><th>Purpose</th></tr>
   <tr><td><code>read-config</code></td><td>Parse <code>overunity.yaml</code>, export config values to all jobs</td></tr>
   <tr><td><code>gate</code></td><td>Concurrency control — abort or cancel existing runs</td></tr>
-  <tr><td><code>warm-cache</code></td><td>Download third-party dependencies once, cache for levels</td></tr>
+  <tr><td><code>warm-cache</code></td><td>Download dependencies once via two-phase provider interface (init + per-repo), cache for levels</td></tr>
   <tr><td><code>config</code></td><td>Compute build matrices from <code>pipeline.yaml</code></td></tr>
   <tr><td><code>prepare</code></td><td>Checkout, cycle check, install base modules, build L0</td></tr>
   <tr><td><code>level1</code>..<code>level7</code></td><td>Build repos at each dependency level (parallel matrix)</td></tr>

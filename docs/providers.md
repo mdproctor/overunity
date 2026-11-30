@@ -18,12 +18,12 @@ delegates to `run-with-progress.sh` for self-healing wrapping.
 
 ## Provider Interface
 
-Every provider must implement these 18 functions:
+Every provider must implement these 19 functions:
 
 | Function | Args | Returns | Purpose |
 |----------|------|---------|---------|
-| `provider_build_cmd` | `repo [build-file]` | Command string | Build command for one repo |
-| `provider_test_cmd` | `repo [build-file]` | Command string | Test command for one repo |
+| `provider_build_cmd` | `repo` `build_file` | Command string | Build command for one repo (must use build_file) |
+| `provider_test_cmd` | `repo` `build_file` | Command string | Test command for one repo (must use build_file) |
 | `provider_skip_tests_flag` | — | Flag string | Flag to skip tests (e.g. `-DskipTests`) |
 | `provider_build_file` | — | Filename | Default build file name |
 | `provider_cache_paths` | — | Path(s) | Directories to cache between runs |
@@ -37,7 +37,8 @@ Every provider must implement these 18 functions:
 | `provider_check_base_installed` | `module_dir cache_path` | exit code (0 = installed) | Check if base module artifacts are in the cache |
 | `provider_check_test_ready` | `repo_dir cache_path` | exit code (0 = ready) | Check if compiled artifacts exist for test phase |
 | `provider_clear_resolution_cache` | — | (side effects) | Clear cached resolution failures before build |
-| `provider_warm_cache_cmd` | — | Command string | Pre-download dependencies |
+| `provider_warm_cache_init` | — | Command string | One-time global warm-cache setup |
+| `provider_warm_cache_repo` | `repo` `build_file` | Command string | Per-repo warm-cache command |
 | `provider_publish_artifacts` | `artifact_dir artifact_group` | `key\|path` lines | List publishable files with format-appropriate keys |
 | `provider_publish_metadata` | `artifact_dir artifact_group` | `key\|path` lines | Generate and list format-specific metadata files |
 
@@ -53,7 +54,7 @@ Two additional functions are optional:
 Each build job runs these phases, calling provider functions at each step:
 
 ```
-warm-cache:          provider_warm_cache_cmd
+warm-cache:          provider_warm_cache_init → provider_warm_cache_repo (per repo)
                           │
 install-base:        provider_install_base
                      provider_check_base_installed (verify)
@@ -201,15 +202,15 @@ Set build commands via environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OVERUNITY_CUSTOM_BUILD_CMD` | `make -C {repo}` | Build command (`{repo}` is replaced) |
-| `OVERUNITY_CUSTOM_TEST_CMD` | `make -C {repo} test` | Test command |
+| `OVERUNITY_CUSTOM_BUILD_CMD` | `make -f {build_file}` | Build command (`{repo}` and `{build_file}` are replaced) |
+| `OVERUNITY_CUSTOM_TEST_CMD` | `make -f {build_file} test` | Test command |
 | `OVERUNITY_CUSTOM_SKIP_TESTS_FLAG` | `""` | Skip tests flag |
 | `OVERUNITY_CUSTOM_CACHE_PATHS` | `.cache` | Cache directories |
 | `OVERUNITY_CUSTOM_ARTIFACT_PATHS` | `{repo}/build` | Artifact directories |
 
 ## Writing a New Provider
 
-Create `scripts/providers/<name>/provider.sh` and implement all 18
+Create `scripts/providers/<name>/provider.sh` and implement all 19
 required functions. Use an existing provider as a template. The 2
 optional functions (`provider_heal`, `provider_parse_stats`) add
 provider-specific self-healing and build log parsing.
@@ -222,12 +223,14 @@ Example — a Bazel provider:
 
 provider_build_cmd() {
   local repo="$1"
-  echo "bazel build //$repo/..."
+  local build_file="${2:-$repo/BUILD}"
+  echo "bazel build //$(dirname "$build_file")/..."
 }
 
 provider_test_cmd() {
   local repo="$1"
-  echo "bazel test //$repo/..."
+  local build_file="${2:-$repo/BUILD}"
+  echo "bazel test //$(dirname "$build_file")/..."
 }
 
 provider_skip_tests_flag() {
@@ -270,8 +273,14 @@ provider_test_failure_patterns() {
   echo "FAILED|There were test failures"
 }
 
-provider_warm_cache_cmd() {
-  echo "bazel fetch //..."
+provider_warm_cache_init() {
+  echo ""
+}
+
+provider_warm_cache_repo() {
+  local repo="$1"
+  local build_file="${2:-$repo/BUILD}"
+  echo "bazel fetch //$repo/..."
 }
 ```
 

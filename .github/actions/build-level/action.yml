@@ -26,7 +26,7 @@ inputs:
   build-args:
     description: 'Extra build args from workflow dispatch'
     default: ''
-  pom-overrides:
+  build-file-overrides:
     description: 'JSON dict of repo→build file path overrides'
     default: '{}'
   build-extra:
@@ -224,7 +224,7 @@ runs:
         if [ "${{ inputs.skip-tests }}" = "true" ]; then
           SKIP_FLAG="$PROVIDER_SKIP_TESTS_FLAG"
         fi
-        OVERRIDES='${{ inputs.pom-overrides }}'
+        OVERRIDES='${{ inputs.build-file-overrides }}'
         REPOS="${{ inputs.repos }}"
         REPO_COUNT=$(echo $REPOS | wc -w)
         for repo in $REPOS; do

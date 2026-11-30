@@ -11,6 +11,20 @@ handles everything else.
 - Repos with a build tool (Maven, npm, Gradle, Rust/Cargo, .NET, or custom)
 - GitHub Actions enabled on the parent repo
 
+## How It Works
+
+You configure three things, each in its own file:
+
+1. **Workflow** (`.github/workflows/ci.yml`) — the one-liner that calls
+   overunity. You write this once and never touch it again.
+2. **Config** (`overunity.yaml`) — which build tool, which language
+   version, which optional features. Provider-agnostic settings.
+3. **Topology** (`pipeline.yaml`) — which repos depend on which, how to
+   parallelize them. Build-tool-agnostic structure.
+
+Overunity handles everything else: dependency ordering, parallel runners,
+artifact flow between levels, caching, self-healing, and retry.
+
 ## Setup — 3 Files
 
 ### 1. The workflow file
@@ -235,6 +249,40 @@ npx overunity init
 
 Scans your GitHub org, discovers repos and dependencies, generates all
 three files, and optionally pushes.
+
+## Per-Repo Overrides
+
+Most repos follow the provider's conventions — a Maven project has
+`pom.xml` at the root, an npm project has `package.json`, etc. When a
+repo breaks convention, override it in `pipeline.yaml`:
+
+```yaml
+# pipeline.yaml
+levels:
+  - id: L3
+    build-file:
+      my-service: my-service/server/pom.xml     # non-standard build file location
+    extra-args:
+      my-service: "-pl api -am"                 # only build specific modules
+    stacks:
+      - [my-service]
+```
+
+Or set a global override in `overunity.yaml` for a repo that always
+uses a non-standard path:
+
+```yaml
+# overunity.yaml
+overrides:
+  my-service:
+    build-file: server/pom.xml
+    timeout: 60
+```
+
+Overrides work for any provider — the orchestration resolves the build
+file path and passes it to the provider. The provider knows how to use
+it with its build tool (`mvn -f`, `npm --prefix`, `cargo --manifest-path`,
+etc.).
 
 ## Optional Features
 

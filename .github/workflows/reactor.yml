@@ -422,7 +422,9 @@ jobs:
           if [ -f /tmp/timing-data.json ]; then
             TIMING_ARG="--timing-json /tmp/timing-data.json"
           fi
-          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" $TIMING_ARG >> "$GITHUB_OUTPUT"
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          BUILD_FILE=$(provider_build_file)
+          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" --build-file="$BUILD_FILE" $TIMING_ARG >> "$GITHUB_OUTPUT"
       - name: Compute build flags
         id: flags
         run: |

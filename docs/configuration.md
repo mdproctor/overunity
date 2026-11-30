@@ -90,7 +90,7 @@ events:
 # Per-repo overrides — exceptions to the defaults
 overrides:
   legacy-service:
-    pom: server/pom.xml      # non-standard build file path
+    build-file: server/pom.xml  # non-standard build file path
     skip_tests: true          # exclude from test runs
     timeout: 60               # needs more than the default 30 min
 ```
@@ -166,7 +166,7 @@ Per-repo overrides. Keys are repo directory names. Values:
 
 | Key | Type | Description |
 |-----|------|-------------|
-| `pom` | string | Override build file path |
+| `build-file` | string | Override build file path |
 | `skip_tests` | boolean | Skip tests for this repo |
 | `timeout` | integer | Build timeout in minutes (default: 30) |
 

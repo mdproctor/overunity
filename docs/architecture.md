@@ -60,7 +60,7 @@ read-config ──→ gate ──→ warm-cache ──→ config ──→ prepa
 |-----|---------|
 | `read-config` | Parse `overunity.yaml`, export config values to all jobs |
 | `gate` | Concurrency control — abort or cancel existing runs |
-| `warm-cache` | Download third-party dependencies once, cache for levels |
+| `warm-cache` | Download dependencies once via two-phase provider interface (init + per-repo), cache for levels |
 | `config` | Compute build matrices from `pipeline.yaml` |
 | `prepare` | Checkout, cycle check, install base modules, build L0 |
 | `level1`..`level7` | Build repos at each dependency level (parallel matrix) |

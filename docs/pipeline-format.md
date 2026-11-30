@@ -37,9 +37,9 @@ stack, repos build sequentially.
 | `stacks` | list | yes | — | List of stacks (see below) |
 | `resume` | boolean | no | false | Allow resuming from this level |
 | `timeout` | integer | no | 30 | Build timeout in minutes |
-| `maven_extra` | map | no | — | Per-repo extra build args |
+| `extra-args` | map | no | — | Per-repo extra build args |
 | `names` | map | no | — | Display name overrides |
-| `pom` | map | no | — | Build file path overrides |
+| `build-file` | map | no | — | Build file path overrides |
 
 ## Stack Types
 
@@ -62,7 +62,7 @@ stacks:
     test_slices: 3
 ```
 
-Object stacks support `repos`, `name`, `maven_extra`, and `test_slices`.
+Object stacks support `repos`, `name`, `extra-args`, and `test_slices`.
 
 ## Name Overrides
 
@@ -72,7 +72,7 @@ When a repo's display name differs from its directory name:
 - id: L1
   names:
     qhorus: qhorus-api     # Display "qhorus-api" on dashboard
-  maven_extra:
+  extra-args:
     qhorus: "-pl api -am"  # Only build the api module
   stacks:
     - [qhorus]
@@ -84,7 +84,7 @@ When a repo's build file isn't at the standard path:
 
 ```yaml
 - id: L5
-  pom:
+  build-file:
     drafthouse: drafthouse/server/pom.xml
   stacks:
     - [drafthouse]
@@ -145,8 +145,8 @@ matrix JSON for each level. Each stack becomes a matrix entry with:
 
 - `name` — display name (from names override or comma-joined repo list)
 - `repos` — space-separated repo directories
-- `maven_extra` — extra build args (if any)
-- `pom_overrides` — build file path overrides (if any)
+- `extra_args` — extra build args (if any)
+- `build_file_overrides` — build file path overrides (if any)
 - `test_only` — true for test slice entries
 - `skip_tests` — true for compile-only entries (when test slices active)
 

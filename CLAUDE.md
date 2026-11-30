@@ -136,8 +136,9 @@ submodule init (if .gitmodules exists)
   → provider_install_base (parent/platform modules)
   → provider_validate_artifacts (check prior level outputs)
   → snapshot before build
+  → resolve build file per repo (default from provider, override from pipeline.yaml)
   → for each repo in level:
-      provider_build_cmd or provider_test_cmd
+      provider_build_cmd(repo, build_file) or provider_test_cmd(repo, build_file)
       (wrapped by run-with-progress.sh for self-healing)
   → collect new artifacts (diff before/after)
   → upload artifacts for next level
@@ -172,6 +173,13 @@ read-config step writes directly: `python3 read-config.py >> $GITHUB_OUTPUT`.
 **Provider functions, not abstractions.** Each provider is a shell script
 exporting functions. The orchestration layer sources the provider and calls
 them directly. No classes, no interfaces, no frameworks — just shell.
+
+**Build file: orchestration resolves, provider uses.** The orchestration
+layer resolves which build file to use (default from `provider_build_file()`
+or override from `build-file:` in pipeline.yaml/overunity.yaml). The
+provider receives the resolved path in `provider_build_cmd(repo, build_file)`
+and knows how to pass it to its build tool. Consumer config keys are
+provider-agnostic (`build-file:`, `extra-args:`) — no Maven-specific naming.
 
 ## Build & Test
 
