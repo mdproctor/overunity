@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#666"/>
+    </marker>
+    <marker id="arrow-red" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#c44"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#2a7"/>
+    </marker>
+  </defs>
+
+  <!-- Before -->
+  <text x="200" y="24" text-anchor="middle" font-size="15" font-weight="bold" fill="#c44">Before</text>
+
+  <!-- Consumer config -->
+  <rect x="30" y="40" width="340" height="50" rx="6" fill="#fff0f0" stroke="#c44" stroke-width="1.5"/>
+  <text x="200" y="58" text-anchor="middle" font-weight="600" fill="#c44">Consumer Config (pipeline.yaml)</text>
+  <text x="200" y="76" text-anchor="middle" font-size="11" fill="#888">pom:  &amp;  maven_extra:  — Maven-specific</text>
+
+  <!-- Orchestration -->
+  <rect x="30" y="110" width="340" height="50" rx="6" fill="#fff0f0" stroke="#c44" stroke-width="1.5"/>
+  <text x="200" y="128" text-anchor="middle" font-weight="600" fill="#c44">Orchestration (reactor.yml)</text>
+  <text x="200" y="146" text-anchor="middle" font-size="11" fill="#888">-f $BUILD_FILE --batch-mode -ntp — Maven flags inline</text>
+
+  <!-- Provider -->
+  <rect x="30" y="180" width="340" height="50" rx="6" fill="#fff0f0" stroke="#c44" stroke-width="1.5"/>
+  <text x="200" y="198" text-anchor="middle" font-weight="600" fill="#c44">Providers (4 of 6 broken)</text>
+  <text x="200" y="216" text-anchor="middle" font-size="11" fill="#888">npm, gradle, rust ignore build_file arg</text>
+
+  <line x1="200" y1="90" x2="200" y2="110" stroke="#c44" marker-end="url(#arrow-red)"/>
+  <line x1="200" y1="160" x2="200" y2="180" stroke="#c44" marker-end="url(#arrow-red)"/>
+
+  <!-- After -->
+  <text x="600" y="24" text-anchor="middle" font-size="15" font-weight="bold" fill="#2a7">After</text>
+
+  <!-- Consumer config -->
+  <rect x="430" y="40" width="340" height="50" rx="6" fill="#f0fff4" stroke="#2a7" stroke-width="1.5"/>
+  <text x="600" y="58" text-anchor="middle" font-weight="600" fill="#2a7">Consumer Config (pipeline.yaml)</text>
+  <text x="600" y="76" text-anchor="middle" font-size="11" fill="#555">build-file:  &amp;  extra-args:  — provider-agnostic</text>
+
+  <!-- Orchestration -->
+  <rect x="430" y="110" width="340" height="70" rx="6" fill="#f0fff4" stroke="#2a7" stroke-width="1.5"/>
+  <text x="600" y="128" text-anchor="middle" font-weight="600" fill="#2a7">Orchestration (build-level.sh)</text>
+  <text x="600" y="146" text-anchor="middle" font-size="11" fill="#555">Resolves build file path (default + overrides)</text>
+  <text x="600" y="164" text-anchor="middle" font-size="11" fill="#555">Passes resolved path to provider</text>
+
+  <!-- Provider -->
+  <rect x="430" y="200" width="340" height="70" rx="6" fill="#f0fff4" stroke="#2a7" stroke-width="1.5"/>
+  <text x="600" y="218" text-anchor="middle" font-weight="600" fill="#2a7">Providers (all 6 compliant)</text>
+  <text x="600" y="236" text-anchor="middle" font-size="11" fill="#555">build_cmd(repo, build_file) — must use build_file</text>
+  <text x="600" y="254" text-anchor="middle" font-size="11" fill="#555">warm_cache_init() + warm_cache_repo(repo, bf)</text>
+
+  <line x1="600" y1="90" x2="600" y2="110" stroke="#2a7" marker-end="url(#arrow-green)"/>
+  <line x1="600" y1="180" x2="600" y2="200" stroke="#2a7" marker-end="url(#arrow-green)"/>
+
+  <!-- Contract labels -->
+  <rect x="30" y="280" width="340" height="40" rx="4" fill="#fff8f0" stroke="#e90" stroke-width="1"/>
+  <text x="200" y="305" text-anchor="middle" font-size="12" fill="#b70">Consumer upgrades overunity → must reconfigure</text>
+
+  <rect x="430" y="310" width="340" height="40" rx="4" fill="#f0fff4" stroke="#2a7" stroke-width="1"/>
+  <text x="600" y="335" text-anchor="middle" font-size="12" fill="#2a7">Consumer upgrades overunity → zero config changes</text>
+
+  <!-- Separation of concerns -->
+  <rect x="430" y="380" width="340" height="80" rx="6" fill="#f8f8ff" stroke="#66a" stroke-width="1.5"/>
+  <text x="600" y="400" text-anchor="middle" font-weight="600" font-size="12" fill="#66a">Separation of Concerns</text>
+  <text x="600" y="420" text-anchor="middle" font-size="11" fill="#555">Config: what to build (provider-agnostic)</text>
+  <text x="600" y="436" text-anchor="middle" font-size="11" fill="#555">Orchestration: which file (path resolution)</text>
+  <text x="600" y="452" text-anchor="middle" font-size="11" fill="#555">Provider: how to build (tool-specific flags)</text>
+</svg>

@@ -8,3 +8,4 @@
 | [2026-11-30-mdp02-four-cache-and-wiring-fixes.md](2026-11-30-mdp02-four-cache-and-wiring-fixes.md) | 2026-11-30 | Four CI fixes from casehub-all comparison: 429 cascade prevention, warm cache contamination, pipe-to-while subshell bug, and timing data wiring for slice rebalancing |
 | [2026-11-30-mdp03-publish-abstraction.md](2026-11-30-mdp03-publish-abstraction.md) | 2026-11-30 | Moved Maven-specific publish logic into provider functions, added snapshotVersions to metadata |
 | [2026-11-30-mdp04-docs-single-source.md](2026-11-30-mdp04-docs-single-source.md) | 2026-11-30 | Documentation single-source: 6 factual errors fixed, README stripped to links, website docs auto-generated from markdown |
+| [2026-11-30-mdp05-build-file-contract.md](2026-11-30-mdp05-build-file-contract.md) | 2026-11-30 | Provider-agnostic consumer contract — build-file replaces pom, two-phase warm-cache, all 6 providers enforce build_file arg |
