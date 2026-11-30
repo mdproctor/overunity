@@ -117,6 +117,10 @@ print(json.dumps(stats))
 " 2>/dev/null || echo '{}'
 }
 
+provider_clear_resolution_cache() {
+  :
+}
+
 provider_warm_cache_cmd() {
   echo "dotnet restore"
 }

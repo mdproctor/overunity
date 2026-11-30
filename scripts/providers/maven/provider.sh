@@ -133,6 +133,16 @@ provider_artifact_extensions() {
   echo ".jar .pom .xml .module"
 }
 
+provider_clear_resolution_cache() {
+  local cache_path="${OVERUNITY_CACHE_PATH:-$HOME/.m2/repository}"
+  local count
+  count=$(find "$cache_path" -name "*.lastUpdated" 2>/dev/null | wc -l)
+  if [ "$count" -gt 0 ]; then
+    find "$cache_path" -name "*.lastUpdated" -delete 2>/dev/null || true
+    echo "::notice::Cleared $count .lastUpdated marker(s) from resolution cache"
+  fi
+}
+
 provider_heal() {
   local classes="$1" logfile="$2" cache_path="$3" artifact_group="${4:-}"
   local extra=""

@@ -84,6 +84,10 @@ provider_parse_stats() {
   fi
 }
 
+provider_clear_resolution_cache() {
+  :
+}
+
 provider_warm_cache_cmd() {
   echo "${OVERUNITY_CUSTOM_WARM_CACHE_CMD:-}"
 }

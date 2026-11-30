@@ -111,6 +111,11 @@ if [ "$TEST_ONLY" = "true" ]; then
   done
 fi
 
+# Clear resolution cache before build to prevent 429 cascades
+if [ "$BUILD_MODE" != "dry" ]; then
+  provider_clear_resolution_cache
+fi
+
 TIMING_SETUP_END=$(date +%s)
 
 # Snapshot before build (skip in test-only mode — no artifact collection)

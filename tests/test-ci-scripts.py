@@ -1616,6 +1616,56 @@ def _():
         assert result is not None, 'dry-run should succeed with empty config'
 
 
+# ── Pre-build resolution cache clearing ──────────────────────────
+
+@test('provider: all providers implement provider_clear_resolution_cache')
+def _():
+    providers_dir = os.path.join(REPO_ROOT, 'scripts', 'providers')
+    for name in os.listdir(providers_dir):
+        provider_path = os.path.join(providers_dir, name, 'provider.sh')
+        if os.path.isfile(provider_path):
+            with open(provider_path) as f:
+                content = f.read()
+            assert 'provider_clear_resolution_cache()' in content, \
+                f'{name}/provider.sh missing provider_clear_resolution_cache'
+
+
+@test('build-level: calls provider_clear_resolution_cache before build loop')
+def _():
+    bl_path = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')
+    with open(bl_path) as f:
+        content = f.read()
+    assert 'provider_clear_resolution_cache' in content, \
+        'build-level.sh should call provider_clear_resolution_cache'
+    cache_pos = content.index('provider_clear_resolution_cache')
+    assert 'run-with-progress.sh' in content, 'build-level.sh should have build execution'
+    build_pos = content.index('run-with-progress.sh')
+    assert cache_pos < build_pos, \
+        'provider_clear_resolution_cache must be called before build execution'
+
+
+@test('maven: provider_clear_resolution_cache clears .lastUpdated files')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        marker_dir = os.path.join(tmpdir, 'com', 'example', 'artifact', '1.0')
+        os.makedirs(marker_dir)
+        for name in ['artifact-1.0.jar.lastUpdated', 'artifact-1.0.pom.lastUpdated']:
+            open(os.path.join(marker_dir, name), 'w').close()
+        open(os.path.join(marker_dir, 'artifact-1.0.jar'), 'w').close()
+        result = subprocess.run(
+            ['bash', '-c', f'source scripts/providers/maven/provider.sh && OVERUNITY_CACHE_PATH="{tmpdir}" provider_clear_resolution_cache'],
+            capture_output=True, text=True, timeout=10, cwd=REPO_ROOT)
+        assert result.returncode == 0, f'provider_clear_resolution_cache failed: {result.stderr}'
+        remaining = []
+        for root, dirs, files in os.walk(tmpdir):
+            for f in files:
+                if f.endswith('.lastUpdated'):
+                    remaining.append(f)
+        assert len(remaining) == 0, f'.lastUpdated files should be cleared, found: {remaining}'
+        assert os.path.exists(os.path.join(marker_dir, 'artifact-1.0.jar')), \
+            'non-.lastUpdated files should be preserved'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
