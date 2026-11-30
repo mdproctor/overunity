@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # publish-packages.sh — publish verified-green artifacts via the configured backend.
 #
-# Handles artifact format logic (maven metadata, npm extraction) and
-# delegates the actual upload to the publish backend (github-pages, r2, none).
+# Delegates artifact enumeration and metadata generation to the build
+# provider. Delegates the actual upload to the publish backend.
 #
 # Usage:
 #   bash scripts/publish-packages.sh [--dry-run]
 #
 # Required env:
 #   OVERUNITY_PUBLISH_TARGET — backend name (github-pages, r2, none)
+#   OVERUNITY_BUILD_PROVIDER — provider name (maven, npm, gradle, etc.)
 #   OVERUNITY_ARTIFACT_GROUP, OVERUNITY_CACHE_PATH from config
 
 set -euo pipefail
@@ -18,10 +19,10 @@ DRY_RUN=false
 if [ "${1:-}" = "--dry-run" ]; then DRY_RUN=true; fi
 
 PUBLISH_TARGET="${OVERUNITY_PUBLISH_TARGET:-none}"
+BUILD_PROVIDER="${OVERUNITY_BUILD_PROVIDER:-maven}"
 CACHE_PATH="${OVERUNITY_CACHE_PATH:-$HOME/.m2/repository}"
 ARTIFACT_GROUP="${OVERUNITY_ARTIFACT_GROUP:-}"
 ARTIFACT_DIR="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-PUBLISH_FORMAT="${OVERUNITY_PUBLISH_FORMAT:-maven}"
 
 # Source the publish backend
 BACKEND_SH="$SCRIPTS_DIR/backends/publish/$PUBLISH_TARGET/backend.sh"
@@ -30,6 +31,14 @@ if [ ! -f "$BACKEND_SH" ]; then
   exit 1
 fi
 source "$BACKEND_SH"
+
+# Source the build provider
+PROVIDER_SH="$SCRIPTS_DIR/providers/$BUILD_PROVIDER/provider.sh"
+if [ ! -f "$PROVIDER_SH" ]; then
+  echo "ERROR: Unknown build provider '$BUILD_PROVIDER' — no provider at $PROVIDER_SH"
+  exit 1
+fi
+source "$PROVIDER_SH"
 
 # Check backend is configured
 if ! publish_check; then
@@ -41,81 +50,25 @@ if [ ! -d "$ARTIFACT_DIR" ]; then
   exit 1
 fi
 
-echo "==> Publishing artifacts (format=$PUBLISH_FORMAT target=$PUBLISH_TARGET)"
+echo "==> Publishing artifacts (provider=$BUILD_PROVIDER target=$PUBLISH_TARGET)"
 
 UPLOADED=0
 
-# Stage and upload maven artifacts
-if [ "$PUBLISH_FORMAT" = "maven" ] || [ "$PUBLISH_FORMAT" = "generic" ]; then
-  pip install --user pyyaml 2>&1 || true
-
-  while IFS='|' read -r key local_path; do
-    if [ -f "$local_path" ]; then
-      publish_upload "$key" "$local_path"
-      UPLOADED=$((UPLOADED + 1))
-    fi
-  done < <(python3 -c "
-import os
-artifact_dir = '$ARTIFACT_DIR'
-artifact_group = '$ARTIFACT_GROUP'
-for root, dirs, files in os.walk(artifact_dir):
-    for f in files:
-        if f.endswith(('.jar', '.pom', '.xml', '.module')):
-            full = os.path.join(root, f)
-            rel = os.path.relpath(full, os.path.dirname(artifact_dir))
-            print(f'maven/{rel}|{full}')
-" 2>/dev/null)
-
-  # Generate maven-metadata.xml for SNAPSHOT resolution
-  while IFS='|' read -r key local_path; do
+# Upload artifacts
+while IFS='|' read -r key local_path; do
+  if [ -f "$local_path" ]; then
     publish_upload "$key" "$local_path"
     UPLOADED=$((UPLOADED + 1))
-  done < <(python3 -c "
-import os, re
-from datetime import datetime, timezone
+  fi
+done < <(provider_publish_artifacts "$ARTIFACT_DIR" "$ARTIFACT_GROUP")
 
-artifact_dir = '$ARTIFACT_DIR'
-artifact_group = '$ARTIFACT_GROUP'
-group_id = artifact_group.replace('/', '.') if artifact_group else ''
-group_last = artifact_group.rsplit('/', 1)[-1] if artifact_group else ''
-now = datetime.now(timezone.utc)
-ts = now.strftime('%Y%m%d.%H%M%S')
-updated = now.strftime('%Y%m%d%H%M%S')
-
-for artifact_name in os.listdir(artifact_dir):
-    artifact_path = os.path.join(artifact_dir, artifact_name)
-    if not os.path.isdir(artifact_path):
-        continue
-    for version in os.listdir(artifact_path):
-        version_path = os.path.join(artifact_path, version)
-        if not os.path.isdir(version_path) or 'SNAPSHOT' not in version:
-            continue
-        jars = [f for f in os.listdir(version_path) if f.endswith('.jar') and not f.endswith('-sources.jar')]
-        if not jars:
-            continue
-        build_num = 1
-        for j in jars:
-            m = re.search(r'-(\d+)\.jar$', j)
-            if m:
-                build_num = max(build_num, int(m.group(1)))
-        snapshot_version = version.replace('-SNAPSHOT', '') + '-' + ts + '-' + str(build_num)
-        metadata = f'''<?xml version=\"1.0\" encoding=\"UTF-8\"?>
-<metadata modelVersion=\"1.1.0\">
-  <groupId>{group_id}</groupId>
-  <artifactId>{artifact_name}</artifactId>
-  <version>{version}</version>
-  <versioning>
-    <snapshot><timestamp>{ts}</timestamp><buildNumber>{build_num}</buildNumber></snapshot>
-    <lastUpdated>{updated}</lastUpdated>
-  </versioning>
-</metadata>
-'''
-        meta_path = os.path.join(version_path, 'maven-metadata.xml')
-        with open(meta_path, 'w') as mf:
-            mf.write(metadata)
-        print(f'maven/{group_last}/{artifact_name}/{version}/maven-metadata.xml|{meta_path}')
-" 2>/dev/null)
-fi
+# Generate and upload metadata
+while IFS='|' read -r key local_path; do
+  if [ -f "$local_path" ]; then
+    publish_upload "$key" "$local_path"
+    UPLOADED=$((UPLOADED + 1))
+  fi
+done < <(provider_publish_metadata "$ARTIFACT_DIR" "$ARTIFACT_GROUP")
 
 echo "==> Uploaded $UPLOADED files"
 

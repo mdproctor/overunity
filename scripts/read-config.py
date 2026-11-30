@@ -22,7 +22,6 @@ Outputs (shell variables):
   OVERUNITY_DASHBOARD_URL       — dashboard worker URL (cloudflare)
   OVERUNITY_DASHBOARD_TOKEN_SECRET — secret name for dashboard auth
   OVERUNITY_PUBLISH_TARGET      — github-pages | r2 | none
-  OVERUNITY_PUBLISH_FORMAT      — maven | npm | generic
   OVERUNITY_PUBLISH_REPO        — target repo (github-pages)
   OVERUNITY_PUBLISH_URL         — target URL (r2)
   OVERUNITY_PUBLISH_TOKEN_SECRET — secret name for publish auth
@@ -69,7 +68,6 @@ def resolve_config(raw):
         'OVERUNITY_DASHBOARD_URL': dashboard.get('url', ''),
         'OVERUNITY_DASHBOARD_TOKEN_SECRET': dashboard.get('token-secret', ''),
         'OVERUNITY_PUBLISH_TARGET': publish.get('target', 'none'),
-        'OVERUNITY_PUBLISH_FORMAT': publish.get('format', 'maven'),
         'OVERUNITY_PUBLISH_REPO': publish.get('repo', ''),
         'OVERUNITY_PUBLISH_URL': publish.get('url', ''),
         'OVERUNITY_PUBLISH_TOKEN_SECRET': publish.get('token-secret', ''),

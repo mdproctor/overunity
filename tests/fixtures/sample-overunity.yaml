@@ -17,7 +17,6 @@ dashboard:
 
 publish:
   target: github-pages
-  format: maven
   repo: testorg/packages
   repos:
     - platform

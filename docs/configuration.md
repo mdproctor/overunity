@@ -59,10 +59,6 @@ publish:
   # Options: github-pages | r2 | none
   target: github-pages
 
-  # Artifact format — how artifacts are laid out
-  # Options: maven | npm | generic
-  format: maven
-
   # GitHub Pages target: the repo to push to
   repo: myorg/packages
 
@@ -144,7 +140,6 @@ See [pipeline-format.md](pipeline-format.md).
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `target` | string | `none` | Backend: `github-pages`, `r2`, `none` |
-| `format` | string | `maven` | Artifact layout: `maven`, `npm`, `generic` |
 | `repo` | string | `""` | Target repo (github-pages) |
 | `url` | string | `""` | Target URL (r2) |
 | `token-secret` | string | `""` | Secret name for write auth |
@@ -192,7 +187,6 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `OVERUNITY_DASHBOARD_URL` | `dashboard.url` |
 | `OVERUNITY_DASHBOARD_TOKEN_SECRET` | `dashboard.token-secret` |
 | `OVERUNITY_PUBLISH_TARGET` | `publish.target` |
-| `OVERUNITY_PUBLISH_FORMAT` | `publish.format` |
 | `OVERUNITY_PUBLISH_REPO` | `publish.repo` |
 | `OVERUNITY_PUBLISH_URL` | `publish.url` |
 | `OVERUNITY_PUBLISH_TOKEN_SECRET` | `publish.token-secret` |

@@ -1857,6 +1857,32 @@ def _():
                 f'{provider}/provider.sh missing {func}'
 
 
+@test('publish: publish-packages.sh sources provider and has no inline artifact logic')
+def _():
+    publish_path = os.path.join(REPO_ROOT, 'scripts', 'publish-packages.sh')
+    with open(publish_path) as f:
+        content = f.read()
+    assert 'source' in content and 'provider.sh' in content, \
+        'publish-packages.sh must source the build provider'
+    assert 'provider_publish_artifacts' in content, \
+        'publish-packages.sh must call provider_publish_artifacts'
+    assert 'provider_publish_metadata' in content, \
+        'publish-packages.sh must call provider_publish_metadata'
+    assert 'os.walk(artifact_dir)' not in content, \
+        'publish-packages.sh should not contain inline Python artifact walking'
+    assert 'PUBLISH_FORMAT' not in content, \
+        'publish-packages.sh should not reference PUBLISH_FORMAT'
+
+
+@test('config: OVERUNITY_PUBLISH_FORMAT removed from read-config.py')
+def _():
+    config_path = os.path.join(REPO_ROOT, 'scripts', 'read-config.py')
+    with open(config_path) as f:
+        content = f.read()
+    assert 'OVERUNITY_PUBLISH_FORMAT' not in content, \
+        'read-config.py should not export OVERUNITY_PUBLISH_FORMAT'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

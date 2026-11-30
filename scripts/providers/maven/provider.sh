@@ -264,7 +264,7 @@ artifact_dir = '$artifact_dir'
 artifact_group = '$artifact_group'
 for root, dirs, files in os.walk(artifact_dir):
     for f in files:
-        if f.endswith(('.jar', '.pom', '.xml', '.module')):
+        if f.endswith(('.jar', '.pom', '.module')):
             full = os.path.join(root, f)
             rel = os.path.relpath(full, os.path.dirname(artifact_dir))
             print(f'maven/{rel}|{full}')
