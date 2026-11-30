@@ -290,6 +290,7 @@ for artifact_name in sorted(os.listdir(artifact_dir)):
     artifact_path = os.path.join(artifact_dir, artifact_name)
     if not os.path.isdir(artifact_path):
         continue
+    artifact_versions = []
     for version in sorted(os.listdir(artifact_path)):
         version_path = os.path.join(artifact_path, version)
         if not os.path.isdir(version_path) or 'SNAPSHOT' not in version:
@@ -301,6 +302,7 @@ for artifact_name in sorted(os.listdir(artifact_dir)):
                 and not f.endswith('-javadoc.jar')]
         if not jars:
             continue
+        artifact_versions.append(base_version)
         build_num = 1
         for j in jars:
             m = re.search(r'-(\d+)\.jar$', j)
@@ -351,6 +353,27 @@ for artifact_name in sorted(os.listdir(artifact_dir)):
         with open(meta_path, 'w') as mf:
             mf.write(metadata)
         print(f'maven/{group_last}/{artifact_name}/{version}/maven-metadata.xml|{meta_path}')
+
+    if artifact_versions:
+        latest = artifact_versions[-1]
+        version_xml = ''.join(f'\n      <version>{v}</version>' for v in artifact_versions)
+        artifact_meta = '''<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<metadata>
+  <groupId>{}</groupId>
+  <artifactId>{}</artifactId>
+  <versioning>
+    <latest>{}</latest>
+    <release>{}</release>
+    <versions>{}
+    </versions>
+    <lastUpdated>{}</lastUpdated>
+  </versioning>
+</metadata>
+'''.format(group_id, artifact_name, latest, latest, version_xml, updated)
+        artifact_meta_path = os.path.join(artifact_path, 'maven-metadata.xml')
+        with open(artifact_meta_path, 'w') as mf:
+            mf.write(artifact_meta)
+        print(f'maven/{group_last}/{artifact_name}/maven-metadata.xml|{artifact_meta_path}')
 "
 }
 

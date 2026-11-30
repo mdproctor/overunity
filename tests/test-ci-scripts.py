@@ -1842,6 +1842,39 @@ def _():
             assert e.findtext('updated'), 'snapshotVersion missing <updated>'
 
 
+@test('maven: provider_publish_metadata generates artifact-level metadata')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        version_dir = os.path.join(tmpdir, 'myartifact', '1.0-SNAPSHOT')
+        os.makedirs(version_dir)
+        for name in ['myartifact-1.0-SNAPSHOT.jar', 'myartifact-1.0-SNAPSHOT.pom']:
+            open(os.path.join(version_dir, name), 'w').close()
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && provider_publish_metadata "{tmpdir}" "io/myorg"'],
+            capture_output=True, text=True, timeout=10, cwd=REPO_ROOT)
+        assert result.returncode == 0, f'provider_publish_metadata failed: {result.stderr}'
+        lines = [l for l in result.stdout.strip().split('\n') if l]
+        assert len(lines) >= 2, f'expected at least 2 metadata files (version + artifact), got {len(lines)}'
+        artifact_meta = os.path.join(tmpdir, 'myartifact', 'maven-metadata.xml')
+        assert os.path.exists(artifact_meta), 'artifact-level maven-metadata.xml not generated'
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(artifact_meta)
+        root = tree.getroot()
+        assert root.findtext('groupId') == 'io.myorg', f'wrong groupId: {root.findtext("groupId")}'
+        assert root.findtext('artifactId') == 'myartifact', f'wrong artifactId: {root.findtext("artifactId")}'
+        versioning = root.find('versioning')
+        assert versioning is not None, 'missing <versioning>'
+        assert versioning.findtext('latest') == '1.0-SNAPSHOT', 'missing or wrong <latest>'
+        assert versioning.findtext('release') == '1.0-SNAPSHOT', 'missing or wrong <release>'
+        versions = versioning.find('versions')
+        assert versions is not None, 'missing <versions>'
+        version_list = [v.text for v in versions.findall('version')]
+        assert '1.0-SNAPSHOT' in version_list, f'1.0-SNAPSHOT not in versions: {version_list}'
+        artifact_line = [l for l in lines if '/myartifact/maven-metadata.xml' in l and '/1.0-SNAPSHOT/' not in l]
+        assert len(artifact_line) == 1, f'expected 1 artifact-level output line, got {len(artifact_line)}'
+
+
 @test('providers: all providers export provider_publish_artifacts and provider_publish_metadata')
 def _():
     providers_dir = os.path.join(REPO_ROOT, 'scripts', 'providers')
