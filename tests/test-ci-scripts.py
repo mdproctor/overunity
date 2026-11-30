@@ -524,6 +524,27 @@ if os.path.exists(WORKFLOW_PATH):
         assert 'EXTRA_WARM' in steps_text or 'extra-warm' in steps_text or 'extra_warm' in steps_text, \
             'warm-cache should support extra warm commands from config'
 
+    @test('warm-cache: strips project artifacts before cache save')
+    def _():
+        warm = workflow['jobs'].get('warm-cache', {})
+        steps = warm.get('steps', [])
+        step_names = [s.get('name', '') for s in steps]
+        strip_idx = next((i for i, n in enumerate(step_names) if 'strip' in n.lower() and 'artifact' in n.lower()), None)
+        save_idx = next((i for i, n in enumerate(step_names) if 'save' in n.lower() and 'cache' in n.lower()), None)
+        assert strip_idx is not None, 'warm-cache missing strip project artifacts step'
+        assert save_idx is not None, 'warm-cache missing save cache step'
+        assert strip_idx < save_idx, 'strip artifacts must come before save cache'
+
+    @test('warm-cache: strip step uses provider_artifact_paths')
+    def _():
+        warm = workflow['jobs'].get('warm-cache', {})
+        strip_step = next((s for s in warm.get('steps', [])
+                          if 'strip' in s.get('name', '').lower() and 'artifact' in s.get('name', '').lower()), None)
+        assert strip_step, 'strip artifacts step not found'
+        run_text = str(strip_step.get('run', ''))
+        assert 'provider_artifact_paths' in run_text, \
+            'strip step should use provider_artifact_paths for generic artifact location'
+
 
 # ── Category 8: Sparse checkout completeness ──────────────────────
 

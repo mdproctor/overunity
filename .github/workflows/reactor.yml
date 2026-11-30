@@ -293,6 +293,18 @@ jobs:
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
           OVERUNITY_EXTRA_WARM_COMMANDS: ${{ needs.read-config.outputs.extra-warm-commands || '' }}
+      - name: Strip project artifacts from cache
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          ARTIFACT_PATH=$(provider_artifact_paths)
+          if [ -d "$ARTIFACT_PATH" ]; then
+            SIZE=$(du -s "$ARTIFACT_PATH" 2>/dev/null | cut -f1 || echo 0)
+            rm -rf "$ARTIFACT_PATH"
+            echo "::notice::Stripped project artifacts from warm cache: ${SIZE}KB removed from $ARTIFACT_PATH"
+          fi
+        env:
+          OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       - name: Save dependency cache
         if: always() && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
