@@ -146,6 +146,7 @@ See [pipeline-format.md](pipeline-format.md).
 | `backend` | string | `none` | Backend: `cloudflare`, `github-pages`, `none` |
 | `url` | string | `""` | Worker URL (cloudflare backend) |
 | `token-secret` | string | `""` | Secret name for write auth |
+| `debounce` | integer | `3` | Seconds to defer `in_progress` dashboard writes. Fast phases (<N seconds) skip the write entirely. Set to `0` to disable. |
 
 ### `publish`
 

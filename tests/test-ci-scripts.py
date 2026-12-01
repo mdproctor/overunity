@@ -3116,6 +3116,112 @@ def _():
 
 # ── Debounce / started_at passthrough (#73) ──────────────────────
 
+@test('debounce: fast phase skips in_progress write')
+def _():
+    import shutil
+    with tempfile.TemporaryDirectory() as td:
+        tracker = os.path.join(td, 'calls.log')
+
+        mock_update = os.path.join(td, 'update-progress.sh')
+        with open(mock_update, 'w') as f:
+            f.write(f'#!/bin/bash\necho "$3 ${{5:-no_started_at}}" >> {tracker}\n')
+        os.chmod(mock_update, 0o755)
+
+        shutil.copy(
+            os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh'),
+            os.path.join(td, 'run-with-progress.sh')
+        )
+
+        env = os.environ.copy()
+        env['OVERUNITY_PHASE_DEBOUNCE'] = '2'
+        env['OVERUNITY_BUILD_PROVIDER'] = ''
+        env['OVERUNITY_CACHE_PATH'] = td
+        env['OVERUNITY_ARTIFACT_GROUP'] = ''
+        env['DRY_RUN'] = 'true'
+
+        result = subprocess.run(
+            ['bash', os.path.join(td, 'run-with-progress.sh'),
+             '--parallel', 'test-phase', 'echo', 'build-output'],
+            capture_output=True, text=True, env=env, timeout=10
+        )
+
+        calls = open(tracker).read().strip().split('\n') if os.path.exists(tracker) else []
+        in_progress_calls = [c for c in calls if c.startswith('in_progress')]
+        success_calls = [c for c in calls if c.startswith('success')]
+
+        assert len(in_progress_calls) == 0, f'fast phase should skip in_progress, got: {in_progress_calls}'
+        assert len(success_calls) >= 1, f'should have success call, got: {calls}'
+        assert 'no_started_at' not in success_calls[0], f'success should include started_at, got: {success_calls[0]}'
+
+
+@test('debounce: debounce=0 sends in_progress synchronously')
+def _():
+    import shutil
+    with tempfile.TemporaryDirectory() as td:
+        tracker = os.path.join(td, 'calls.log')
+
+        mock_update = os.path.join(td, 'update-progress.sh')
+        with open(mock_update, 'w') as f:
+            f.write(f'#!/bin/bash\necho "$3 ${{5:-no_started_at}}" >> {tracker}\n')
+        os.chmod(mock_update, 0o755)
+
+        shutil.copy(
+            os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh'),
+            os.path.join(td, 'run-with-progress.sh')
+        )
+
+        env = os.environ.copy()
+        env['OVERUNITY_PHASE_DEBOUNCE'] = '0'
+        env['OVERUNITY_BUILD_PROVIDER'] = ''
+        env['OVERUNITY_CACHE_PATH'] = td
+        env['OVERUNITY_ARTIFACT_GROUP'] = ''
+        env['DRY_RUN'] = 'true'
+
+        result = subprocess.run(
+            ['bash', os.path.join(td, 'run-with-progress.sh'),
+             '--parallel', 'test-phase', 'echo', 'build-output'],
+            capture_output=True, text=True, env=env, timeout=10
+        )
+
+        calls = open(tracker).read().strip().split('\n') if os.path.exists(tracker) else []
+        in_progress_calls = [c for c in calls if c.startswith('in_progress')]
+        assert len(in_progress_calls) >= 1, f'debounce=0 should send in_progress, got: {calls}'
+
+
+@test('read-config: dashboard.debounce maps to OVERUNITY_PHASE_DEBOUNCE')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({
+            'build': {'provider': 'maven'},
+            'dashboard': {'backend': 'cloudflare', 'debounce': 5},
+        }, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--get', 'OVERUNITY_PHASE_DEBOUNCE'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0, f'read-config failed: {result.stderr}'
+    assert result.stdout.strip() == '5', f'expected 5, got: {result.stdout.strip()}'
+
+
+@test('read-config: dashboard.debounce defaults to empty when not set')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({
+            'build': {'provider': 'maven'},
+            'dashboard': {'backend': 'none'},
+        }, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--get', 'OVERUNITY_PHASE_DEBOUNCE'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0, f'read-config failed: {result.stderr}'
+    assert result.stdout.strip() == '', f'expected empty, got: {result.stdout.strip()}'
+
+
 @test('update-progress: phase-file uses started_at override when provided')
 def _():
     result = subprocess.run(

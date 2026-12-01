@@ -32,6 +32,7 @@ Outputs (shell variables):
   OVERUNITY_COUNTER_BACKEND     — upstash | none
   OVERUNITY_COUNTER_URL         — counter Worker URL
   OVERUNITY_COUNTER_TOKEN_SECRET — secret name for counter auth
+  OVERUNITY_PHASE_DEBOUNCE      — debounce seconds for in_progress writes (dashboard)
 """
 
 import argparse
@@ -91,6 +92,7 @@ def resolve_config(raw):
         'OVERUNITY_COUNTER_BACKEND': counter.get('backend', 'none'),
         'OVERUNITY_COUNTER_URL': counter.get('url', ''),
         'OVERUNITY_COUNTER_TOKEN_SECRET': counter.get('token-secret', ''),
+        'OVERUNITY_PHASE_DEBOUNCE': str(dashboard.get('debounce', '')),
     }
 
 

@@ -155,15 +155,30 @@ LOGFILE="/tmp/phase-$(echo "$PHASE" | tr ' :+/()' '------').log"
 # Ensure final update fires even if the script crashes
 cleanup() {
   local code=$?
+  if [ -n "${DEBOUNCE_PID:-}" ]; then
+    kill "$DEBOUNCE_PID" 2>/dev/null || true
+    wait "$DEBOUNCE_PID" 2>/dev/null || true
+  fi
   if [ "$code" -ne 0 ] && [ -z "${FINAL_SENT:-}" ]; then
-    bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" failure "$LOGFILE" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+    bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" failure "$LOGFILE" "${PHASE_START_ISO:-}" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
   fi
 }
 trap cleanup EXIT
 
-# Signal start (won't overwrite existing started timestamp)
 PHASE_START=$(date +%s)
-bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" in_progress 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+PHASE_START_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+DEBOUNCE_SECONDS="${OVERUNITY_PHASE_DEBOUNCE:-3}"
+
+if [ "$DEBOUNCE_SECONDS" -gt 0 ] 2>/dev/null; then
+  {
+    sleep "$DEBOUNCE_SECONDS"
+    bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" in_progress "" "$PHASE_START_ISO" 2>&1 || true
+  } &
+  DEBOUNCE_PID=$!
+else
+  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" in_progress 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+  DEBOUNCE_PID=""
+fi
 
 # Run command with self-healing.
 #
@@ -351,8 +366,12 @@ echo "::notice::[$PHASE] mode=$DISPLAY_MODE"
 # Dry run — skip build entirely, just validate pipeline structure
 if [ "$DISPLAY_MODE" = "dry-run" ]; then
   echo "dry run: $PHASE — skipped" | tee "$LOGFILE"
+  if [ -n "${DEBOUNCE_PID:-}" ]; then
+    kill "$DEBOUNCE_PID" 2>/dev/null || true
+    wait "$DEBOUNCE_PID" 2>/dev/null || true
+  fi
   FINAL_SENT=1
-  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" success "$LOGFILE" 2>&1 || true
+  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" success "$LOGFILE" "$PHASE_START_ISO" 2>&1 || true
   exit 0
 fi
 
@@ -398,11 +417,20 @@ elif [ "$DISPLAY_MODE" = "test-only" ]; then
   echo "[TIMING_BREAKDOWN] build_time=0 test_time=$PHASE_ELAPSED" >> "$LOGFILE"
 fi
 echo "::notice::[$PHASE] completed in ${PHASE_ELAPSED}s (exit=$EXIT_CODE)"
+
+if [ -n "${DEBOUNCE_PID:-}" ]; then
+  if kill "$DEBOUNCE_PID" 2>/dev/null; then
+    wait "$DEBOUNCE_PID" 2>/dev/null || true
+  else
+    wait "$DEBOUNCE_PID" 2>/dev/null || true
+  fi
+fi
+
 FINAL_SENT=1
 if [ "$EXIT_CODE" -eq 0 ]; then
-  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" success "$LOGFILE" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" success "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
 else
-  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" failure "$LOGFILE" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" failure "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
 fi
 
 exit $EXIT_CODE
