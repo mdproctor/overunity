@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" font-family="system-ui, -apple-system, sans-serif">
+  <style>
+    .title { font-size: 14px; font-weight: 600; fill: #1a1a2e; }
+    .label { font-size: 11px; fill: #333; }
+    .small { font-size: 10px; fill: #666; }
+    .code { font-size: 10px; fill: #2d3748; font-family: 'SF Mono', 'Fira Code', monospace; }
+    .box { stroke-width: 1.5; rx: 6; }
+    .arrow { stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    .reject { stroke: #e53e3e; }
+    .accept { stroke: #38a169; }
+    .warn { stroke: #d69e2e; }
+  </style>
+  <defs>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#666"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" class="title">POM Scanner — Three-Layer Filter Pipeline</text>
+
+  <!-- Layer 1: SKIP_PARTS -->
+  <rect x="20" y="50" width="210" height="140" class="box" fill="#fff5f5" stroke="#e53e3e"/>
+  <text x="125" y="72" text-anchor="middle" class="title" fill="#e53e3e">Layer 1: SKIP_PARTS</text>
+  <text x="35" y="95" class="code">.idea/cached/pom.xml</text>
+  <text x="35" y="112" class="code">.vscode/ext/pom.xml</text>
+  <text x="35" y="129" class="code">.gradle/cache/pom.xml</text>
+  <text x="35" y="146" class="code">target/gen/pom.xml</text>
+  <text x="35" y="168" class="small">18 directory patterns filtered</text>
+  <text x="125" y="185" text-anchor="middle" class="label" fill="#e53e3e">REJECTED</text>
+
+  <!-- Arrow 1→2 -->
+  <line x1="230" y1="120" x2="260" y2="120" class="arrow" stroke="#38a169"/>
+  <text x="245" y="112" text-anchor="middle" class="small" fill="#38a169">pass</text>
+
+  <!-- Layer 2: GroupId Filter -->
+  <rect x="260" y="50" width="210" height="140" class="box" fill="#fffff0" stroke="#d69e2e"/>
+  <text x="365" y="72" text-anchor="middle" class="title" fill="#d69e2e">Layer 2: GroupId Filter</text>
+  <text x="275" y="98" class="code">groupId: com.other</text>
+  <text x="285" y="115" class="small">→ own &lt;groupId&gt; element</text>
+  <text x="275" y="138" class="code">groupId: (none)</text>
+  <text x="285" y="155" class="small">→ &lt;parent&gt; &lt;groupId&gt;</text>
+  <text x="285" y="172" class="small">→ skip if unresolvable</text>
+  <text x="365" y="185" text-anchor="middle" class="label" fill="#d69e2e">FILTERED</text>
+
+  <!-- Arrow 2→3 -->
+  <line x1="470" y1="120" x2="500" y2="120" class="arrow" stroke="#38a169"/>
+  <text x="485" y="112" text-anchor="middle" class="small" fill="#38a169">match</text>
+
+  <!-- Layer 3: Collision Detection -->
+  <rect x="500" y="50" width="200" height="140" class="box" fill="#f0fff4" stroke="#38a169"/>
+  <text x="600" y="72" text-anchor="middle" class="title" fill="#38a169">Layer 3: Collision Detect</text>
+  <text x="515" y="98" class="code">alpha → shared-api</text>
+  <text x="515" y="115" class="code">beta  → shared-api</text>
+  <text x="525" y="138" class="small">Same artifact, two repos</text>
+  <text x="525" y="155" class="small">→ warn + exclude both</text>
+  <text x="600" y="185" text-anchor="middle" class="label" fill="#d69e2e">SKIPPED</text>
+
+  <!-- Result box -->
+  <rect x="180" y="240" width="360" height="80" class="box" fill="#ebf8ff" stroke="#3182ce"/>
+  <text x="360" y="265" text-anchor="middle" class="title" fill="#3182ce">art_to_repo: clean artifact → repo mapping</text>
+  <text x="360" y="288" text-anchor="middle" class="small">Only artifacts from the target groupId,</text>
+  <text x="360" y="303" text-anchor="middle" class="small">in declared modules, with unambiguous ownership</text>
+
+  <!-- Arrows from layers to result -->
+  <line x1="125" y1="190" x2="280" y2="240" class="arrow reject" stroke="#e53e3e"/>
+  <line x1="365" y1="190" x2="360" y2="240" class="arrow warn" stroke="#d69e2e"/>
+  <line x1="600" y1="190" x2="440" y2="240" class="arrow accept" stroke="#38a169"/>
+
+  <!-- Before state -->
+  <rect x="20" y="350" width="330" height="55" class="box" fill="#fed7d7" stroke="#e53e3e"/>
+  <text x="185" y="372" text-anchor="middle" class="label" fill="#e53e3e">Before: 333 false positives</text>
+  <text x="185" y="390" text-anchor="middle" class="small">artifactId-only, no groupId check, silent collision</text>
+
+  <!-- After state -->
+  <rect x="370" y="350" width="330" height="55" class="box" fill="#c6f6d5" stroke="#38a169"/>
+  <text x="535" y="372" text-anchor="middle" class="label" fill="#38a169">After: three-layer pipeline</text>
+  <text x="535" y="390" text-anchor="middle" class="small">SKIP_PARTS → groupId filter → collision detection</text>
+</svg>

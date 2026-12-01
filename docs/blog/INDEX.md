@@ -15,3 +15,4 @@
 | [2026-12-01-mdp02-split-tracker-reunified.md](2026-12-01-mdp02-split-tracker-reunified.md) | 2026-12-01 | Discovered and resolved a split issue tracker between mdproctor/overunity and casehubio/overunity — migrated 9 issues, ported stranded code fixes, fixed POM scanner and hero card |
 | [2026-12-01-mdp03-debounce-phase-transitions.md](2026-12-01-mdp03-debounce-phase-transitions.md) | 2026-12-01 | Client-side debounce skips in_progress writes for fast phases — 144 HTTP calls per build drops to 52 |
 | [2026-12-01-mdp04-hero-card-redesign.md](2026-12-01-mdp04-hero-card-redesign.md) | 2026-12-01 | Hero card redesign — 9 cards in 3 themed rows replace the full-viewport splash |
+| [2026-12-01-mdp05-pom-scan-false-positives.md](2026-12-01-mdp05-pom-scan-false-positives.md) | 2026-12-01 | Fix 333 false positives in POM scanner — groupId filtering and collision detection |
