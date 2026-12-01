@@ -1,0 +1,9 @@
+name = "overunity-counter"
+main = "src/index.js"
+compatibility_date = "2024-01-01"
+
+[vars]
+UPSTASH_REDIS_URL = "https://YOUR-REDIS.upstash.io"
+# Secrets (set via wrangler secret put):
+#   UPSTASH_REDIS_TOKEN — Upstash REST API token
+#   WRITE_TOKEN         — overunity counter write auth token

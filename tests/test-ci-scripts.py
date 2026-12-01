@@ -2935,6 +2935,88 @@ def _():
     assert 'Flush counters' in content or 'counter_record_build' in content, 'Missing counter flush in finalize'
 
 
+# ── Counter upstash backend tests ────────────────────────────────
+
+COUNTER_WORKER = os.path.join(REPO_ROOT, 'scripts', 'backends', 'counter', 'upstash', 'worker', 'src', 'index.js')
+COUNTER_UPSTASH = os.path.join(REPO_ROOT, 'scripts', 'backends', 'counter', 'upstash', 'backend.sh')
+
+@test('counter: upstash Worker has all required routes')
+def _():
+    with open(COUNTER_WORKER) as f:
+        content = f.read()
+    assert '/counter/build' in content, 'Missing /counter/build route'
+    assert '/counter/heal' in content, 'Missing /counter/heal route'
+    assert '/counter/tests' in content, 'Missing /counter/tests route'
+    assert '/counter/sparkline' in content, 'Missing /counter/sparkline route'
+    assert '/counter/rates' in content, 'Missing /counter/rates route'
+    assert '/health' in content, 'Missing /health route'
+
+@test('counter: upstash Worker has auth check on write routes')
+def _():
+    with open(COUNTER_WORKER) as f:
+        content = f.read()
+    assert 'WRITE_TOKEN' in content, 'Missing WRITE_TOKEN auth check'
+    assert 'Unauthorized' in content or '401' in content, 'Missing 401 response for unauthorized'
+
+@test('counter: upstash Worker uses Redis pipeline')
+def _():
+    with open(COUNTER_WORKER) as f:
+        content = f.read()
+    assert 'pipeline' in content.lower(), 'Missing Redis pipeline for batch operations'
+    assert 'UPSTASH_REDIS_URL' in content, 'Missing UPSTASH_REDIS_URL env var'
+
+@test('counter: upstash Worker trims old entries')
+def _():
+    with open(COUNTER_WORKER) as f:
+        content = f.read()
+    assert 'ZREMRANGEBYSCORE' in content or 'zremrangebyscore' in content, 'Missing ZREMRANGEBYSCORE for window maintenance'
+
+@test('counter: upstash wrangler.toml has required vars')
+def _():
+    toml_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'counter', 'upstash', 'worker', 'wrangler.toml')
+    with open(toml_path) as f:
+        content = f.read()
+    assert 'UPSTASH_REDIS_URL' in content, 'Missing UPSTASH_REDIS_URL in wrangler.toml'
+    assert 'UPSTASH_REDIS_TOKEN' in content, 'Missing UPSTASH_REDIS_TOKEN reference'
+
+@test('counter: upstash backend sources without error')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {COUNTER_UPSTASH}'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'source failed: {result.stderr}'
+
+@test('counter: upstash record_build gracefully fails without URL')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {COUNTER_UPSTASH} && counter_record_build "{{}}"'],
+        capture_output=True, text=True,
+        env={**os.environ, 'OVERUNITY_COUNTER_URL': '', 'OVERUNITY_COUNTER_TOKEN': ''}
+    )
+    assert result.returncode == 0
+
+@test('counter: upstash query_sparkline returns empty without URL')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {COUNTER_UPSTASH} && counter_query_sparkline build_duration 7'],
+        capture_output=True, text=True,
+        env={**os.environ, 'OVERUNITY_COUNTER_URL': '', 'OVERUNITY_COUNTER_TOKEN': ''}
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout.strip()) == []
+
+@test('counter: upstash backend.sh endpoints match Worker routes')
+def _():
+    with open(COUNTER_UPSTASH) as f:
+        content = f.read()
+    assert '/counter/build' in content, 'backend.sh missing /counter/build endpoint'
+    assert '/counter/heal' in content, 'backend.sh missing /counter/heal endpoint'
+    assert '/counter/tests' in content, 'backend.sh missing /counter/tests endpoint'
+    assert '/counter/sparkline' in content, 'backend.sh missing /counter/sparkline endpoint'
+    assert '/counter/rates' in content, 'backend.sh missing /counter/rates endpoint'
+
+
 # ── Dashboard write coalescing tests ─────────────────────────────
 
 DASHBOARD_WORKER = os.path.join(REPO_ROOT, 'scripts', 'backends', 'dashboard', 'cloudflare', 'worker', 'src', 'index.js')
