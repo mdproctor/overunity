@@ -26,7 +26,8 @@ MAVEN_GROUP = 'io.casehub'
 SKIP_PARTS = frozenset({
     'target', '.git', '.claude', 'node_modules', '.mvn', 'src',
     '.casehub-packages', 'worktrees', '.worktrees', 'build', 'dist',
-    '.overunity',
+    '.overunity', '.idea', '.vscode', '.gradle', '.settings', 'out',
+    '.project',
 })
 
 
@@ -103,8 +104,20 @@ def scan_artifacts(repo: Path, group: str = MAVEN_GROUP) -> set[str]:
         except ET.ParseError:
             continue
         aid = r.find(f'{NS}artifactId')
-        if aid is not None and aid.text:
-            arts.add(aid.text.strip())
+        if aid is None or not aid.text:
+            continue
+        gid_el = r.find(f'{NS}groupId')
+        if gid_el is None or not gid_el.text:
+            parent_el = r.find(f'{NS}parent')
+            if parent_el is not None:
+                gid_el = parent_el.find(f'{NS}groupId')
+        if gid_el is None or not gid_el.text:
+            print(f'  ⚠ {pom}: no resolvable groupId — skipping',
+                  file=sys.stderr)
+            continue
+        if gid_el.text.strip() != group:
+            continue
+        arts.add(aid.text.strip())
     return arts
 
 
@@ -139,6 +152,24 @@ def scan_deps(repo: Path, group: str = MAVEN_GROUP) -> list[tuple[str, str, str]
                 if g == group and a:
                     results.append((mod, a, s))
     return results
+
+
+def build_artifact_map(repos: dict[str, Path], group: str = MAVEN_GROUP
+                       ) -> tuple[dict[str, str], set[str]]:
+    art_to_repo: dict[str, str] = {}
+    collisions: set[str] = set()
+    for name, path in repos.items():
+        for a in scan_artifacts(path, group):
+            if a in art_to_repo and art_to_repo[a] != name:
+                print(f'  ⚠ artifact {a} claimed by both '
+                      f'{art_to_repo[a]} and {name} — skipping',
+                      file=sys.stderr)
+                collisions.add(a)
+            elif a not in collisions:
+                art_to_repo[a] = name
+    for a in collisions:
+        art_to_repo.pop(a, None)
+    return art_to_repo, collisions
 
 
 def find_cycles(graph: dict[str, set[str]]) -> list[list[str]]:
@@ -275,10 +306,7 @@ def main() -> int:
         root = Path(args.scan_poms).resolve()
         repos = discover_repos(root, list(csv_graph.keys()))
 
-        art_to_repo: dict[str, str] = {}
-        for name, path in repos.items():
-            for a in scan_artifacts(path, args.group):
-                art_to_repo[a] = name
+        art_to_repo, collisions = build_artifact_map(repos, args.group)
 
         print(f'Scanned {len(repos)} repos, {len(art_to_repo)} artifacts\n')
 
