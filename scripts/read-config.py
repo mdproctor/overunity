@@ -29,6 +29,9 @@ Outputs (shell variables):
   OVERUNITY_STORAGE_BACKEND     — turso | none
   OVERUNITY_STORAGE_URL         — storage Worker URL
   OVERUNITY_STORAGE_TOKEN_SECRET — secret name for storage auth
+  OVERUNITY_COUNTER_BACKEND     — upstash | none
+  OVERUNITY_COUNTER_URL         — counter Worker URL
+  OVERUNITY_COUNTER_TOKEN_SECRET — secret name for counter auth
 """
 
 import argparse
@@ -58,6 +61,7 @@ def resolve_config(raw):
     publish = raw.get('publish', {})
     events = raw.get('events', {})
     storage = raw.get('storage', {})
+    counter = raw.get('counter', {})
 
     return {
         'OVERUNITY_ORG': raw.get('org', ''),
@@ -84,6 +88,9 @@ def resolve_config(raw):
         'OVERUNITY_STORAGE_BACKEND': storage.get('backend', 'none'),
         'OVERUNITY_STORAGE_URL': storage.get('url', ''),
         'OVERUNITY_STORAGE_TOKEN_SECRET': storage.get('token-secret', ''),
+        'OVERUNITY_COUNTER_BACKEND': counter.get('backend', 'none'),
+        'OVERUNITY_COUNTER_URL': counter.get('url', ''),
+        'OVERUNITY_COUNTER_TOKEN_SECRET': counter.get('token-secret', ''),
     }
 
 

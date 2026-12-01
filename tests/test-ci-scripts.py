@@ -2847,6 +2847,94 @@ def _():
     assert len(results) == 0, f'custom provider should not emit test_results, got {len(results)}'
 
 
+# ── Counter backend tests ────────────────────────────────────────
+
+COUNTER_NONE = os.path.join(REPO_ROOT, 'scripts', 'backends', 'counter', 'none', 'backend.sh')
+
+@test('counter: none backend sources without error')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {COUNTER_NONE}'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'source failed: {result.stderr}'
+
+@test('counter: none record_build is no-op')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {COUNTER_NONE} && counter_record_build "{{}}"'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0
+
+@test('counter: none query_sparkline returns empty array')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {COUNTER_NONE} && counter_query_sparkline build_duration 7'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout.strip()) == []
+
+@test('counter: none query_rates returns empty object')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {COUNTER_NONE} && counter_query_rates heal_rate 7'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout.strip()) == {}
+
+@test('read-config: counter defaults to none')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test'}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config.get('OVERUNITY_COUNTER_BACKEND') == 'none'
+
+@test('read-config: counter config parsed')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({
+            'org': 'test',
+            'counter': {
+                'backend': 'upstash',
+                'url': 'https://counter.example.com',
+                'token-secret': 'MY_TOKEN',
+            }
+        }, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_COUNTER_BACKEND'] == 'upstash'
+    assert config['OVERUNITY_COUNTER_URL'] == 'https://counter.example.com'
+    assert config['OVERUNITY_COUNTER_TOKEN_SECRET'] == 'MY_TOKEN'
+
+@test('reactor.yml: counter outputs declared in read-config')
+def _():
+    with open(WORKFLOW_PATH) as f:
+        content = f.read()
+    assert 'counter-backend:' in content, 'Missing counter-backend output'
+
+@test('reactor.yml: counter flush step in finalize')
+def _():
+    with open(WORKFLOW_PATH) as f:
+        content = f.read()
+    assert 'Flush counters' in content or 'counter_record_build' in content, 'Missing counter flush in finalize'
+
+
 # ── Dashboard write coalescing tests ─────────────────────────────
 
 DASHBOARD_WORKER = os.path.join(REPO_ROOT, 'scripts', 'backends', 'dashboard', 'cloudflare', 'worker', 'src', 'index.js')
