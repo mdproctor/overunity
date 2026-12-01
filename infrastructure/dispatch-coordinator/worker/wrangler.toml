@@ -1,0 +1,12 @@
+name = "dispatch-coordinator"
+main = "index.js"
+compatibility_date = "2024-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "COORDINATOR", class_name = "DispatchCoordinator" }
+]
+
+[[migrations]]
+tag = "v1"
+new_classes = ["DispatchCoordinator"]
