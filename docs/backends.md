@@ -101,50 +101,48 @@ are no separate phase KV keys to clean up — all phase data lives in
 `current`. The only KV keys are `current` and `history`, both
 overwritten on each build.
 
-**2. Write-time phase merge**
+**2. Cache-first phase writes**
 
-Phase updates merge directly into `current` on PUT. Each `phase-*`
-request reads `current`, finds the matching phase, applies the update,
-and writes back — a single KV operation:
+Phase updates write to the Cache API on every transition (dashboard
+stays responsive) and flush to KV only at checkpoint intervals (every
+5th transition). An internal cache key (`/_/current`, 1h TTL) maintains
+write-side consistency between checkpoints:
 
 ```javascript
-// Write-time merge: phase updates merge into current immediately.
-if (key.startsWith('phase-') && body) {
-    const phase = JSON.parse(body);
-    const raw = await env.KV.get('current');
-    const current = JSON.parse(raw);
-    const match = current.phases.find(
-      pp => pp.name.toLowerCase() === phase.name.toLowerCase()
-    );
-    if (match) {
-        Object.assign(match, { ...phase, name: match.name });
-        await env.KV.put('current', JSON.stringify(current));
-    }
+// Read from internal cache first, fall back to KV
+const current = await readCurrentState(url, env);
+// ... merge phase data, track events ...
+
+await cacheCurrentState(url, current);           // always
+if (flushToKV) {
+    await env.KV.put('current', JSON.stringify(current));  // every 5th
 }
+await refreshDashboardCache(url, env, current);   // on transitions
 ```
 
-No separate phase KV keys to merge on read, no phase files to expire.
-Events are appended in the same write (see below).
+If the internal cache is evicted between checkpoints, the dashboard
+falls back to stale KV data temporarily — an acceptable trade-off
+for 4x fewer KV writes.
 
 **3. Worker-side response caching**
 
 Dashboard users polling every 10 seconds would exhaust the 100,000
-read/day limit. The Worker caches GET responses for 15 seconds using
-Cloudflare's Cache API:
+read/day limit. The Worker populates the dashboard cache (`/progress`,
+25s TTL) on every phase transition using the Cache API. GET requests
+hit the cache first; on miss they fall back to KV:
 
 ```javascript
 // GET: check cache first
 const cached = await cache.match(cacheKey);
 if (cached) return cached;
-// ... read from KV, build response ...
-await cache.put(cacheKey, response.clone());
+// ... read from KV, build response, populate cache ...
 
-// PUT: invalidate cache
-await cache.delete(new Request(progressUrl));
+// PUT (phase handler): populate cache instead of invalidating
+await refreshDashboardCache(url, env, current);
 ```
 
-Most dashboard polls hit the cache (zero KV reads). KV is only read
-after a PUT — which happens once per phase transition.
+Most dashboard polls hit the cache (zero KV reads). Cache is populated
+on writes, not invalidated — the dashboard sees fresh data immediately.
 
 **4. Run ID ownership enforcement**
 
@@ -205,18 +203,19 @@ Zero extra KV writes for events. The `/events` endpoint reads from
 
 #### Daily Budget
 
-With write-time merge, events are embedded in phase writes — zero
-extra KV operations for events.
+With cache-first writes, phase transitions write to the Cache API on
+every update and flush to KV only every 5th transition. Events are
+embedded in the same write — zero extra KV operations.
 
 | Operation | Per build | Builds/day | Daily total |
 |-----------|-----------|------------|-------------|
-| Init PUT (current + history) | 2 | 10 | 20 writes |
-| Phase updates (merged into current) | ~72 | 10 | 720 writes |
-| Finalize (build completion event) | 2 | 10 | 20 writes |
-| **Total writes** | **~76** | | **~760 (76% of limit)** |
+| Init PUT (current) | 1 | 10 | 10 writes |
+| Phase checkpoints (every 5th transition) | ~7 | 10 | 70 writes |
+| Finalize (current + history) | 2 | 10 | 20 writes |
+| **Total writes** | **~10** | | **~100 (10% of limit)** |
 | Cache-hit GETs | — | — | ~0 KV reads |
-| Cache-miss GETs | ~76 | 10 | ~760 reads |
-| **Total reads** | | | **~760 (0.76% of limit)** |
+| Cache-miss GETs (after eviction) | ~10 | 10 | ~100 reads |
+| **Total reads** | | | **~100 (0.1% of limit)** |
 | **Deletes** | | | **0** |
 
 ### GitHub Pages Backend

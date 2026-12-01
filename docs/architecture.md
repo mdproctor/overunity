@@ -179,10 +179,11 @@ All subsequent writes must include the matching `X-Run-Id` header or get
 rejected with 409. This prevents cancelled builds from corrupting the
 current build's data.
 
-**Budget:** ~76 KV writes per build (2 init + ~72 phase updates +
-2 finalize). With 10 builds/day, this uses ~760 of the 1,000 free-tier
-write limit. See [backends.md](backends.md#daily-budget) for the full
-budget table.
+**Budget:** ~11 KV writes per build (2 init + ~7 phase checkpoints +
+2 finalize). Phase updates write to the Cache API on every transition
+(dashboard stays responsive) and flush to KV only every 5th transition.
+With 10 builds/day, this uses ~110 of the 1,000 free-tier write limit.
+See [backends.md](backends.md#daily-budget) for the full budget table.
 
 ## Cross-Org Reusable Workflow Limitations
 
