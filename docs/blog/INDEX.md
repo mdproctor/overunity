@@ -16,3 +16,4 @@
 | [2026-12-01-mdp03-debounce-phase-transitions.md](2026-12-01-mdp03-debounce-phase-transitions.md) | 2026-12-01 | Client-side debounce skips in_progress writes for fast phases — 144 HTTP calls per build drops to 52 |
 | [2026-12-01-mdp04-hero-card-redesign.md](2026-12-01-mdp04-hero-card-redesign.md) | 2026-12-01 | Hero card redesign — 9 cards in 3 themed rows replace the full-viewport splash |
 | [2026-12-01-mdp05-pom-scan-false-positives.md](2026-12-01-mdp05-pom-scan-false-positives.md) | 2026-12-01 | Fix 333 false positives in POM scanner — groupId filtering and collision detection |
+| [2026-12-01-mdp06-cache-and-dispatch-design.md](2026-12-01-mdp06-cache-and-dispatch-design.md) | 2026-12-01 | Cohesive cache architecture and topology-aware dispatch design — designing 4 issues together to avoid rework |

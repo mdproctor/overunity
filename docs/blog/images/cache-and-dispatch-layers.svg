@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" font-family="system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#64748b"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#3b82f6"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="720" height="480" fill="#fafafa" rx="8"/>
+
+  <!-- Title -->
+  <text x="360" y="30" text-anchor="middle" font-size="15" font-weight="600" fill="#1e293b">Cache Layers + Topology-Aware Dispatch</text>
+
+  <!-- Cache Policy (top bar) -->
+  <rect x="40" y="50" width="640" height="36" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1"/>
+  <text x="360" y="73" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">Cache Policy (5 rules — no SNAPSHOTs, no metadata, verify, strip, permanent releases)</text>
+
+  <!-- L1: CI -->
+  <rect x="40" y="105" width="200" height="120" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="140" y="125" text-anchor="middle" font-size="13" font-weight="600" fill="#1d4ed8">L1: CI (reactor.yml)</text>
+  <text x="50" y="148" font-size="11" fill="#334155">actions/cache (deps)</text>
+  <text x="50" y="166" font-size="11" fill="#334155">snapshot cache (artifacts)</text>
+  <text x="50" y="184" font-size="11" fill="#334155">warm-cache job</text>
+  <text x="50" y="202" font-size="11" fill="#334155">partial-save + regression guard</text>
+
+  <!-- L2: Proxy -->
+  <rect x="260" y="105" width="200" height="120" rx="6" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="360" y="125" text-anchor="middle" font-size="13" font-weight="600" fill="#15803d">L2: Org Proxy (R2)</text>
+  <text x="270" y="148" font-size="11" fill="#334155">Cloudflare Worker</text>
+  <text x="270" y="166" font-size="11" fill="#334155">R2 cache (releases only)</text>
+  <text x="270" y="184" font-size="11" fill="#334155">SNAPSHOT passthrough</text>
+  <text x="270" y="202" font-size="11" fill="#334155">Bearer token auth</text>
+
+  <!-- L3: Local -->
+  <rect x="480" y="105" width="200" height="120" rx="6" fill="#fefce8" stroke="#eab308" stroke-width="1.5"/>
+  <text x="580" y="125" text-anchor="middle" font-size="13" font-weight="600" fill="#a16207">L3: Local (build-all.sh)</text>
+  <text x="490" y="148" font-size="11" fill="#334155">persistent ~/.m2</text>
+  <text x="490" y="166" font-size="11" fill="#334155">provider build flags</text>
+  <text x="490" y="184" font-size="11" fill="#334155">topology-ordered build</text>
+  <text x="490" y="202" font-size="11" fill="#334155">offline after first run</text>
+
+  <!-- L1 → L2 arrow -->
+  <line x1="240" y1="165" x2="258" y2="165" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="249" y="158" text-anchor="middle" font-size="9" fill="#64748b">miss</text>
+
+  <!-- L2 fallback label -->
+  <text x="360" y="240" text-anchor="middle" font-size="10" fill="#64748b">↓ fallback: Maven Central</text>
+
+  <!-- Dispatch section -->
+  <rect x="40" y="265" width="640" height="190" rx="6" fill="#faf5ff" stroke="#a855f7" stroke-width="1.5"/>
+  <text x="360" y="288" text-anchor="middle" font-size="13" font-weight="600" fill="#7e22ce">Topology-Aware Dispatch (replaces crude cascade)</text>
+
+  <!-- Repo box -->
+  <rect x="60" y="305" width="120" height="50" rx="4" fill="#ffffff" stroke="#a855f7" stroke-width="1"/>
+  <text x="120" y="325" text-anchor="middle" font-size="11" font-weight="500" fill="#334155">Repo X pushes</text>
+  <text x="120" y="340" text-anchor="middle" font-size="10" fill="#64748b">reactor.yml builds</text>
+
+  <!-- Event emit -->
+  <line x1="180" y1="330" x2="218" y2="330" stroke="#a855f7" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="199" y="322" text-anchor="middle" font-size="9" fill="#7e22ce">emit</text>
+
+  <!-- Coordinator -->
+  <rect x="220" y="305" width="140" height="50" rx="4" fill="#f3e8ff" stroke="#a855f7" stroke-width="1.5"/>
+  <text x="290" y="322" text-anchor="middle" font-size="11" font-weight="600" fill="#7e22ce">Coordinator</text>
+  <text x="290" y="338" text-anchor="middle" font-size="10" fill="#64748b">CF Worker + DO</text>
+
+  <!-- Dep graph -->
+  <rect x="220" y="370" width="140" height="40" rx="4" fill="#ffffff" stroke="#a855f7" stroke-width="1"/>
+  <text x="290" y="393" text-anchor="middle" font-size="10" fill="#334155">Dependency graph</text>
+  <text x="290" y="405" text-anchor="middle" font-size="9" fill="#64748b">(from POM edges)</text>
+  <line x1="290" y1="355" x2="290" y2="368" stroke="#a855f7" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- Dispatch arrows -->
+  <line x1="360" y1="320" x2="398" y2="310" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+  <line x1="360" y1="330" x2="398" y2="330" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+  <line x1="360" y1="340" x2="398" y2="350" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+  <text x="380" y="302" font-size="9" fill="#3b82f6">dispatch</text>
+
+  <!-- Downstream repos -->
+  <rect x="400" y="298" width="90" height="24" rx="3" fill="#eff6ff" stroke="#3b82f6" stroke-width="1"/>
+  <text x="445" y="314" text-anchor="middle" font-size="10" fill="#1d4ed8">scaffold</text>
+  <rect x="400" y="326" width="90" height="24" rx="3" fill="#eff6ff" stroke="#3b82f6" stroke-width="1"/>
+  <text x="445" y="342" text-anchor="middle" font-size="10" fill="#1d4ed8">openclaw</text>
+  <rect x="400" y="354" width="90" height="24" rx="3" fill="#eff6ff" stroke="#3b82f6" stroke-width="1"/>
+  <text x="445" y="370" text-anchor="middle" font-size="10" fill="#1d4ed8">claudony</text>
+
+  <!-- Dedup box -->
+  <rect x="510" y="305" width="150" height="80" rx="4" fill="#ffffff" stroke="#a855f7" stroke-width="1"/>
+  <text x="585" y="322" text-anchor="middle" font-size="10" font-weight="500" fill="#7e22ce">Deduplication</text>
+  <text x="585" y="340" text-anchor="middle" font-size="10" fill="#334155">30s time window</text>
+  <text x="585" y="355" text-anchor="middle" font-size="10" fill="#334155">DO state tracking</text>
+  <text x="585" y="370" text-anchor="middle" font-size="10" fill="#334155">Cycle detection (≤8)</text>
+
+  <!-- Cascade intelligence -->
+  <rect x="510" y="400" width="150" height="45" rx="4" fill="#ffffff" stroke="#a855f7" stroke-width="1"/>
+  <text x="585" y="417" text-anchor="middle" font-size="10" font-weight="500" fill="#7e22ce">Cascade Intelligence</text>
+  <text x="585" y="433" text-anchor="middle" font-size="10" fill="#334155">path-based + [cascade]</text>
+
+  <!-- Legend -->
+  <text x="60" y="470" font-size="9" fill="#94a3b8">Each downstream repo runs its own reactor.yml (single-repo mode) — no central build</text>
+</svg>
