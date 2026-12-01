@@ -39,32 +39,85 @@ def assemble(progress_data, finished_time):
 
     phases = []
     all_heal_events = []
-    for p in phases_raw:
-        stats = p.get('stats', {})
-        test_errors = stats.get('test_errors', [])
+    total_tests = 0
+    total_failed = 0
+    total_flaky = 0
+    total_build_time = 0
+    total_test_time = 0
+    failure_classes = {}
+
+    for i, p in enumerate(phases_raw):
+        tests_run = p.get('tests_run', 0)
+        tests_failed = p.get('tests_failed', 0)
+        tests_flaky = p.get('tests_flaky', 0)
+        tests_skipped = p.get('tests_skipped', 0)
+        total_tests += tests_run
+        total_failed += tests_failed
+        total_flaky += tests_flaky
+
+        tb = p.get('timing_breakdown', {})
+        build_time = tb.get('build_time')
+        test_time = tb.get('test_time')
+        if build_time is not None:
+            total_build_time += build_time
+        if test_time is not None:
+            total_test_time += test_time
+
+        fc = p.get('failure_class', '')
+        if fc:
+            failure_classes[fc] = failure_classes.get(fc, 0) + 1
+
+        test_errors = p.get('test_errors', [])
+        if not test_errors:
+            stats = p.get('stats', {})
+            test_errors = stats.get('test_errors', [])
         failed_tests = [e['test'] for e in test_errors if isinstance(e, dict) and 'test' in e]
-        flaky_count = stats.get('tests_flaky', 0)
-        flaky_tests = failed_tests[:flaky_count] if flaky_count > 0 else []
+        flaky_count = tests_flaky
+        flaky_tests_list = failed_tests[:flaky_count] if flaky_count > 0 else []
 
         phases.append({
             'name': p['name'],
+            'level': i,
             'status': p.get('status', 'unknown'),
             'duration_s': p.get('duration_s', 0),
-            'tests_run': stats.get('tests_run', p.get('tests_run', 0)),
-            'tests_failed': stats.get('tests_failed', p.get('tests_failed', 0)),
-            'tests_skipped': stats.get('tests_skipped', p.get('tests_skipped', 0)),
+            'failure_class': fc or None,
+            'tests_run': tests_run,
+            'tests_failed': tests_failed,
+            'tests_flaky': tests_flaky,
+            'tests_skipped': tests_skipped,
+            'build_time': build_time,
+            'test_time': test_time,
             'failed_tests': failed_tests,
-            'flaky_tests': flaky_tests,
+            'flaky_tests': flaky_tests_list,
+            'test_results': p.get('test_results', []),
         })
 
-        for he in stats.get('heal_events', []):
-            all_heal_events.append({
-                'phase': p['name'],
-                'class': he.get('class', ''),
-                'target': he.get('target', ''),
-                'result': he.get('result', ''),
-                'retry_outcome': he.get('retry_outcome', ''),
-            })
+        sh = p.get('self_healing', {})
+        if sh and 'result' in sh:
+            classes = sh.get('classes', [])
+            result = sh.get('result', '')
+            for cls in classes:
+                all_heal_events.append({
+                    'phase': p['name'],
+                    'error_class': cls,
+                    'detected': 1,
+                    'remedy': None,
+                    'remedy_attempted': 1,
+                    'remedy_succeeded': 1 if result == 'success' else 0,
+                })
+
+    dominant_fc = None
+    if failure_classes:
+        dominant_fc = max(failure_classes, key=failure_classes.get)
+
+    test_pass_rate = 1.0 if total_tests == 0 else 1.0 - (total_failed / total_tests)
+    heals_succeeded = sum(1 for h in all_heal_events if h['remedy_succeeded'])
+    total_heals = len(all_heal_events)
+    heal_success_rate = 1.0 if total_heals == 0 else heals_succeeded / total_heals
+    no_infra_failures = 0.0 if any(
+        p.get('failure_class') == 'infra_failure' for p in phases
+    ) else 1.0
+    health_score = round(0.6 * test_pass_rate + 0.3 * heal_success_rate + 0.1 * no_infra_failures, 3)
 
     return {
         'run_id': current.get('run_id', 0),
@@ -76,6 +129,17 @@ def assemble(progress_data, finished_time):
         'duration_s': duration_s,
         'conclusion': conclusion,
         'build_mode': current.get('build_mode', current.get('test_mode', 'full')),
+        'failure_class': dominant_fc,
+        'total_tests': total_tests,
+        'total_failed': total_failed,
+        'total_flaky': total_flaky,
+        'total_heals': total_heals,
+        'health_score': health_score,
+        'queue_time': None,
+        'setup_time': None,
+        'build_time': total_build_time if total_build_time > 0 else None,
+        'test_time': total_test_time if total_test_time > 0 else None,
+        'artifact_time': None,
         'phases': phases,
         'heal_events': all_heal_events,
     }

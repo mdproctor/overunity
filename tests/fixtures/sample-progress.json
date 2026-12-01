@@ -15,14 +15,12 @@
         "tests_run": 500,
         "tests_failed": 0,
         "tests_skipped": 3,
-        "stats": {
-          "tests_run": 500,
-          "tests_failed": 0,
-          "tests_skipped": 3,
-          "tests_flaky": 0,
-          "test_errors": [],
-          "heal_events": []
-        }
+        "tests_flaky": 0,
+        "test_errors": [],
+        "timing_breakdown": {"build_time": 60, "test_time": 60},
+        "test_results": [
+          {"test_name": "com.example.PlatformTest.testInit", "test_class": "com.example.PlatformTest", "status": "passed", "duration_ms": 234}
+        ]
       },
       {
         "name": "engine",
@@ -31,24 +29,24 @@
         "tests_run": 2000,
         "tests_failed": 2,
         "tests_skipped": 5,
-        "stats": {
-          "tests_run": 2000,
-          "tests_failed": 2,
-          "tests_skipped": 5,
-          "tests_flaky": 1,
-          "test_errors": [
-            {"test": "FooTest.testBar", "error": "AssertionError"},
-            {"test": "BazTest.testQux", "error": "NullPointerException"}
-          ],
-          "heal_events": [
-            {
-              "class": "corrupt_jar",
-              "target": "core-api-1.0.jar",
-              "result": "repaired",
-              "retry_outcome": "success"
-            }
-          ]
-        }
+        "tests_flaky": 1,
+        "failure_class": "test_failure",
+        "test_errors": [
+          {"test": "FooTest.testBar", "error": "AssertionError"},
+          {"test": "BazTest.testQux", "error": "NullPointerException"}
+        ],
+        "self_healing": {
+          "result": "success",
+          "classes": ["corrupt_jar"],
+          "corrupt_jars_deleted": 1,
+          "retries": 1
+        },
+        "timing_breakdown": {"build_time": 120, "test_time": 120},
+        "test_results": [
+          {"test_name": "com.example.FooTest.testBar", "test_class": "com.example.FooTest", "status": "flaky", "duration_ms": 1234, "failure_message": "AssertionError"},
+          {"test_name": "com.example.BazTest.testQux", "test_class": "com.example.BazTest", "status": "failed", "duration_ms": 567, "failure_message": "NullPointerException"},
+          {"test_name": "com.example.EngineTest.testRun", "test_class": "com.example.EngineTest", "status": "passed", "duration_ms": 890}
+        ]
       }
     ]
   },

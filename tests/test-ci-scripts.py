@@ -2167,8 +2167,10 @@ def _():
     )
     payload = json.loads(result.stdout)
     assert len(payload['heal_events']) == 1
-    assert payload['heal_events'][0]['class'] == 'corrupt_jar'
+    assert payload['heal_events'][0]['error_class'] == 'corrupt_jar'
     assert payload['heal_events'][0]['phase'] == 'engine'
+    assert payload['heal_events'][0]['remedy_succeeded'] == 1
+    assert payload['heal_events'][0]['remedy_attempted'] == 1
 
 @test('assemble-payload: computes duration')
 def _():
@@ -2392,6 +2394,344 @@ def _():
     assert len(results) <= 500, f'Expected <= 500, got {len(results)}'
 
 
+@test('assemble-payload: health_score is 1.0 for perfect build')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        json.dump({'current': {
+            'run_id': 99, 'repo': 'x/y', 'commit': 'abc', 'branch': 'main',
+            'started': '2026-12-01T10:00:00Z', 'build_mode': 'full',
+            'phases': [{'name': 'p1', 'status': 'success', 'duration_s': 60,
+                        'tests_run': 100, 'tests_failed': 0, 'tests_skipped': 0, 'tests_flaky': 0}]
+        }, 'history': []}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', ASSEMBLE_PAYLOAD, '--progress', f.name, '--finished', '2026-12-01T10:01:00Z'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    payload = json.loads(result.stdout)
+    assert payload['health_score'] == 1.0, f"Expected 1.0, got {payload['health_score']}"
+    assert payload['total_heals'] == 0
+
+@test('assemble-payload: health_score penalised by infra_failure')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        json.dump({'current': {
+            'run_id': 99, 'repo': 'x/y', 'commit': 'abc', 'branch': 'main',
+            'started': '2026-12-01T10:00:00Z', 'build_mode': 'full',
+            'phases': [{'name': 'p1', 'status': 'failure', 'duration_s': 60,
+                        'tests_run': 100, 'tests_failed': 0, 'tests_skipped': 0, 'tests_flaky': 0,
+                        'failure_class': 'infra_failure'}]
+        }, 'history': []}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', ASSEMBLE_PAYLOAD, '--progress', f.name, '--finished', '2026-12-01T10:01:00Z'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    payload = json.loads(result.stdout)
+    assert payload['health_score'] == 0.9, f"Expected 0.9, got {payload['health_score']}"
+
+@test('assemble-payload: health_score with zero tests')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        json.dump({'current': {
+            'run_id': 99, 'repo': 'x/y', 'commit': 'abc', 'branch': 'main',
+            'started': '2026-12-01T10:00:00Z', 'build_mode': 'full',
+            'phases': [{'name': 'p1', 'status': 'success', 'duration_s': 60,
+                        'tests_run': 0, 'tests_failed': 0, 'tests_skipped': 0, 'tests_flaky': 0}]
+        }, 'history': []}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', ASSEMBLE_PAYLOAD, '--progress', f.name, '--finished', '2026-12-01T10:01:00Z'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    payload = json.loads(result.stdout)
+    assert payload['health_score'] == 1.0, f"Zero tests should give 1.0 pass rate, got {payload['health_score']}"
+
+@test('assemble-payload: no timing_breakdown produces null build_time')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        json.dump({'current': {
+            'run_id': 99, 'repo': 'x/y', 'commit': 'abc', 'branch': 'main',
+            'started': '2026-12-01T10:00:00Z', 'build_mode': 'full',
+            'phases': [{'name': 'p1', 'status': 'success', 'duration_s': 60,
+                        'tests_run': 10, 'tests_failed': 0, 'tests_skipped': 0, 'tests_flaky': 0}]
+        }, 'history': []}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', ASSEMBLE_PAYLOAD, '--progress', f.name, '--finished', '2026-12-01T10:01:00Z'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    payload = json.loads(result.stdout)
+    assert payload['build_time'] is None, f"Expected null build_time without timing_breakdown, got {payload['build_time']}"
+    assert payload['test_time'] is None
+
+@test('assemble-payload: no self_healing produces no heal_events')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        json.dump({'current': {
+            'run_id': 99, 'repo': 'x/y', 'commit': 'abc', 'branch': 'main',
+            'started': '2026-12-01T10:00:00Z', 'build_mode': 'full',
+            'phases': [{'name': 'p1', 'status': 'success', 'duration_s': 60,
+                        'tests_run': 10, 'tests_failed': 0, 'tests_skipped': 0, 'tests_flaky': 0}]
+        }, 'history': []}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', ASSEMBLE_PAYLOAD, '--progress', f.name, '--finished', '2026-12-01T10:01:00Z'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    payload = json.loads(result.stdout)
+    assert payload['heal_events'] == [], f"Expected empty heal_events, got {payload['heal_events']}"
+    assert payload['total_heals'] == 0
+
+@test('assemble-payload: multiple failure_classes picks dominant')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        json.dump({'current': {
+            'run_id': 99, 'repo': 'x/y', 'commit': 'abc', 'branch': 'main',
+            'started': '2026-12-01T10:00:00Z', 'build_mode': 'full',
+            'phases': [
+                {'name': 'p1', 'status': 'failure', 'duration_s': 60, 'tests_run': 10,
+                 'tests_failed': 1, 'tests_skipped': 0, 'tests_flaky': 0, 'failure_class': 'test_failure'},
+                {'name': 'p2', 'status': 'failure', 'duration_s': 60, 'tests_run': 10,
+                 'tests_failed': 1, 'tests_skipped': 0, 'tests_flaky': 0, 'failure_class': 'test_failure'},
+                {'name': 'p3', 'status': 'failure', 'duration_s': 60, 'tests_run': 10,
+                 'tests_failed': 0, 'tests_skipped': 0, 'tests_flaky': 0, 'failure_class': 'network'},
+            ]
+        }, 'history': []}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', ASSEMBLE_PAYLOAD, '--progress', f.name, '--finished', '2026-12-01T10:01:00Z'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    payload = json.loads(result.stdout)
+    assert payload['failure_class'] == 'test_failure', f"Expected dominant test_failure, got {payload['failure_class']}"
+
+@test('assemble-payload: empty phases produces valid payload')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        json.dump({'current': {
+            'run_id': 99, 'repo': 'x/y', 'commit': 'abc', 'branch': 'main',
+            'started': '2026-12-01T10:00:00Z', 'build_mode': 'full',
+            'phases': []
+        }, 'history': []}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', ASSEMBLE_PAYLOAD, '--progress', f.name, '--finished', '2026-12-01T10:01:00Z'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    payload = json.loads(result.stdout)
+    assert payload['total_tests'] == 0
+    assert payload['phases'] == []
+    assert payload['heal_events'] == []
+    assert payload['health_score'] == 1.0
+
+@test('assemble-payload: payload has all Worker-required fields')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    build_fields = {'run_id', 'repo', 'commit', 'branch', 'started', 'finished',
+                    'duration_s', 'conclusion', 'build_mode', 'failure_class',
+                    'total_tests', 'total_failed', 'total_flaky', 'total_heals',
+                    'health_score', 'queue_time', 'setup_time', 'build_time',
+                    'test_time', 'artifact_time', 'phases', 'heal_events'}
+    missing = build_fields - set(payload.keys())
+    assert not missing, f'Payload missing Worker-required fields: {missing}'
+    phase_fields = {'name', 'level', 'status', 'duration_s', 'failure_class',
+                    'tests_run', 'tests_failed', 'tests_flaky', 'tests_skipped',
+                    'build_time', 'test_time', 'test_results'}
+    for phase in payload['phases']:
+        p_missing = phase_fields - set(phase.keys())
+        assert not p_missing, f"Phase '{phase['name']}' missing fields: {p_missing}"
+    for he in payload['heal_events']:
+        he_fields = {'phase', 'error_class', 'detected', 'remedy_attempted', 'remedy_succeeded'}
+        he_missing = he_fields - set(he.keys())
+        assert not he_missing, f'Heal event missing fields: {he_missing}'
+
+@test('assemble-payload: test_results flaky status preserved')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    engine = [p for p in payload['phases'] if p['name'] == 'engine'][0]
+    flaky = [tr for tr in engine['test_results'] if tr['status'] == 'flaky']
+    assert len(flaky) == 1, f'Expected 1 flaky test_result, got {len(flaky)}'
+    assert flaky[0]['test_name'] == 'com.example.FooTest.testBar'
+
+@test('reactor.yml: flush step sources storage backend and assembler')
+def _():
+    with open(WORKFLOW_PATH) as f:
+        content = f.read()
+    assert 'assemble-storage-payload.py' in content, 'Missing assembler call in flush step'
+    assert 'storage_flush' in content, 'Missing storage_flush call in flush step'
+    assert 'OVERUNITY_STORAGE_TOKEN' in content, 'Missing storage token env var'
+
+@test('storage: turso Worker has all required routes')
+def _():
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        content = f.read()
+    assert '/storage/flush' in content, 'Missing /storage/flush route'
+    assert '/storage/builds' in content, 'Missing /storage/builds route'
+    assert '/storage/flaky-tests' in content, 'Missing /storage/flaky-tests route'
+    assert '/storage/heal-stats' in content, 'Missing /storage/heal-stats route'
+    assert '/health' in content, 'Missing /health route'
+
+@test('storage: turso Worker schema has all 5 tables')
+def _():
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        content = f.read()
+    for table in ['builds', 'phases', 'test_results', 'heal_events', 'flaky_tests']:
+        assert f'CREATE TABLE IF NOT EXISTS {table}' in content, f'Missing CREATE TABLE for {table}'
+
+@test('storage: turso Worker drops old test_failures table')
+def _():
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        content = f.read()
+    assert "name='test_failures'" in content, 'Missing migration check for old test_failures table'
+    assert 'DROP TABLE IF EXISTS test_failures' in content, 'Missing DROP for old test_failures'
+
+@test('storage: turso Worker handles null and float types')
+def _():
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        content = f.read()
+    assert "type: 'null'" in content or "type: a === null" in content, 'Missing null type handling in tursoExecuteRaw'
+    assert "'float'" in content, 'Missing float type handling in tursoExecuteRaw'
+
+@test('storage: turso Worker has archival handling')
+def _():
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        content = f.read()
+    assert 'unarchiveDatabase' in content, 'Missing unarchiveDatabase function'
+    assert 'tursoExecuteRaw' in content, 'Missing tursoExecuteRaw (raw pipeline call)'
+    assert 'archived' in content.lower(), 'Missing archived error detection'
+    assert 'TURSO_PLATFORM_TOKEN' in content, 'Missing platform token for unarchive API'
+
+@test('storage: turso Worker uses chunked flush')
+def _():
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        content = f.read()
+    assert 'i += 900' in content or 'i < testStmts.length' in content, 'Missing test_results chunking at 900'
+
+@test('storage: turso Worker uses hybrid type coercion')
+def _():
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        content = f.read()
+    assert 'COMPUTED_INT_COLS' in content, 'Missing COMPUTED_INT_COLS for hybrid coercion'
+    assert 'COMPUTED_FLOAT_COLS' in content, 'Missing COMPUTED_FLOAT_COLS for hybrid coercion'
+    assert 'decltype' in content, 'Missing decltype-based coercion'
+
+@test('storage: turso wrangler.toml has archival env vars')
+def _():
+    toml_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'wrangler.toml')
+    with open(toml_path) as f:
+        content = f.read()
+    assert 'TURSO_ORG' in content, 'Missing TURSO_ORG in wrangler.toml'
+    assert 'TURSO_DB_NAME' in content, 'Missing TURSO_DB_NAME in wrangler.toml'
+    assert 'TURSO_PLATFORM_TOKEN' in content, 'Missing TURSO_PLATFORM_TOKEN reference'
+
+@test('storage: turso backend.sh endpoints match Worker routes')
+def _():
+    with open(STORAGE_TURSO) as f:
+        content = f.read()
+    assert '/storage/flush' in content, 'backend.sh missing /storage/flush endpoint'
+    assert '/storage/builds' in content, 'backend.sh missing /storage/builds endpoint'
+    assert '/storage/flaky-tests' in content, 'backend.sh missing /storage/flaky-tests endpoint'
+    assert '/storage/heal-stats' in content, 'backend.sh missing /storage/heal-stats endpoint'
+
+
+@test('assemble-payload: extracts timing breakdown')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    engine = [p for p in payload['phases'] if p['name'] == 'engine'][0]
+    assert engine.get('build_time') == 120, f"build_time: {engine.get('build_time')}"
+    assert engine.get('test_time') == 120
+    assert payload.get('build_time') == 180
+    assert payload.get('test_time') == 180
+
+@test('assemble-payload: extracts failure_class')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    engine = [p for p in payload['phases'] if p['name'] == 'engine'][0]
+    assert engine.get('failure_class') == 'test_failure'
+    assert payload.get('failure_class') == 'test_failure'
+
+@test('assemble-payload: computes health_score')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    assert 'health_score' in payload
+    assert 0.9 < payload['health_score'] <= 1.0, f"health_score: {payload['health_score']}"
+
+@test('assemble-payload: extracts test_results')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    engine = [p for p in payload['phases'] if p['name'] == 'engine'][0]
+    assert 'test_results' in engine, f'Missing test_results in engine phase'
+    assert len(engine['test_results']) == 3
+
+@test('assemble-payload: extracts phase level index')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    platform = [p for p in payload['phases'] if p['name'] == 'platform'][0]
+    engine = [p for p in payload['phases'] if p['name'] == 'engine'][0]
+    assert platform.get('level') == 0
+    assert engine.get('level') == 1
+
+@test('assemble-payload: total_flaky aggregation')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    assert payload.get('total_flaky') == 1
+
+
 NPM_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'npm', 'provider.sh')
 GRADLE_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'gradle', 'provider.sh')
 RUST_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'rust', 'provider.sh')
@@ -2491,6 +2831,20 @@ Passed!  -  Failed:     1, Passed:     2, Skipped:     0, Total:     3
     failed = [r for r in results if r['status'] == 'failed']
     assert len(failed) == 1
     assert failed[0]['duration_ms'] == 23
+
+@test('custom: parse_stats returns no test_results')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        f.write('{}')
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {CUSTOM_PROVIDER} && provider_parse_stats "{f.name}"'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    stats = json.loads(result.stdout)
+    results = stats.get('test_results', [])
+    assert len(results) == 0, f'custom provider should not emit test_results, got {len(results)}'
 
 
 # ── Summary ───────────────────────────────────────────────────────

@@ -4,6 +4,9 @@ compatibility_date = "2024-01-01"
 
 [vars]
 TURSO_URL = "libsql://YOUR-DB.turso.io"
+TURSO_ORG = "your-org"
+TURSO_DB_NAME = "your-db-name"
 # Secrets (set via wrangler secret put):
-#   TURSO_AUTH_TOKEN — Turso database auth token
-#   WRITE_TOKEN      — overunity storage write auth token
+#   TURSO_AUTH_TOKEN    — Turso database auth token
+#   TURSO_PLATFORM_TOKEN — Turso Platform API token (for unarchive)
+#   WRITE_TOKEN         — overunity storage write auth token

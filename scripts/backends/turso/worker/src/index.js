@@ -47,50 +47,96 @@ async function handleFlush(request, env) {
   }
   await ensureTables(env);
 
-  const stmts = [
+  const core = [
     { sql: 'BEGIN' },
-    { sql: `DELETE FROM heal_events WHERE run_id = ?`, args: [data.run_id] },
-    { sql: `DELETE FROM test_failures WHERE run_id = ?`, args: [data.run_id] },
-    { sql: `DELETE FROM phases WHERE run_id = ?`, args: [data.run_id] },
+    { sql: 'DELETE FROM test_results WHERE run_id = ?', args: [data.run_id] },
+    { sql: 'DELETE FROM heal_events WHERE run_id = ?', args: [data.run_id] },
+    { sql: 'DELETE FROM phases WHERE run_id = ?', args: [data.run_id] },
+    { sql: 'DELETE FROM builds WHERE run_id = ?', args: [data.run_id] },
+    {
+      sql: `INSERT INTO builds (run_id, repo, commit, branch, started, finished, duration_s, conclusion, build_mode, failure_class, total_tests, total_failed, total_flaky, total_heals, health_score, queue_time, setup_time, build_time, test_time, artifact_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        data.run_id, data.repo, data.commit, data.branch,
+        data.started, data.finished, data.duration_s, data.conclusion,
+        data.build_mode || null, data.failure_class || null,
+        data.total_tests || 0, data.total_failed || 0,
+        data.total_flaky || 0, data.total_heals || 0,
+        data.health_score ?? null, data.queue_time ?? null,
+        data.setup_time ?? null, data.build_time ?? null,
+        data.test_time ?? null, data.artifact_time ?? null,
+      ],
+    },
   ];
 
-  stmts.push({
-    sql: `INSERT OR REPLACE INTO builds (run_id, repo, commit_sha, branch, started, finished, duration_s, conclusion, build_mode, total_tests, total_failed, total_heals) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      data.run_id, data.repo, data.commit, data.branch,
-      data.started, data.finished, data.duration_s, data.conclusion,
-      data.build_mode,
-      (data.phases || []).reduce((s, p) => s + (p.tests_run || 0), 0),
-      (data.phases || []).reduce((s, p) => s + (p.tests_failed || 0), 0),
-      (data.heal_events || []).length,
-    ],
-  });
-
   for (const phase of (data.phases || [])) {
-    stmts.push({
-      sql: `INSERT INTO phases (run_id, name, status, duration_s, tests_run, tests_failed, tests_skipped) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      args: [data.run_id, phase.name, phase.status, phase.duration_s || 0, phase.tests_run || 0, phase.tests_failed || 0, phase.tests_skipped || 0],
+    core.push({
+      sql: `INSERT INTO phases (run_id, name, level, status, duration_s, failure_class, tests_run, tests_failed, tests_flaky, build_time, test_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        data.run_id, phase.name, phase.level ?? null,
+        phase.status, phase.duration_s || 0,
+        phase.failure_class || null,
+        phase.tests_run || 0, phase.tests_failed || 0,
+        phase.tests_flaky || 0,
+        phase.build_time ?? null, phase.test_time ?? null,
+      ],
     });
+  }
 
-    for (const test of (phase.failed_tests || [])) {
-      const isFlaky = (phase.flaky_tests || []).includes(test) ? 1 : 0;
-      stmts.push({
-        sql: `INSERT INTO test_failures (run_id, phase, test_name, is_flaky) VALUES (?, ?, ?, ?)`,
-        args: [data.run_id, phase.name, test, isFlaky],
+  core.push({ sql: 'COMMIT' });
+  await tursoExecute(env, core);
+
+  const testStmts = [];
+  for (const phase of (data.phases || [])) {
+    for (const tr of (phase.test_results || [])) {
+      testStmts.push({
+        sql: `INSERT INTO test_results (run_id, phase, test_name, test_class, status, duration_ms, is_flaky, failure_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          data.run_id, phase.name, tr.test_name,
+          tr.test_class || null, tr.status,
+          tr.duration_ms ?? null,
+          tr.status === 'flaky' ? 1 : (tr.is_flaky ? 1 : 0),
+          tr.failure_message || null,
+        ],
       });
     }
   }
 
+  for (let i = 0; i < testStmts.length; i += 900) {
+    const batch = testStmts.slice(i, i + 900);
+    await tursoExecute(env, batch);
+  }
+
+  const healStmts = [];
   for (const he of (data.heal_events || [])) {
-    stmts.push({
-      sql: `INSERT INTO heal_events (run_id, phase, class, target, result, retry_outcome) VALUES (?, ?, ?, ?, ?, ?)`,
-      args: [data.run_id, he.phase, he.class, he.target || '', he.result, he.retry_outcome || ''],
+    healStmts.push({
+      sql: `INSERT INTO heal_events (run_id, phase, error_class, detected, pattern_matched, remedy, remedy_attempted, remedy_succeeded, detect_time_ms, repair_time_ms, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        data.run_id, he.phase, he.error_class,
+        he.detected ?? 1, he.pattern_matched || null,
+        he.remedy || null, he.remedy_attempted ?? 0,
+        he.remedy_succeeded ?? 0,
+        he.detect_time_ms ?? null, he.repair_time_ms ?? null,
+        he.ts || null,
+      ],
     });
   }
 
-  stmts.push({ sql: 'COMMIT' });
-  await tursoExecute(env, stmts);
-  return jsonResponse({ ok: true, rows: stmts.length });
+  for (const phase of (data.phases || [])) {
+    for (const tr of (phase.test_results || [])) {
+      if (tr.status === 'flaky' || tr.is_flaky) {
+        healStmts.push({
+          sql: `INSERT INTO flaky_tests (test_name, test_class, flake_count, last_seen) VALUES (?, ?, 1, ?) ON CONFLICT(test_name) DO UPDATE SET flake_count = flake_count + 1, last_seen = ?, test_class = COALESCE(?, test_class)`,
+          args: [tr.test_name, tr.test_class || null, data.started, data.started, tr.test_class || null],
+        });
+      }
+    }
+  }
+
+  if (healStmts.length > 0) {
+    await tursoExecute(env, healStmts);
+  }
+
+  return jsonResponse({ ok: true, phases: (data.phases || []).length });
 }
 
 async function handleQueryBuilds(url, env) {
@@ -99,7 +145,7 @@ async function handleQueryBuilds(url, env) {
   await ensureTables(env);
 
   const result = await tursoQuery(env, {
-    sql: `SELECT run_id, repo, commit_sha as commit, branch, started, duration_s, conclusion, total_tests, total_failed, total_heals, (SELECT COUNT(*) FROM phases WHERE phases.run_id = builds.run_id) as phase_count FROM builds WHERE started >= ? ORDER BY started DESC LIMIT ?`,
+    sql: `SELECT run_id, repo, commit, branch, started, duration_s, conclusion, failure_class, health_score, total_tests, total_failed, total_flaky, total_heals, build_time, test_time, (SELECT COUNT(*) FROM phases WHERE phases.run_id = builds.run_id) as phase_count FROM builds WHERE started >= ? ORDER BY started DESC LIMIT ?`,
     args: [since, limit],
   });
 
@@ -112,7 +158,7 @@ async function handleQueryFlakyTests(url, env) {
   await ensureTables(env);
 
   const result = await tursoQuery(env, {
-    sql: `SELECT tf.test_name, tf.phase, COUNT(*) as occurrences, MAX(b.started) as last_seen, CAST(COUNT(*) AS REAL) / (SELECT COUNT(DISTINCT run_id) FROM builds WHERE started >= ?) as failure_rate FROM test_failures tf JOIN builds b ON tf.run_id = b.run_id WHERE b.started >= ? GROUP BY tf.test_name, tf.phase ORDER BY occurrences DESC LIMIT 50`,
+    sql: `SELECT test_name, test_class, flake_count, last_seen, CAST(flake_count AS REAL) / (SELECT COUNT(DISTINCT run_id) FROM builds WHERE started >= ?) as flake_rate FROM flaky_tests WHERE last_seen >= ? ORDER BY flake_count DESC LIMIT 50`,
     args: [since, since],
   });
 
@@ -125,7 +171,7 @@ async function handleQueryHealStats(url, env) {
   await ensureTables(env);
 
   const result = await tursoQuery(env, {
-    sql: `SELECT class, COUNT(*) as total, SUM(CASE WHEN result = 'repaired' THEN 1 ELSE 0 END) as repaired, CAST(SUM(CASE WHEN result = 'repaired' THEN 1 ELSE 0 END) AS REAL) / COUNT(*) as repair_rate, SUM(CASE WHEN result = 'repaired' AND retry_outcome = 'success' THEN 1 ELSE 0 END) as retry_success, CASE WHEN SUM(CASE WHEN result = 'repaired' THEN 1 ELSE 0 END) > 0 THEN CAST(SUM(CASE WHEN result = 'repaired' AND retry_outcome = 'success' THEN 1 ELSE 0 END) AS REAL) / SUM(CASE WHEN result = 'repaired' THEN 1 ELSE 0 END) ELSE 0 END as retry_success_rate FROM heal_events he JOIN builds b ON he.run_id = b.run_id WHERE b.started >= ? GROUP BY class ORDER BY total DESC`,
+    sql: `SELECT error_class, COUNT(*) as total, SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) as repaired, CAST(SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) AS REAL) / COUNT(*) as repair_rate, SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) as retry_success, CASE WHEN SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) > 0 THEN CAST(SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) AS REAL) / SUM(CASE WHEN remedy_attempted = 1 THEN 1 ELSE 0 END) ELSE 0 END as retry_success_rate FROM heal_events WHERE run_id IN (SELECT run_id FROM builds WHERE started >= ?) GROUP BY error_class ORDER BY total DESC`,
     args: [since],
   });
 
@@ -136,20 +182,68 @@ let tablesCreated = false;
 
 async function ensureTables(env) {
   if (tablesCreated) return;
-  const stmts = [
-    { sql: `CREATE TABLE IF NOT EXISTS builds (run_id INTEGER PRIMARY KEY, repo TEXT NOT NULL, commit_sha TEXT NOT NULL, branch TEXT NOT NULL, started TEXT NOT NULL, finished TEXT NOT NULL, duration_s INTEGER NOT NULL, conclusion TEXT NOT NULL, build_mode TEXT NOT NULL, total_tests INTEGER, total_failed INTEGER, total_heals INTEGER)` },
-    { sql: `CREATE TABLE IF NOT EXISTS phases (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES builds(run_id), name TEXT NOT NULL, status TEXT NOT NULL, duration_s INTEGER, tests_run INTEGER, tests_failed INTEGER, tests_skipped INTEGER)` },
-    { sql: `CREATE TABLE IF NOT EXISTS test_failures (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES builds(run_id), phase TEXT NOT NULL, test_name TEXT NOT NULL, is_flaky INTEGER NOT NULL DEFAULT 0)` },
-    { sql: `CREATE TABLE IF NOT EXISTS heal_events (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES builds(run_id), phase TEXT NOT NULL, class TEXT NOT NULL, target TEXT, result TEXT NOT NULL, retry_outcome TEXT)` },
+
+  const checkResult = await tursoExecute(env, [
+    { sql: "SELECT name FROM sqlite_master WHERE type='table' AND name='test_failures'" },
+  ]);
+  const hasOldTable = checkResult.results?.[0]?.response?.result?.rows?.length > 0;
+
+  const ddl = [];
+  if (hasOldTable) {
+    ddl.push({ sql: 'DROP TABLE IF EXISTS test_failures' });
+  }
+  ddl.push(
+    { sql: `CREATE TABLE IF NOT EXISTS builds (run_id INTEGER PRIMARY KEY, repo TEXT NOT NULL, commit TEXT NOT NULL, branch TEXT NOT NULL, started TEXT NOT NULL, finished TEXT NOT NULL, duration_s REAL, conclusion TEXT NOT NULL, build_mode TEXT, failure_class TEXT, total_tests INTEGER, total_failed INTEGER, total_flaky INTEGER, total_heals INTEGER, health_score REAL, queue_time REAL, setup_time REAL, build_time REAL, test_time REAL, artifact_time REAL)` },
+    { sql: `CREATE TABLE IF NOT EXISTS phases (run_id INTEGER NOT NULL REFERENCES builds(run_id), name TEXT NOT NULL, level INTEGER, status TEXT NOT NULL, duration_s REAL, failure_class TEXT, tests_run INTEGER, tests_failed INTEGER, tests_flaky INTEGER, build_time REAL, test_time REAL, PRIMARY KEY (run_id, name))` },
+    { sql: `CREATE TABLE IF NOT EXISTS test_results (run_id INTEGER NOT NULL, phase TEXT NOT NULL, test_name TEXT NOT NULL, test_class TEXT, status TEXT NOT NULL, duration_ms INTEGER, is_flaky INTEGER NOT NULL DEFAULT 0, failure_message TEXT, PRIMARY KEY (run_id, phase, test_name))` },
+    { sql: `CREATE TABLE IF NOT EXISTS heal_events (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, phase TEXT NOT NULL, error_class TEXT NOT NULL, detected INTEGER NOT NULL DEFAULT 1, pattern_matched TEXT, remedy TEXT, remedy_attempted INTEGER NOT NULL DEFAULT 0, remedy_succeeded INTEGER NOT NULL DEFAULT 0, detect_time_ms INTEGER, repair_time_ms INTEGER, ts TEXT)` },
+    { sql: `CREATE TABLE IF NOT EXISTS flaky_tests (test_name TEXT PRIMARY KEY, test_class TEXT, flake_count INTEGER NOT NULL DEFAULT 0, last_seen TEXT)` },
     { sql: `CREATE INDEX IF NOT EXISTS idx_builds_started ON builds(started)` },
-    { sql: `CREATE INDEX IF NOT EXISTS idx_test_failures_test_name ON test_failures(test_name, run_id)` },
-    { sql: `CREATE INDEX IF NOT EXISTS idx_heal_events_class ON heal_events(class, run_id)` },
-  ];
-  await tursoExecute(env, stmts);
+    { sql: `CREATE INDEX IF NOT EXISTS idx_builds_repo ON builds(repo)` },
+    { sql: `CREATE INDEX IF NOT EXISTS idx_phases_run_id ON phases(run_id)` },
+    { sql: `CREATE INDEX IF NOT EXISTS idx_test_results_run_phase ON test_results(run_id, phase)` },
+    { sql: `CREATE INDEX IF NOT EXISTS idx_test_results_name ON test_results(test_name)` },
+    { sql: `CREATE INDEX IF NOT EXISTS idx_heal_events_run_id ON heal_events(run_id)` },
+    { sql: `CREATE INDEX IF NOT EXISTS idx_heal_events_class ON heal_events(error_class)` },
+  );
+  await tursoExecute(env, ddl);
   tablesCreated = true;
 }
 
 async function tursoExecute(env, stmts) {
+  try {
+    return await tursoExecuteRaw(env, stmts);
+  } catch (e) {
+    if (e.message && (e.message.includes('archived') || e.message.includes('ARCHIVED'))) {
+      await unarchiveDatabase(env);
+      return await tursoExecuteRaw(env, stmts);
+    }
+    throw e;
+  }
+}
+
+async function unarchiveDatabase(env) {
+  const resp = await fetch(
+    `https://api.turso.tech/v1/organizations/${env.TURSO_ORG}/databases/${env.TURSO_DB_NAME}/unarchive`,
+    {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${env.TURSO_PLATFORM_TOKEN}` },
+    }
+  );
+  if (!resp.ok) {
+    throw new Error(`Unarchive failed: ${resp.status}`);
+  }
+  for (let i = 0; i < 4; i++) {
+    await new Promise(r => setTimeout(r, 2000 * Math.pow(2, i)));
+    try {
+      await tursoExecuteRaw(env, [{ sql: 'SELECT 1' }]);
+      return;
+    } catch (_) {}
+  }
+  throw new Error('Database did not become available after unarchive');
+}
+
+async function tursoExecuteRaw(env, stmts) {
   const resp = await fetch(`${env.TURSO_URL}/v3/pipeline`, {
     method: 'POST',
     headers: {
@@ -159,7 +253,15 @@ async function tursoExecute(env, stmts) {
     body: JSON.stringify({
       requests: stmts.map(s => ({
         type: 'execute',
-        stmt: { sql: s.sql, args: (s.args || []).map(a => ({ type: typeof a === 'number' ? 'integer' : 'text', value: String(a) })) },
+        stmt: {
+          sql: s.sql,
+          args: (s.args || []).map(a => ({
+            type: a === null || a === undefined ? 'null'
+                : typeof a === 'number' ? (Number.isInteger(a) ? 'integer' : 'float')
+                : 'text',
+            value: a === null || a === undefined ? null : String(a),
+          })),
+        },
       })).concat([{ type: 'close' }]),
     }),
   });
@@ -172,23 +274,28 @@ async function tursoExecute(env, stmts) {
   return resp.json();
 }
 
+const COMPUTED_INT_COLS = new Set([
+  'phase_count', 'total', 'repaired', 'retry_success',
+]);
+const COMPUTED_FLOAT_COLS = new Set([
+  'repair_rate', 'retry_success_rate', 'flake_rate',
+]);
+
 async function tursoQuery(env, stmt) {
   const resp = await tursoExecute(env, [stmt]);
   const result = resp.results?.[0]?.response?.result;
   if (!result) return [];
 
-  const cols = result.cols.map(c => c.name);
+  const cols = result.cols.map(c => ({ name: c.name, type: c.decltype }));
   return result.rows.map(row =>
     Object.fromEntries(cols.map((col, i) => {
       const val = row[i]?.value;
-      if (val === null || val === undefined) return [col, null];
-      if (['run_id', 'duration_s', 'total_tests', 'total_failed', 'total_heals', 'phase_count', 'occurrences', 'total', 'repaired', 'retry_success', 'tests_run', 'tests_failed', 'tests_skipped', 'is_flaky'].includes(col)) {
-        return [col, parseInt(val)];
-      }
-      if (['failure_rate', 'repair_rate', 'retry_success_rate'].includes(col)) {
-        return [col, parseFloat(val)];
-      }
-      return [col, val];
+      if (val === null || val === undefined) return [col.name, null];
+      if (col.type === 'INTEGER') return [col.name, parseInt(val)];
+      if (col.type === 'REAL') return [col.name, parseFloat(val)];
+      if (COMPUTED_INT_COLS.has(col.name)) return [col.name, parseInt(val)];
+      if (COMPUTED_FLOAT_COLS.has(col.name)) return [col.name, parseFloat(val)];
+      return [col.name, val];
     }))
   );
 }

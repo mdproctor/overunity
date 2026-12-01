@@ -32,25 +32,46 @@ the complete build data. The backend decomposes it internally.
   "duration_s": 2700,
   "conclusion": "success",
   "build_mode": "full",
+  "failure_class": "test_failure",
+  "total_tests": 2500,
+  "total_failed": 2,
+  "total_flaky": 1,
+  "total_heals": 1,
+  "health_score": 0.999,
+  "queue_time": null,
+  "setup_time": null,
+  "build_time": 180,
+  "test_time": 180,
+  "artifact_time": null,
   "phases": [
     {
       "name": "platform",
+      "level": 0,
       "status": "success",
       "duration_s": 120,
+      "failure_class": null,
       "tests_run": 500,
       "tests_failed": 0,
+      "tests_flaky": 0,
       "tests_skipped": 3,
+      "build_time": 60,
+      "test_time": 60,
       "failed_tests": [],
-      "flaky_tests": []
+      "flaky_tests": [],
+      "test_results": [
+        {"test_name": "com.example.PlatformTest.testInit", "test_class": "com.example.PlatformTest",
+         "status": "passed", "duration_ms": 234}
+      ]
     }
   ],
   "heal_events": [
     {
       "phase": "engine",
-      "class": "corrupt_jar",
-      "target": "core-api-1.0.jar",
-      "result": "repaired",
-      "retry_outcome": "success"
+      "error_class": "corrupt_jar",
+      "detected": 1,
+      "remedy": null,
+      "remedy_attempted": 1,
+      "remedy_succeeded": 1
     }
   ]
 }
@@ -58,7 +79,19 @@ the complete build data. The backend decomposes it internally.
 
 `failed_tests` and `flaky_tests` are arrays of test name strings within
 each phase — sourced from `provider_parse_stats`' `test_errors` and
-`tests_flaky` output. No new data extraction pipeline needed.
+`tests_flaky` output.
+
+`test_results` is an array of per-test results within each phase — sourced
+from `provider_parse_stats`' `test_results` output. Capped at 500 per phase.
+
+`heal_events` are mapped from phase-level `self_healing` data populated by
+`[HEAL_RESULT]` log markers. Fields not yet available from logs
+(`pattern_matched`, `detect_time_ms`, `repair_time_ms`) are null.
+
+Build-level fields (`failure_class`, `health_score`, timing breakdowns)
+are computed by `assemble-storage-payload.py` from phase-level data.
+`queue_time`, `setup_time`, and `artifact_time` are not yet emitted by
+the orchestration layer — stored as null.
 
 ## Query Return Schemas
 
@@ -71,29 +104,30 @@ Returns newest-first.
 [{"run_id": 12345, "repo": "myorg/myrepo", "commit": "abc1234",
   "branch": "main", "started": "2026-11-30T10:00:00Z",
   "duration_s": 2700, "conclusion": "success",
-  "total_tests": 5000, "total_failed": 0, "total_heals": 1,
+  "failure_class": "test_failure", "health_score": 0.999,
+  "total_tests": 5000, "total_failed": 0, "total_flaky": 1,
+  "total_heals": 1, "build_time": 180, "test_time": 180,
   "phase_count": 8}]
 ```
 
 ### `storage_query_flaky_tests(window_days)`
 
-Returns tests that have failed at least once in the window, ranked by
-occurrence count descending.
+Returns flaky tests from the materialized `flaky_tests` table, ranked by
+flake count descending. `flake_rate` is computed at query time as
+`flake_count / count(distinct builds in window)`.
 
 ```json
-[{"test_name": "FooTest.testBar", "phase": "engine",
-  "occurrences": 5, "last_seen": "2026-11-29T14:00:00Z",
-  "failure_rate": 0.15}]
+[{"test_name": "com.example.FooTest.testBar", "test_class": "com.example.FooTest",
+  "flake_count": 5, "last_seen": "2026-11-29T14:00:00Z",
+  "flake_rate": 0.15}]
 ```
-
-`failure_rate` is `occurrences / total_builds_in_window`.
 
 ### `storage_query_heal_stats(window_days)`
 
 Returns healing class effectiveness over the window.
 
 ```json
-[{"class": "corrupt_jar", "total": 12, "repaired": 11,
+[{"error_class": "corrupt_jar", "total": 12, "repaired": 11,
   "repair_rate": 0.917, "retry_success": 10,
   "retry_success_rate": 0.909}]
 ```
