@@ -74,7 +74,7 @@ if [ "$BUILD_MODE" != "dry" ] && [ -f .gitmodules ]; then
   SUBMODULE_ARGS="$BASE_MODULES $REPOS"
   SUBMODULE_ARGS=$(echo "$SUBMODULE_ARGS" | xargs)
   if [ -n "$SUBMODULE_ARGS" ]; then
-    git submodule update --init --depth=1 $SUBMODULE_ARGS
+    git submodule update --init --depth=50 $SUBMODULE_ARGS
   fi
 fi
 
@@ -118,17 +118,8 @@ fi
 
 TIMING_SETUP_END=$(date +%s)
 
-# Snapshot before build (skip in test-only mode — no artifact collection)
-ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-if [ "$TEST_ONLY" != "true" ]; then
-  EXTENSIONS=$(provider_artifact_extensions 2>/dev/null || echo ".jar .pom")
-  FIND_ARGS=""
-  for ext in $EXTENSIONS; do FIND_ARGS="$FIND_ARGS -name '*$ext' -o"; done
-  FIND_ARGS="${FIND_ARGS% -o}"
-  eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
-fi
-
 # Build
+ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
 SKIP_FLAG=""
 if [ "$BUILD_MODE" = "compile" ]; then
   SKIP_FLAG="$(provider_skip_tests_flag)"
@@ -166,17 +157,23 @@ done
 
 TIMING_BUILD_END=$(date +%s)
 
-# Collect new artifacts
+# Collect built artifacts by repo name pattern (not timestamp diff — that was lossy)
 if [ "$TEST_ONLY" != "true" ]; then
-  eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-after.txt 2>/dev/null || touch /tmp/m2-after.txt
   mkdir -p /tmp/m2-upload
-  comm -13 <(sort /tmp/m2-before.txt) <(sort /tmp/m2-after.txt) | while read f; do
-    rel="${f#$ARTIFACT_PATH/}"
-    mkdir -p "/tmp/m2-upload/$(dirname "$rel")"
-    cp "$f" "/tmp/m2-upload/$rel"
+  for repo in $REPOS; do
+    for prefix in "${ARTIFACT_GROUP##*/}-${repo}" "${repo}"; do
+      for dir in "$ARTIFACT_PATH"/${prefix}*/; do
+        [ -d "$dir" ] || continue
+        rel="${dir#$ARTIFACT_PATH/}"
+        cp -r "$dir" "/tmp/m2-upload/$rel"
+      done
+    done
   done
-  NEW=$(find /tmp/m2-upload -type f | wc -l)
-  echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/m2-before.txt) before, $(wc -l < /tmp/m2-after.txt) after)"
+  # Strip timestamped SNAPSHOT files (keep only *-SNAPSHOT.jar/pom)
+  find /tmp/m2-upload -name '*-20*.jar' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.jar' 2>/dev/null | xargs rm -f 2>/dev/null || true
+  find /tmp/m2-upload -name '*-20*.pom' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.pom' 2>/dev/null | xargs rm -f 2>/dev/null || true
+  NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l)
+  echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
 else
   echo "::notice::[$LEVEL] Test-only mode — skipping artifact collection"
   mkdir -p /tmp/m2-upload

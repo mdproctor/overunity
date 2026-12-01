@@ -159,8 +159,26 @@ pre code {
   font-size: clamp(1rem, 2vw, 1.25rem);
   color: var(--text-secondary);
   max-width: 640px;
-  margin-bottom: 2.5rem;
+  margin-bottom: 1.5rem;
   line-height: 1.7;
+}
+
+.hero-points {
+  list-style: none;
+  text-align: left;
+  max-width: 540px;
+  margin-bottom: 2.5rem;
+}
+
+.hero-points li {
+  padding: 0.4rem 0;
+  font-size: clamp(0.95rem, 1.5vw, 1.05rem);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.hero-points li strong {
+  color: var(--text);
 }
 
 .hero-ctas {

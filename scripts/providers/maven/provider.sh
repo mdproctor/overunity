@@ -599,7 +599,10 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 
   # -nsu: reactor builds all SNAPSHOTs from source — never check remote repos
   # for SNAPSHOT metadata (avoids 401/429 from GitHub Packages / Maven Central)
-  FLAGS="--batch-mode -ntp -nsu"
+  # -nsu: reactor builds SNAPSHOTs from source — skip remote metadata checks
+  # -DinstallAtEnd: defer .m2 installs to reactor end — prevents MNG-6843
+  #   race where -T 1C threads read partially-written JARs during compilation
+  FLAGS="--batch-mode -ntp -nsu -DinstallAtEnd=true"
 
   if [ "$BUILD_MODE" = "compile" ]; then
     FLAGS="$FLAGS -DskipTests"
