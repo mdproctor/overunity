@@ -144,7 +144,6 @@ export default {
           if (!current.events) current.events = [];
           current.events.push({ type: 'build.started', run_id: current.run_id, ts: Date.now() });
           await env.KV.put('current', JSON.stringify(current));
-          await env.KV.put('history', JSON.stringify({ entries: data.history || [], _archives: data._archives || [] }));
         } else {
           await env.KV.put('current', JSON.stringify(current));
         }
