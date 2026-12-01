@@ -129,6 +129,21 @@ try:
         stats['build_time_s'] = t * 60 if unit == 'm' else t
 except Exception: pass
 
+try:
+    test_results = []
+    for m in re.finditer(r'([\w.]+)\s+>\s+(\w+)\(\)\s+(PASSED|FAILED)', log):
+        cls = m.group(1)
+        method = m.group(2)
+        status = 'passed' if m.group(3) == 'PASSED' else 'failed'
+        test_results.append({'test_name': f'{cls}.{method}', 'test_class': cls, 'status': status, 'duration_ms': None})
+    if test_results:
+        if len(test_results) > 500:
+            failures = [r for r in test_results if r['status'] == 'failed']
+            passed = [r for r in test_results if r['status'] == 'passed']
+            test_results = failures + passed[:500 - len(failures)]
+        stats['test_results'] = test_results
+except Exception: pass
+
 print(json.dumps(stats))
 " || echo '{}'
 }

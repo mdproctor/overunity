@@ -114,6 +114,21 @@ try:
         stats['tests_failed'] = failed
 except Exception: pass
 
+try:
+    test_results = []
+    for m in re.finditer(r'[✓✔]\s+(.+?)\s+\((\d+)\s*m?s\)', log):
+        test_results.append({'test_name': m.group(1).strip(), 'test_class': None, 'status': 'passed', 'duration_ms': int(m.group(2))})
+    for m in re.finditer(r'[✕✗×]\s+(.+?)(?:\s+\((\d+)\s*m?s\))?\s*$', log, re.MULTILINE):
+        dur = int(m.group(2)) if m.group(2) else None
+        test_results.append({'test_name': m.group(1).strip(), 'test_class': None, 'status': 'failed', 'duration_ms': dur})
+    if test_results:
+        if len(test_results) > 500:
+            failures = [r for r in test_results if r['status'] == 'failed']
+            passed = sorted([r for r in test_results if r['status'] == 'passed'], key=lambda x: x.get('duration_ms') or 0, reverse=True)
+            test_results = failures + passed[:500 - len(failures)]
+        stats['test_results'] = test_results
+except Exception: pass
+
 print(json.dumps(stats))
 " || echo '{}'
 }

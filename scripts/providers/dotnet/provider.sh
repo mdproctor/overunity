@@ -113,6 +113,19 @@ try:
         stats['tests_skipped'] = int(skipped.group(1)) if skipped else 0
 except Exception: pass
 
+try:
+    test_results = []
+    for m in re.finditer(r'^\s+(Passed|Failed)\s+(\S+)\s+\[(\d+)ms\]', log, re.MULTILINE):
+        status = 'passed' if m.group(1) == 'Passed' else 'failed'
+        test_results.append({'test_name': m.group(2), 'test_class': None, 'status': status, 'duration_ms': int(m.group(3))})
+    if test_results:
+        if len(test_results) > 500:
+            failures = [r for r in test_results if r['status'] == 'failed']
+            passed = sorted([r for r in test_results if r['status'] == 'passed'], key=lambda x: x.get('duration_ms') or 0, reverse=True)
+            test_results = failures + passed[:500 - len(failures)]
+        stats['test_results'] = test_results
+except Exception: pass
+
 print(json.dumps(stats))
 " || echo '{}'
 }

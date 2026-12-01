@@ -67,9 +67,22 @@ argument breaks the override mechanism for its consumers.
   "slowest_tests": [{"test": "FooTest", "seconds": 12.3}],
   "slowest_modules": [{"name": "core", "seconds": 45.2}],
   "failed_modules": ["api"],
-  "maven_time_s": 180
+  "maven_time_s": 180,
+  "test_results": [
+    {"test_name": "com.example.FooTest.testBar", "test_class": "com.example.FooTest",
+     "status": "passed", "duration_ms": 1234},
+    {"test_name": "com.example.FooTest.testBaz", "test_class": "com.example.FooTest",
+     "status": "failed", "duration_ms": 567,
+     "failure_message": "AssertionError: expected 3 but was 4"}
+  ]
 }
 ```
+
+`test_results` is optional. Each element has: `test_name` (string, required),
+`test_class` (string or null), `status` (`passed`|`failed`|`skipped`|`flaky`),
+`duration_ms` (integer or null), `failure_message` (string or null, max 500
+chars). Capped at 500 results per invocation — keep all failures, fill with
+passed tests sorted by duration descending.
 
 If not implemented, the orchestration layer falls back to a universal log
 parser that extracts `[FAILURE_CLASS]`, `[HEAL_RESULT]`, `[TIMING_BREAKDOWN]`,

@@ -2316,6 +2316,183 @@ def _():
     assert json.loads(result.stdout.strip()) == []
 
 
+# ── Provider test_results tests ──────────────────────────────────
+
+MAVEN_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'maven', 'provider.sh')
+
+@test('maven: parse_stats emits test_results')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as f:
+        f.write("""[INFO] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0
+[INFO]
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.example.FooTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.234 s -- in com.example.FooTest
+[INFO] Running com.example.bar.BarTest
+[INFO] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.567 s -- in com.example.bar.BarTest
+[ERROR] com.example.bar.BarTest.testQux -- Time elapsed: 0.123 s <<< FAILURE!
+AssertionError: expected 3 but was 4
+""")
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {MAVEN_PROVIDER} && provider_parse_stats "{f.name}"'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    stats = json.loads(result.stdout)
+    assert 'test_results' in stats, f'Missing test_results: {stats}'
+    results = stats['test_results']
+    assert len(results) >= 2, f'Expected >=2 test_results, got {len(results)}'
+    foo = [r for r in results if 'FooTest' in r['test_name'] and r['status'] == 'passed']
+    assert len(foo) >= 1, f'No passed FooTest: {results}'
+    assert foo[0]['duration_ms'] == 1234
+    assert foo[0]['test_class'] == 'com.example.FooTest'
+    bar_fail = [r for r in results if 'testQux' in r['test_name']]
+    assert len(bar_fail) == 1, f'No testQux failure: {results}'
+    assert bar_fail[0]['status'] == 'failed'
+    assert bar_fail[0]['test_class'] == 'com.example.bar.BarTest'
+    assert 'expected 3' in (bar_fail[0].get('failure_message') or '')
+
+@test('maven: test_results uses full dotted name')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as f:
+        f.write("""[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.5 s -- in com.example.alpha.FooTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.3 s -- in com.example.beta.FooTest
+""")
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {MAVEN_PROVIDER} && provider_parse_stats "{f.name}"'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    stats = json.loads(result.stdout)
+    results = stats.get('test_results', [])
+    names = [r['test_name'] for r in results]
+    assert 'com.example.alpha.FooTest' in names, f'Missing alpha.FooTest: {names}'
+    assert 'com.example.beta.FooTest' in names, f'Missing beta.FooTest: {names}'
+
+@test('maven: test_results cap at 500')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as f:
+        lines = []
+        for i in range(600):
+            lines.append(f'[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: {0.001 * i:.3f} s -- in com.example.Test{i}')
+        f.write('\n'.join(lines))
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {MAVEN_PROVIDER} && provider_parse_stats "{f.name}"'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    stats = json.loads(result.stdout)
+    results = stats.get('test_results', [])
+    assert len(results) <= 500, f'Expected <= 500, got {len(results)}'
+
+
+NPM_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'npm', 'provider.sh')
+GRADLE_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'gradle', 'provider.sh')
+RUST_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'rust', 'provider.sh')
+DOTNET_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'dotnet', 'provider.sh')
+CUSTOM_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'custom', 'provider.sh')
+
+@test('npm: parse_stats emits test_results from Jest')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as f:
+        f.write("""  PASS src/utils.test.js
+  ✓ adds numbers (5ms)
+  ✓ subtracts numbers (2ms)
+  FAIL src/api.test.js
+  ✕ handles errors (12ms)
+    Expected: 200
+    Received: 500
+Tests:  1 failed, 2 passed, 3 total
+""")
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {NPM_PROVIDER} && provider_parse_stats "{f.name}"'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    stats = json.loads(result.stdout)
+    assert 'test_results' in stats, f'Missing test_results: {stats}'
+    results = stats['test_results']
+    passed = [r for r in results if r['status'] == 'passed']
+    failed = [r for r in results if r['status'] == 'failed']
+    assert len(passed) >= 2, f'Expected >=2 passed, got {len(passed)}'
+    assert len(failed) >= 1, f'Expected >=1 failed, got {len(failed)}'
+
+@test('gradle: parse_stats emits test_results')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as f:
+        f.write("""com.example.FooTest > testAdd() PASSED
+com.example.FooTest > testSub() PASSED
+com.example.BarTest > testMul() FAILED
+3 tests completed, 1 failed
+""")
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {GRADLE_PROVIDER} && provider_parse_stats "{f.name}"'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    stats = json.loads(result.stdout)
+    assert 'test_results' in stats, f'Missing test_results: {stats}'
+    results = stats['test_results']
+    assert len(results) == 3, f'Expected 3, got {len(results)}'
+    failed = [r for r in results if r['status'] == 'failed']
+    assert len(failed) == 1
+    assert 'BarTest' in failed[0]['test_name']
+
+@test('rust: parse_stats emits test_results')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as f:
+        f.write("""test utils::test_add ... ok
+test utils::test_sub ... ok
+test api::test_handler ... FAILED
+test result: FAILED. 2 passed; 1 failed; 0 ignored
+""")
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {RUST_PROVIDER} && provider_parse_stats "{f.name}"'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    stats = json.loads(result.stdout)
+    assert 'test_results' in stats, f'Missing test_results: {stats}'
+    results = stats['test_results']
+    assert len(results) == 3
+    failed = [r for r in results if r['status'] == 'failed']
+    assert len(failed) == 1
+    assert 'test_handler' in failed[0]['test_name']
+
+@test('dotnet: parse_stats emits test_results')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as f:
+        f.write("""  Passed TestAdd [15ms]
+  Passed TestSub [8ms]
+  Failed TestMul [23ms]
+  Error Message:
+   Assert.Equal() Failure
+Passed!  -  Failed:     1, Passed:     2, Skipped:     0, Total:     3
+""")
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {DOTNET_PROVIDER} && provider_parse_stats "{f.name}"'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    stats = json.loads(result.stdout)
+    assert 'test_results' in stats, f'Missing test_results: {stats}'
+    results = stats['test_results']
+    assert len(results) == 3
+    failed = [r for r in results if r['status'] == 'failed']
+    assert len(failed) == 1
+    assert failed[0]['duration_ms'] == 23
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

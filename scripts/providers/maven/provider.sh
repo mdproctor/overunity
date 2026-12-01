@@ -255,6 +255,40 @@ try:
     if failed_modules: stats['failed_modules'] = [m.strip() for m in failed_modules]
 except Exception: pass
 
+try:
+    test_results = []
+    class_lines = re.findall(r'Time elapsed:\s+([0-9.]+)\s*s\s*.*?--\s*in\s+([\w.]+)', log)
+    failure_methods = {}
+    lines = log.split('\n')
+    for i, line in enumerate(lines):
+        if '<<< FAILURE!' in line or '<<< ERROR!' in line:
+            m = re.search(r'\]\s+([\w.]+)\s+--\s+Time elapsed', line)
+            if m:
+                full = m.group(1)
+                msg = ''
+                for j in range(i+1, min(i+3, len(lines))):
+                    s = lines[j].strip()
+                    if s and not s.startswith('[') and not s.startswith('at '):
+                        msg = s[:500]; break
+                failure_methods[full] = msg
+    for dur_s, class_name in class_lines:
+        dur_ms = int(float(dur_s) * 1000)
+        class_failures = {k: v for k, v in failure_methods.items() if k.startswith(class_name + '.')}
+        if class_failures:
+            for method_full, msg in class_failures.items():
+                tc = method_full.rsplit('.', 1)[0]
+                test_results.append({'test_name': method_full, 'test_class': tc, 'status': 'failed', 'duration_ms': dur_ms, 'failure_message': msg or None})
+            test_results.append({'test_name': class_name, 'test_class': class_name, 'status': 'passed', 'duration_ms': dur_ms})
+        else:
+            test_results.append({'test_name': class_name, 'test_class': class_name, 'status': 'passed', 'duration_ms': dur_ms})
+    if len(test_results) > 500:
+        failures = [r for r in test_results if r['status'] in ('failed', 'flaky')]
+        passed = sorted([r for r in test_results if r['status'] == 'passed'], key=lambda x: x.get('duration_ms') or 0, reverse=True)
+        test_results = failures + passed[:500 - len(failures)]
+    if test_results:
+        stats['test_results'] = test_results
+except Exception: pass
+
 print(json.dumps(stats))
 " || echo '{}'
 }
