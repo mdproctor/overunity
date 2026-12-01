@@ -3497,6 +3497,66 @@ def _():
     assert result.stdout.strip() == 'false', f'test-only should not cascade, got: {result.stdout}'
 
 
+# ── Dependency graph extraction tests ─────────────────────────────
+
+EXTRACT_DEP_GRAPH = os.path.join(REPO_ROOT, 'scripts', 'extract-dep-graph.py')
+
+@test('extract-dep-graph: script exists')
+def _():
+    assert os.path.exists(EXTRACT_DEP_GRAPH), 'scripts/extract-dep-graph.py not found'
+
+@test('extract-dep-graph: parses POM dependencies')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo_a = os.path.join(tmpdir, 'repo-a')
+        repo_b = os.path.join(tmpdir, 'repo-b')
+        os.makedirs(repo_a)
+        os.makedirs(repo_b)
+        with open(os.path.join(repo_a, 'pom.xml'), 'w') as f:
+            f.write('''<project>
+  <groupId>io.casehub</groupId>
+  <artifactId>repo-a</artifactId>
+  <dependencies>
+    <dependency>
+      <groupId>io.casehub</groupId>
+      <artifactId>repo-b</artifactId>
+    </dependency>
+  </dependencies>
+</project>''')
+        with open(os.path.join(repo_b, 'pom.xml'), 'w') as f:
+            f.write('''<project>
+  <groupId>io.casehub</groupId>
+  <artifactId>repo-b</artifactId>
+</project>''')
+        result = subprocess.run(
+            [sys.executable, EXTRACT_DEP_GRAPH, '--root', tmpdir,
+             '--org-group', 'io.casehub', '--json'],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+        graph = json.loads(result.stdout)
+        assert 'repo-a' in graph, f'repo-a not in graph: {graph}'
+        assert 'repo-b' in graph['repo-a'], f'repo-a should depend on repo-b: {graph}'
+
+@test('extract-dep-graph: leaf repos have empty deps')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo_leaf = os.path.join(tmpdir, 'leaf')
+        os.makedirs(repo_leaf)
+        with open(os.path.join(repo_leaf, 'pom.xml'), 'w') as f:
+            f.write('''<project>
+  <groupId>io.example</groupId>
+  <artifactId>leaf</artifactId>
+</project>''')
+        result = subprocess.run(
+            [sys.executable, EXTRACT_DEP_GRAPH, '--root', tmpdir,
+             '--org-group', 'io.example', '--json'],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+        graph = json.loads(result.stdout)
+        assert 'leaf' in graph, f'leaf not in graph: {graph}'
+        assert graph['leaf'] == [], f'leaf should have no deps, got: {graph["leaf"]}'
+
+
 # ── Webhook HMAC tests ────────────────────────────────────────────
 
 WEBHOOK_BACKEND = os.path.join(REPO_ROOT, 'scripts', 'backends', 'events', 'webhook', 'backend.sh')
