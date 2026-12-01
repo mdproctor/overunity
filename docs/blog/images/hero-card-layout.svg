@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 520" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .card { fill: #161b22; stroke: #30363d; stroke-width: 1; rx: 8; }
+      .label { fill: #f0883e; font-size: 10px; font-family: 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }
+      .title { fill: #e6edf3; font-size: 12px; font-weight: 700; }
+      .sub { fill: #8b949e; font-size: 11px; }
+      .sep { fill: #f0883e; font-size: 12px; }
+      .hero-title { fill: #e6edf3; font-size: 18px; font-weight: 800; font-family: 'JetBrains Mono', monospace; }
+      .hero-hl { fill: #f0883e; font-size: 18px; font-weight: 800; font-family: 'JetBrains Mono', monospace; }
+      .hero-sub { fill: #8b949e; font-size: 12px; }
+      .section-label { fill: #8b949e; font-size: 9px; font-family: 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: 0.05em; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect width="720" height="520" class="bg"/>
+
+  <!-- Hero tagline -->
+  <text x="360" y="35" text-anchor="middle" class="hero-title">Build multi-repo <tspan class="hero-hl">reliably</tspan> at scale</text>
+  <text x="360" y="58" text-anchor="middle" class="hero-sub">Free dashboards, build metrics, and self-healing CI. Zero infrastructure cost.</text>
+
+  <!-- Row 1 label -->
+  <text x="30" y="100" class="label">Why it's reliable</text>
+
+  <!-- Row 1 cards -->
+  <rect x="30" y="110" width="210" height="90" class="card"/>
+  <text x="48" y="135" class="title">Offline Builds <tspan class="sep">:</tspan> <tspan class="sub">3-Level Warm Cache</tspan></text>
+  <text x="48" y="155" class="sub">Per-repo cache, org proxy,</text>
+  <text x="48" y="170" class="sub">pipeline artifacts. Zero network.</text>
+
+  <rect x="255" y="110" width="210" height="90" class="card"/>
+  <text x="273" y="135" class="title">Auto-Repair <tspan class="sep">:</tspan> <tspan class="sub">Self-Healing</tspan></text>
+  <text x="273" y="155" class="sub">Corrupt JARs, CDN 503s, 429s</text>
+  <text x="273" y="170" class="sub">classified, repaired, retried.</text>
+
+  <rect x="480" y="110" width="210" height="90" class="card"/>
+  <text x="498" y="135" class="title">No Reruns <tspan class="sep">:</tspan> <tspan class="sub">Fail Fast, Resume</tspan></text>
+  <text x="498" y="155" class="sub">Code errors stop. Infra errors</text>
+  <text x="498" y="170" class="sub">auto-repair and resume.</text>
+
+  <!-- Row 2 label -->
+  <text x="30" y="230" class="label">What you get</text>
+
+  <!-- Row 2 cards -->
+  <rect x="30" y="240" width="210" height="90" class="card"/>
+  <text x="48" y="265" class="title">Full Visibility <tspan class="sep">:</tspan> <tspan class="sub">Free Dashboard</tspan></text>
+  <text x="48" y="285" class="sub">Real-time viz. Cloudflare,</text>
+  <text x="48" y="300" class="sub">Turso, or GitHub Pages.</text>
+
+  <rect x="255" y="240" width="210" height="90" class="card"/>
+  <text x="273" y="265" class="title">Fast Builds <tspan class="sep">:</tspan> <tspan class="sub">Parallel Pipelines</tspan></text>
+  <text x="273" y="285" class="sub">Dependency-aware levels.</text>
+  <text x="273" y="300" class="sub">Topological sort.</text>
+
+  <rect x="480" y="240" width="210" height="90" class="card"/>
+  <text x="498" y="265" class="title">Your Stack <tspan class="sep">:</tspan> <tspan class="sub">Plugin Architecture</tspan></text>
+  <text x="498" y="285" class="sub">Maven, npm, Gradle, Rust,</text>
+  <text x="498" y="300" class="sub">.NET, custom. Drop-in.</text>
+
+  <!-- Row 3 label -->
+  <text x="30" y="360" class="label">How you use it</text>
+
+  <!-- Row 3 cards -->
+  <rect x="30" y="370" width="210" height="90" class="card"/>
+  <text x="48" y="395" class="title">LLM-Ready <tspan class="sep">:</tspan> <tspan class="sub">Event System</tspan></text>
+  <text x="48" y="415" class="sub">Push-based notifications.</text>
+  <text x="48" y="430" class="sub">PR annotations, auto-fix.</text>
+
+  <rect x="255" y="370" width="210" height="90" class="card"/>
+  <text x="273" y="395" class="title">Zero Cost <tspan class="sep">:</tspan> <tspan class="sub">No Infra Cost</tspan></text>
+  <text x="273" y="415" class="sub">Free runners + free tier.</text>
+  <text x="273" y="430" class="sub">No servers, no subscriptions.</text>
+
+  <rect x="480" y="370" width="210" height="90" class="card"/>
+  <text x="498" y="395" class="title">Instant Setup <tspan class="sep">:</tspan> <tspan class="sub">Three Lines</tspan></text>
+  <text x="498" y="415" class="sub">One workflow, one config,</text>
+  <text x="498" y="430" class="sub">push. No agents to install.</text>
+
+  <!-- Below indicator -->
+  <text x="360" y="500" text-anchor="middle" class="section-label">// how it works  //  plugin architecture  //  footer</text>
+</svg>
