@@ -3434,6 +3434,71 @@ def _():
 
 # ── Maven proxy config tests ─────────────────────────────────────
 
+# ── Cascade classification tests ─────────────────────────────────
+
+CLASSIFY_CASCADE = os.path.join(REPO_ROOT, 'scripts', 'classify-cascade.sh')
+
+@test('classify-cascade: script exists')
+def _():
+    assert os.path.exists(CLASSIFY_CASCADE), 'scripts/classify-cascade.sh not found'
+
+@test('classify-cascade: pom.xml change → auto-cascade')
+def _():
+    result = subprocess.run(
+        ['bash', CLASSIFY_CASCADE],
+        env={**os.environ, 'CHANGED_FILES': 'pom.xml\nsrc/main/java/Foo.java',
+             'COMMIT_MESSAGES': 'update deps'},
+        capture_output=True, text=True, timeout=5)
+    assert result.stdout.strip() == 'true', f'pom.xml should auto-cascade, got: {result.stdout}'
+
+@test('classify-cascade: docs-only change → no cascade')
+def _():
+    result = subprocess.run(
+        ['bash', CLASSIFY_CASCADE],
+        env={**os.environ, 'CHANGED_FILES': 'docs/README.md\n.github/workflows/ci.yml',
+             'COMMIT_MESSAGES': 'update docs'},
+        capture_output=True, text=True, timeout=5)
+    assert result.stdout.strip() == 'false', f'docs-only should not cascade, got: {result.stdout}'
+
+@test('classify-cascade: [cascade] override forces cascade')
+def _():
+    result = subprocess.run(
+        ['bash', CLASSIFY_CASCADE],
+        env={**os.environ, 'CHANGED_FILES': 'docs/README.md',
+             'COMMIT_MESSAGES': 'update docs [cascade]'},
+        capture_output=True, text=True, timeout=5)
+    assert result.stdout.strip() == 'true', f'[cascade] should force, got: {result.stdout}'
+
+@test('classify-cascade: [no-cascade] override suppresses cascade')
+def _():
+    result = subprocess.run(
+        ['bash', CLASSIFY_CASCADE],
+        env={**os.environ, 'CHANGED_FILES': 'pom.xml',
+             'COMMIT_MESSAGES': 'bump version [no-cascade]'},
+        capture_output=True, text=True, timeout=5)
+    assert result.stdout.strip() == 'false', f'[no-cascade] should suppress, got: {result.stdout}'
+
+@test('classify-cascade: src/main/java only → no auto-cascade')
+def _():
+    result = subprocess.run(
+        ['bash', CLASSIFY_CASCADE],
+        env={**os.environ, 'CHANGED_FILES': 'src/main/java/com/example/Foo.java',
+             'COMMIT_MESSAGES': 'refactor internals'},
+        capture_output=True, text=True, timeout=5)
+    assert result.stdout.strip() == 'false', f'java-only should not auto-cascade, got: {result.stdout}'
+
+@test('classify-cascade: test-only change → no cascade')
+def _():
+    result = subprocess.run(
+        ['bash', CLASSIFY_CASCADE],
+        env={**os.environ, 'CHANGED_FILES': 'src/test/java/FooTest.java',
+             'COMMIT_MESSAGES': 'add test'},
+        capture_output=True, text=True, timeout=5)
+    assert result.stdout.strip() == 'false', f'test-only should not cascade, got: {result.stdout}'
+
+
+# ── Maven proxy config tests ─────────────────────────────────────
+
 @test('read-config: maven-proxy key parsed')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
