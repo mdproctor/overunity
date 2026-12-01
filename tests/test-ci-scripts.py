@@ -3402,6 +3402,38 @@ def _():
 
 # ── Maven proxy config tests ─────────────────────────────────────
 
+# ── Local build script tests ─────────────────────────────────────
+
+BUILD_ALL = os.path.join(REPO_ROOT, 'scripts', 'build-all.sh')
+
+@test('build-all: script exists and is executable')
+def _():
+    assert os.path.exists(BUILD_ALL), 'scripts/build-all.sh not found'
+    assert os.access(BUILD_ALL, os.X_OK), 'scripts/build-all.sh not executable'
+
+@test('build-all: --help shows usage')
+def _():
+    result = subprocess.run(
+        ['bash', BUILD_ALL, '--help'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    assert 'Usage' in result.stdout, 'should show usage'
+    assert '--skip-tests' in result.stdout, 'should document --skip-tests'
+    assert '--head' in result.stdout, 'should document --head'
+
+@test('build-all: extracts topology from pipeline.yaml')
+def _():
+    result = subprocess.run(
+        ['bash', BUILD_ALL, '--dry-run', '--config',
+         os.path.join(SCRIPT_DIR, 'fixtures', 'single-repo-overunity.yaml')],
+        capture_output=True, text=True, timeout=10,
+        cwd=REPO_ROOT)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    assert 'L1' in result.stdout, 'should show topology levels'
+
+
+# ── Maven proxy config tests ─────────────────────────────────────
+
 @test('read-config: maven-proxy key parsed')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
