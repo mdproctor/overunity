@@ -81,8 +81,8 @@ export default {
       }
 
       // Write-time merge: phase updates merge into current immediately.
-      // Single KV write per phase with events embedded — zero extra writes.
-      // Budget: 2 (init) + ~72 (phases) + 2 (finalize) = ~76 writes/build.
+      // KV write only on status transitions — stat-only updates are deferred.
+      // Budget: 2 (init) + ~36 (phases × 1 transition each) + 2 (finalize) = ~40 writes/build.
       if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
@@ -96,9 +96,10 @@ export default {
                 );
                 if (match) {
                   const prevStatus = match.status;
+                  const isTransition = phase.status && phase.status !== prevStatus;
                   Object.assign(match, { ...phase, name: match.name });
 
-                  if (phase.status && phase.status !== prevStatus) {
+                  if (isTransition) {
                     if (!current.events) current.events = [];
                     let eventType = null;
                     if (phase.status === 'in_progress') eventType = 'phase.started';
@@ -108,9 +109,14 @@ export default {
                       current.events.push({ type: eventType, phase: phase.name, run_id: current.run_id, ts: Date.now() });
                       if (current.events.length > 200) current.events = current.events.slice(-200);
                     }
+                    current._writeCount = (current._writeCount || 0) + 1;
+                    if (current._writeCount >= 800) {
+                      console.log(`KV write budget warning: ${current._writeCount}/1000 writes today`);
+                    }
+                    await env.KV.put('current', JSON.stringify(current));
                   }
-
-                  await env.KV.put('current', JSON.stringify(current));
+                  // Stat-only update: merged in memory but not written to KV.
+                  // Stats will be included in the next status transition write.
                 }
               }
             }

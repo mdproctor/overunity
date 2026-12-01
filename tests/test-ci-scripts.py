@@ -2847,6 +2847,48 @@ def _():
     assert len(results) == 0, f'custom provider should not emit test_results, got {len(results)}'
 
 
+# ── Dashboard write coalescing tests ─────────────────────────────
+
+DASHBOARD_WORKER = os.path.join(REPO_ROOT, 'scripts', 'backends', 'dashboard', 'cloudflare', 'worker', 'src', 'index.js')
+
+@test('dashboard: Worker has write coalescing logic')
+def _():
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    assert 'isTransition' in content, 'Missing isTransition variable for write coalescing'
+    phase_start = content.find("key.startsWith('phase-')")
+    assert phase_start != -1, 'Missing phase handler'
+    phase_section = content[phase_start:content.find('} else if (key ===', phase_start)]
+    assert 'isTransition' in phase_section, 'Phase handler should check isTransition for coalescing'
+
+@test('dashboard: Worker has budget monitoring via embedded counter')
+def _():
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    assert '_writeCount' in content, 'Missing _writeCount embedded budget counter'
+    assert '800' in content or '80%' in content, 'Missing 80% budget warning threshold'
+
+@test('dashboard: stat-only updates do not trigger KV write in phase handler')
+def _():
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    phase_start = content.find("key.startsWith('phase-')")
+    assert phase_start != -1, 'Missing phase handler'
+    next_else = content.find('} else if (key ===', phase_start)
+    phase_section = content[phase_start:next_else] if next_else != -1 else content[phase_start:]
+    kv_puts = []
+    idx = 0
+    while True:
+        pos = phase_section.find("env.KV.put(", idx)
+        if pos == -1:
+            break
+        kv_puts.append(pos)
+        idx = pos + 1
+    for put_pos in kv_puts:
+        before = phase_section[:put_pos]
+        assert 'isTransition' in before, f'KV.put in phase handler at position {put_pos} not guarded by isTransition check'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
