@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Overunity — More CI than you put in</title>
-  <meta name="description" content="Build 30 repos reliably on unreliable infrastructure. Self-healing CI orchestrator for GitHub Actions. Zero infrastructure cost.">
-  <meta property="og:title" content="Overunity — Reliable builds on unreliable infrastructure">
-  <meta property="og:description" content="Build 30 repos reliably on unreliable infrastructure. Self-healing CI orchestrator for GitHub Actions. Zero infrastructure cost.">
+  <title>Overunity — Build multi-repo reliably at scale</title>
+  <meta name="description" content="Build multi-repo reliably at scale on unreliable infrastructure. Self-healing CI orchestrator for GitHub Actions. Zero infrastructure cost.">
+  <meta property="og:title" content="Overunity — Build multi-repo reliably at scale">
+  <meta property="og:description" content="Build multi-repo reliably at scale on unreliable infrastructure. Self-healing CI orchestrator for GitHub Actions. Zero infrastructure cost.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mdproctor.github.io/overunity/">
   <link rel="stylesheet" href="style.css">
@@ -17,7 +17,6 @@
 <header class="nav">
   <a href="/" class="nav-brand"><img src="logo-nav.svg" alt="Overunity" class="nav-logo"> overunity</a>
   <ul class="nav-links">
-    <li><a href="#features">Features</a></li>
     <li><a href="#how-it-works">How It Works</a></li>
     <li><a href="#plugins">Plugins</a></li>
     <li><a href="docs/">Docs</a></li>
@@ -29,45 +28,81 @@
 <!-- HERO -->
 <section class="hero">
   <img src="logo.svg" alt="Overunity" class="hero-logo">
-  <h1 class="hero-tagline">Build 30 repos <span class="highlight">reliably</span> on unreliable infrastructure.</h1>
+  <h1 class="hero-tagline">Build multi-repo <span class="highlight">reliably</span> at scale on unreliable infrastructure.</h1>
   <p class="hero-subtitle">
-    Maven Central 429s. CDN 503s. Corrupt JARs. Cache evictions.
-    Your team wastes hours debugging infrastructure, not code.
-    Overunity makes it not matter.
+    Free dashboards, build metrics, and self-healing CI. Zero infrastructure cost.
   </p>
-  <ul class="hero-points">
-    <li><strong>Warm cache</strong> &mdash; download once, build offline forever</li>
-    <li><strong>Self-healing</strong> &mdash; corrupt JARs detected and repaired, not retried blindly</li>
-    <li><strong>Fail fast</strong> &mdash; code errors stop immediately, infrastructure errors auto-repair</li>
-    <li><strong>Works on a plane</strong> &mdash; fully offline after first warmup</li>
-  </ul>
   <div class="hero-ctas">
     <a href="docs/" class="btn btn-primary">Get Started</a>
     <a href="https://github.com/mdproctor/overunity" class="btn btn-secondary">View on GitHub</a>
   </div>
-  <div class="hero-code">
-    <div class="terminal-bar">
-      <span class="dot"></span><span class="dot"></span><span class="dot"></span>
-      <span style="margin-left: 0.5rem">.github/workflows/ci.yml</span>
+
+  <div class="hero-cards">
+    <!-- Row 1: Why it's reliable -->
+    <div class="hero-card-row">
+      <div class="row-label">Why it&rsquo;s reliable</div>
+      <div class="hero-card-grid">
+        <div class="hero-card">
+          <div class="hero-card-header"><span class="hero-card-icon">&#10052;</span><h3 class="hero-card-title">Offline Builds<span class="hero-card-sep">:</span><span class="hero-card-subtitle">3-Level Warm Cache</span></h3></div>
+          <p>Per-repo cache restores in seconds. Org-wide Maven proxy eliminates Central entirely. Pipeline cache passes artifacts between levels. After first run: zero network.</p>
+        </div>
+        <div class="hero-card">
+          <div class="hero-card-header"><span class="hero-card-icon">&#128737;</span><h3 class="hero-card-title">Auto-Repair<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Self-Healing Builds</span></h3></div>
+          <p>Corrupt JARs, CDN 503s, Maven Central 429s &mdash; classified, repaired, retried automatically. Only real code errors stop the build.</p>
+        </div>
+        <div class="hero-card">
+          <div class="hero-card-header"><span class="hero-card-icon">&#9889;</span><h3 class="hero-card-title">No Reruns<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Fail Fast, Resume</span></h3></div>
+          <p>Code errors stop immediately. Infrastructure errors auto-repair and resume from where they failed. No manual re-runs.</p>
+        </div>
+      </div>
     </div>
-    <pre><code><span style="color:#8b949e"># That's it. Three lines.</span>
-<span style="color:#f0883e">name:</span> CI
-<span style="color:#f0883e">on:</span> [push]
-<span style="color:#f0883e">jobs:</span>
-  <span style="color:#f0883e">build:</span>
-    <span style="color:#f0883e">uses:</span> mdproctor/overunity/.github/workflows/reactor.yml@main
-    <span style="color:#f0883e">secrets:</span> inherit</code></pre>
+
+    <!-- Row 2: What you get -->
+    <div class="hero-card-row">
+      <div class="row-label">What you get</div>
+      <div class="hero-card-grid">
+        <div class="hero-card">
+          <div class="hero-card-header"><span class="hero-card-icon">&#128200;</span><h3 class="hero-card-title">Full Visibility<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Free Live Dashboard</span></h3></div>
+          <p>Real-time pipeline viz &mdash; per-repo status, test counts, timing, LOC. Cloudflare, Turso, or GitHub Pages, zero cost.</p>
+        </div>
+        <div class="hero-card">
+          <div class="hero-card-header"><span class="hero-card-icon">&#9881;</span><h3 class="hero-card-title">Fast Builds<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Parallel Pipelines</span></h3></div>
+          <p>Dependency-aware levels. Repos at the same depth build simultaneously. Topological sort into optimal parallel execution.</p>
+        </div>
+        <div class="hero-card">
+          <div class="hero-card-header"><span class="hero-card-icon">&#128268;</span><h3 class="hero-card-title">Your Stack<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Plugin Architecture</span></h3></div>
+          <p>Drop-in extension system &mdash; Maven, npm, Gradle, Rust, .NET, custom. Add your own provider in minutes.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Row 3: How you use it -->
+    <div class="hero-card-row">
+      <div class="row-label">How you use it</div>
+      <div class="hero-card-grid">
+        <div class="hero-card">
+          <div class="hero-card-header"><span class="hero-card-icon">&#128225;</span><h3 class="hero-card-title">LLM-Ready<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Event System</span></h3></div>
+          <p>Push-based notifications at any granularity. LLMs monitor builds and act &mdash; PR annotations, auto-fix, no polling. Webhook, KV, or GitHub Artifacts.</p>
+        </div>
+        <div class="hero-card">
+          <div class="hero-card-header"><span class="hero-card-icon">&#128176;</span><h3 class="hero-card-title">Zero Cost<span class="hero-card-sep">:</span><span class="hero-card-subtitle">No Infra Cost</span></h3></div>
+          <p>GitHub Actions free runners + Cloudflare and Turso free tier. No servers, no subscriptions, no per-seat pricing.</p>
+        </div>
+        <div class="hero-card">
+          <div class="hero-card-header"><span class="hero-card-icon">&#128221;</span><h3 class="hero-card-title">Instant Setup<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Three Lines</span></h3></div>
+          <p>One workflow file, one config file, push. No agents, no plugins to install, no infrastructure to provision.</p>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
 <!-- DASHBOARD SCREENSHOT -->
-<section id="dashboard-preview" style="padding: 2rem 0;">
-  <div style="max-width: 1100px; margin: 0 auto; padding: 0 2rem;">
-    <h2 style="text-align: center; margin-bottom: 0.5rem;"><span class="accent">//</span> Live Dashboard</h2>
-    <p class="section-subtitle" style="text-align: center;">Real-time pipeline visualization — per-repo status, test counts, timing, LOC. Trends and build history at a glance.</p>
-    <div style="border: 1px solid #30363d; border-radius: 12px; overflow: hidden; margin-top: 1.5rem; box-shadow: 0 8px 32px rgba(0,0,0,0.4);">
-      <img src="screenshots/dashboard-full.png" alt="Overunity CI Dashboard — 8-level parallel pipeline with 30+ repos" style="width: 100%; display: block;">
-    </div>
+<section id="dashboard-preview">
+  <h2><span class="accent">//</span> Live Dashboard</h2>
+  <p class="section-subtitle" style="max-width: none;">Real-time pipeline visualization — per-repo status, test counts, timing, LOC. Trends and build history at a glance.</p>
+  <div style="border: 1px solid #30363d; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,0.4);">
+    <img src="screenshots/dashboard-full.png" alt="Overunity CI Dashboard — parallel pipeline with multiple repos" style="width: 100%; display: block;">
   </div>
 </section>
 
@@ -102,44 +137,6 @@
       <div class="step-number">03 &mdash; PUSH</div>
       <h3>Overunity runs</h3>
       <p>Parallel builds across levels. Self-healing on infrastructure failures. Resume from where it failed. Live dashboard.</p>
-    </div>
-  </div>
-</section>
-
-<!-- FEATURES -->
-<section id="features">
-  <h2><span class="accent">//</span> Features</h2>
-  <p class="section-subtitle">Battle-tested on a 30+ repo, 90,000+ test pipeline.</p>
-  <div class="features">
-    <div class="feature">
-      <div class="feature-icon">&#9881;</div>
-      <h3>Parallel Pipelines</h3>
-      <p>Dependency-aware levels. Repos at the same depth build simultaneously. Topological sort into optimal parallel execution.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">&#128737;</div>
-      <h3>Self-Healing</h3>
-      <p>Corrupt artifacts, CDN failures, network issues, OOM, disk space, lock contention &mdash; diagnosed and repaired automatically. Only real code failures stop the build.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">&#9654;</div>
-      <h3>Resume</h3>
-      <p>Per-repo resume with auto-detect. Only rebuild what failed. Self-healing resume maps errors to their upstream source level.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">&#128200;</div>
-      <h3>Live Dashboard</h3>
-      <p>Real-time build visualization &mdash; per-repo status, test counts, timing, LOC. Pluggable backends: Cloudflare or GitHub Pages.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">&#128268;</div>
-      <h3>6 Build Providers</h3>
-      <p>Maven, npm, Gradle, Rust, .NET, custom. Each is a drop-in folder with 18 shell functions. Add your own in minutes.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">&#128225;</div>
-      <h3>Event System</h3>
-      <p>Subscribe at any granularity &mdash; build, phase, repo. Webhook push, Cloudflare KV poll, or GitHub Artifacts. LLM-ready monitoring.</p>
     </div>
   </div>
 </section>

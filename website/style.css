@@ -117,13 +117,12 @@ pre code {
 /* ── HERO ── */
 
 .hero {
-  min-height: 100vh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 6rem 2rem 4rem;
+  padding: 6rem 2rem 2rem;
   position: relative;
   overflow: hidden;
 }
@@ -142,12 +141,13 @@ pre code {
 
 .hero-tagline {
   font-family: var(--font-mono);
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
+  font-size: clamp(1.8rem, 3.8vw, 2.6rem);
   font-weight: 800;
   letter-spacing: -0.02em;
-  line-height: 1.1;
+  line-height: 1.15;
   margin-bottom: 1.2rem;
   position: relative;
+  max-width: 1000px;
 }
 
 .hero-tagline .highlight {
@@ -163,28 +163,10 @@ pre code {
   line-height: 1.7;
 }
 
-.hero-points {
-  list-style: none;
-  text-align: left;
-  max-width: 540px;
-  margin-bottom: 2.5rem;
-}
-
-.hero-points li {
-  padding: 0.4rem 0;
-  font-size: clamp(0.95rem, 1.5vw, 1.05rem);
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-
-.hero-points li strong {
-  color: var(--text);
-}
-
 .hero-ctas {
   display: flex;
   gap: 1rem;
-  margin-bottom: 3rem;
+  margin-bottom: 1.5rem;
 }
 
 .btn {
@@ -222,49 +204,96 @@ pre code {
   color: var(--text);
 }
 
-.hero-code {
-  max-width: 560px;
+/* ── HERO CARDS ── */
+
+.hero-cards {
+  max-width: 1100px;
   width: 100%;
+  margin: 0 auto;
+  padding: 0 2rem;
+}
+
+.hero-card-row {
+  margin-bottom: 1.5rem;
+}
+
+.hero-card-row:last-child {
+  margin-bottom: 0;
+}
+
+.row-label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  margin-bottom: 0.75rem;
   text-align: left;
-  position: relative;
 }
 
-.hero-code pre {
-  border-color: var(--border);
+.hero-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.5rem;
 }
 
-.hero-code .terminal-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0.6rem 1rem;
+.hero-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-bottom: none;
-  border-radius: 8px 8px 0 0;
-  font-size: 0.75rem;
-  color: var(--text-secondary);
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  text-align: left;
+  transition: border-color 0.2s;
 }
 
-.hero-code .terminal-bar .dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+.hero-card:hover {
+  border-color: var(--accent);
 }
 
-.hero-code .terminal-bar .dot:nth-child(1) { background: #f85149; }
-.hero-code .terminal-bar .dot:nth-child(2) { background: #f0883e; }
-.hero-code .terminal-bar .dot:nth-child(3) { background: #3fb950; }
+.hero-card-header {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+  margin-bottom: 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 
-.hero-code pre {
-  border-radius: 0 0 8px 8px;
+.hero-card-icon {
+  font-size: 1.2rem;
+  margin-right: 0.5rem;
+  flex-shrink: 0;
+}
+
+.hero-card-title {
+  font-size: 0.95rem;
   margin: 0;
+}
+
+.hero-card-sep {
+  color: var(--accent);
+  margin: 0 0.4rem;
+  font-weight: 400;
+}
+
+.hero-card-subtitle {
+  color: var(--text-secondary);
+  font-weight: 400;
+  font-size: 0.85em;
+}
+
+.hero-card p {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  line-height: 1.6;
 }
 
 /* ── SECTIONS ── */
 
 section {
-  padding: 5rem 2rem;
+  padding: 1.5rem 2rem;
   max-width: 1100px;
   margin: 0 auto;
 }
@@ -281,7 +310,7 @@ section h2 .accent { color: var(--accent); }
 .section-subtitle {
   color: var(--text-secondary);
   font-size: 1.1rem;
-  margin-bottom: 3rem;
+  margin-bottom: 1.5rem;
   max-width: 600px;
 }
 
@@ -326,40 +355,6 @@ section h2 .accent { color: var(--accent); }
 .step pre {
   margin-top: 1rem;
   font-size: 0.8em;
-}
-
-/* ── FEATURES ── */
-
-.features {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 1.5rem;
-}
-
-.feature {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1.75rem;
-  transition: border-color 0.2s;
-}
-
-.feature:hover { border-color: var(--accent); }
-
-.feature-icon {
-  font-size: 1.5rem;
-  margin-bottom: 0.75rem;
-}
-
-.feature h3 {
-  font-size: 1.05rem;
-  margin-bottom: 0.4rem;
-}
-
-.feature p {
-  color: var(--text-secondary);
-  font-size: 0.88rem;
-  line-height: 1.6;
 }
 
 /* ── PLUGIN GRID ── */
@@ -624,7 +619,10 @@ section h2 .accent { color: var(--accent); }
 
   section { padding: 3rem 1.5rem; }
 
-  .steps, .features { grid-template-columns: 1fr; }
+  .hero-card-grid { grid-template-columns: 1fr; }
+  .hero-cards { padding: 0 1.5rem; }
+
+  .steps { grid-template-columns: 1fr; }
   .plugin-grid { grid-template-columns: 1fr 1fr; }
 
   .docs-layout { grid-template-columns: 1fr; }
