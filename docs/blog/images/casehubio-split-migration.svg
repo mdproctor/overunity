@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340">
+  <style>
+    text { font-family: -apple-system, 'Segoe UI', sans-serif; fill: #1a1a2e; }
+    .title { font-size: 14px; font-weight: 600; }
+    .label { font-size: 12px; }
+    .small { font-size: 10px; fill: #555; }
+    .box { rx: 6; ry: 6; stroke-width: 1.5; }
+    .arrow { stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+  </style>
+  <defs>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#666"/>
+    </marker>
+  </defs>
+
+  <!-- Before -->
+  <text x="180" y="24" class="title" text-anchor="middle">Before</text>
+
+  <rect x="40" y="40" width="280" height="120" class="box" fill="#e8f4f8" stroke="#4a9ebb"/>
+  <text x="180" y="62" class="label" text-anchor="middle" font-weight="600">mdproctor/overunity</text>
+  <text x="180" y="82" class="small" text-anchor="middle">74 issues, active development</text>
+  <text x="180" y="100" class="small" text-anchor="middle">Latest: ce57d5d (Dec 1)</text>
+  <text x="180" y="118" class="small" text-anchor="middle">depth=1, no installAtEnd</text>
+  <text x="180" y="136" class="small" text-anchor="middle">check-cycles.py: 90 lines (basic)</text>
+
+  <rect x="40" y="180" width="280" height="120" class="box" fill="#fce4e4" stroke="#c0392b"/>
+  <text x="180" y="202" class="label" text-anchor="middle" font-weight="600">casehubio/overunity</text>
+  <text x="180" y="222" class="small" text-anchor="middle">9 issues, diverging commits</text>
+  <text x="180" y="240" class="small" text-anchor="middle">Latest: 95dd75c (Nov 30)</text>
+  <text x="180" y="258" class="small" text-anchor="middle">depth=50, installAtEnd, repo-name artifacts</text>
+  <text x="180" y="276" class="small" text-anchor="middle">check-cycles.py: 312 lines (POM scan)</text>
+
+  <text x="180" y="316" class="small" text-anchor="middle" fill="#c0392b">Split tracker, diverging code</text>
+
+  <!-- Arrow -->
+  <path d="M 360 160 L 400 160" class="arrow" stroke="#666"/>
+
+  <!-- After -->
+  <text x="560" y="24" class="title" text-anchor="middle">After</text>
+
+  <rect x="400" y="40" width="280" height="180" class="box" fill="#e8f8e8" stroke="#27ae60"/>
+  <text x="540" y="62" class="label" text-anchor="middle" font-weight="600">mdproctor/overunity</text>
+  <text x="540" y="84" class="small" text-anchor="middle">78 issues (9 migrated, 4 new)</text>
+  <text x="540" y="104" class="small" text-anchor="middle">All casehubio fixes ported</text>
+  <text x="540" y="124" class="small" text-anchor="middle">depth=50 ✓  installAtEnd ✓</text>
+  <text x="540" y="144" class="small" text-anchor="middle">repo-name artifacts ✓  POM scan ✓</text>
+  <text x="540" y="164" class="small" text-anchor="middle">#75 false positives fixed ✓</text>
+  <text x="540" y="184" class="small" text-anchor="middle">#78 hero card updated ✓</text>
+  <text x="540" y="204" class="small" text-anchor="middle">#76 #77 #80 queued as trio</text>
+
+  <rect x="400" y="240" width="280" height="60" class="box" fill="#f0f0f0" stroke="#999"/>
+  <text x="540" y="262" class="label" text-anchor="middle" fill="#999">casehubio/overunity</text>
+  <text x="540" y="280" class="small" text-anchor="middle" fill="#999">All 9 issues closed with migration comments</text>
+
+  <text x="540" y="316" class="small" text-anchor="middle" fill="#27ae60">Single source of truth</text>
+</svg>

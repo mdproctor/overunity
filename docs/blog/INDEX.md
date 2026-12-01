@@ -12,3 +12,4 @@
 | [2026-11-30-mdp06-four-scripts-one-spi.md](2026-11-30-mdp06-four-scripts-one-spi.md) | 2026-11-30 | Four new SPI functions complete provider extraction — slicing, verification, module discovery all go through the provider interface |
 | [2026-11-30-mdp07-storage-backend-interface.md](2026-11-30-mdp07-storage-backend-interface.md) | 2026-11-30 | Storage backend interface — fourth pluggable extension point for build intelligence persistence via Turso |
 | [2026-12-01-mdp01-turso-backend.md](2026-12-01-mdp01-turso-backend.md) | 2026-12-01 | Turso storage backend — 5-table schema, chunked flush, archival handling, provider test_results, health_score |
+| [2026-12-01-mdp02-split-tracker-reunified.md](2026-12-01-mdp02-split-tracker-reunified.md) | 2026-12-01 | Discovered and resolved a split issue tracker between mdproctor/overunity and casehubio/overunity — migrated 9 issues, ported stranded code fixes, fixed POM scanner and hero card |
