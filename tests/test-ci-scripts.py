@@ -3292,6 +3292,19 @@ print(json.dumps(data))
     assert data['duration_s'] == 300, f'duration should be 300s, got {data["duration_s"]}'
 
 
+# ── Cache policy tests ────────────────────────────────────────────
+
+@test('cache-policy: doc exists')
+def _():
+    policy_path = os.path.join(REPO_ROOT, 'docs', 'cache-policy.md')
+    assert os.path.exists(policy_path), 'docs/cache-policy.md not found'
+    with open(policy_path) as f:
+        content = f.read()
+    assert 'SNAPSHOT' in content, 'policy must mention SNAPSHOT rule'
+    assert 'maven-metadata.xml' in content, 'policy must mention metadata rule'
+    assert 'verify' in content.lower(), 'policy must mention verification rule'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
