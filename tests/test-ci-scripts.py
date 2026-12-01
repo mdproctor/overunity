@@ -3058,6 +3058,61 @@ def _():
         before = phase_section[:put_pos]
         assert 'isTransition' in before, f'KV.put in phase handler at position {put_pos} not guarded by isTransition check'
 
+@test('dashboard: cache-first — phase handler reads from internal cache before KV')
+def _():
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    assert 'readCurrentState' in content, 'Missing readCurrentState helper'
+    assert "/_/current" in content, 'Missing internal cache key /_/current'
+    phase_start = content.find("key.startsWith('phase-')")
+    next_else = content.find('} else if (key ===', phase_start)
+    phase_section = content[phase_start:next_else]
+    assert 'readCurrentState' in phase_section, 'Phase handler must read from internal cache via readCurrentState'
+    assert "env.KV.get('current')" not in phase_section, 'Phase handler should not read directly from KV — use readCurrentState'
+
+@test('dashboard: cache-first — KV writes only at checkpoint intervals')
+def _():
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    assert 'CHECKPOINT_INTERVAL' in content, 'Missing CHECKPOINT_INTERVAL constant'
+    assert '_transitionsSinceFlush' in content, 'Missing _transitionsSinceFlush counter'
+    phase_start = content.find("key.startsWith('phase-')")
+    next_else = content.find('} else if (key ===', phase_start)
+    phase_section = content[phase_start:next_else]
+    assert 'flushToKV' in phase_section, 'Phase handler must use flushToKV flag for checkpoint gating'
+    assert 'cacheCurrentState' in phase_section, 'Phase handler must always write to internal cache'
+
+@test('dashboard: cache-first — finalize reads from internal cache for latest state')
+def _():
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    finalize_start = content.find('data.current === null')
+    assert finalize_start != -1, 'Missing finalize handler'
+    finalize_end = content.find('} else if (isInit)', finalize_start)
+    finalize_section = content[finalize_start:finalize_end]
+    assert 'readCurrentState' in finalize_section, 'Finalize must read from internal cache to capture all transitions since last checkpoint'
+    assert 'clearInternalCache' in finalize_section, 'Finalize must clear internal cache after flushing to KV'
+
+@test('dashboard: cache-first — init populates internal cache')
+def _():
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    init_start = content.find('} else if (isInit)')
+    assert init_start != -1, 'Missing init handler'
+    next_else = content.find('} else {', init_start + 1)
+    init_section = content[init_start:next_else]
+    assert 'cacheCurrentState' in init_section, 'Init must populate internal cache'
+    assert '_transitionsSinceFlush' in init_section, 'Init must reset transition counter'
+
+@test('dashboard: cache-first — no cache.delete on phase/progress writes')
+def _():
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    put_handler_start = content.find("request.method === 'PUT'")
+    put_handler_end = content.find("request.method === 'POST'", put_handler_start)
+    put_section = content[put_handler_start:put_handler_end]
+    assert 'cache.delete' not in put_section, 'PUT handler should populate cache, not delete it — cache-first replaces cache invalidation with cache population'
+
 
 # ── Summary ───────────────────────────────────────────────────────
 

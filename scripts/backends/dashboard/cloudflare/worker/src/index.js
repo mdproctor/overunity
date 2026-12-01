@@ -1,3 +1,46 @@
+const CHECKPOINT_INTERVAL = 5;
+
+async function readCurrentState(url, env) {
+  const cache = caches.default;
+  const cacheKey = new Request(new URL('/_/current', url.origin).toString());
+  const cached = await cache.match(cacheKey);
+  if (cached) return JSON.parse(await cached.text());
+  const raw = await env.KV.get('current');
+  return raw ? JSON.parse(raw) : null;
+}
+
+async function cacheCurrentState(url, current) {
+  const cache = caches.default;
+  const cacheKey = new Request(new URL('/_/current', url.origin).toString());
+  await cache.put(cacheKey, new Response(JSON.stringify(current), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' }
+  }));
+}
+
+async function refreshDashboardCache(url, env, current, historyData) {
+  const cache = caches.default;
+  let history, _archives;
+  if (historyData !== undefined) {
+    history = Array.isArray(historyData) ? historyData : (historyData.entries || []);
+    _archives = Array.isArray(historyData) ? [] : (historyData._archives || []);
+  } else {
+    const raw = await env.KV.get('history');
+    const parsed = raw ? JSON.parse(raw) : [];
+    history = Array.isArray(parsed) ? parsed : (parsed.entries || []);
+    _archives = Array.isArray(parsed) ? [] : (parsed._archives || []);
+  }
+  const data = JSON.stringify({ current, history, _archives });
+  const cacheKey = new Request(new URL('/progress', url.origin).toString());
+  await cache.put(cacheKey, new Response(data, {
+    headers: { ...corsHeaders(), 'content-type': 'application/json', 'cache-control': 'max-age=25' }
+  }));
+}
+
+async function clearInternalCache(url) {
+  const cache = caches.default;
+  await cache.delete(new Request(new URL('/_/current', url.origin).toString()));
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -35,8 +78,7 @@ export default {
       if (key === 'events') {
         const since = parseInt(url.searchParams.get('since') || '0');
         const filter = url.searchParams.get('filter') || '*';
-        const raw = await env.KV.get('current');
-        const current = raw ? JSON.parse(raw) : {};
+        const current = await readCurrentState(url, env) || {};
         const events = current.events || [];
         const filtered = events.filter(e => {
           if (e.ts <= since) return false;
@@ -80,43 +122,53 @@ export default {
         }
       }
 
-      // Write-time merge: phase updates merge into current immediately.
-      // KV write only on status transitions — stat-only updates are deferred.
-      // Budget: 2 (init) + ~36 (phases × 1 transition each) + 2 (finalize) = ~40 writes/build.
+      // Cache-first writes: phase updates write to Cache API on every update
+      // (dashboard stays responsive). KV flush only at checkpoints — init,
+      // finalize, and every CHECKPOINT_INTERVAL transitions.
+      // Budget: 2 (init) + ~7 (36 transitions / 5) + 2 (finalize) ≈ 11 writes/build.
       if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
           if (phase.name) {
-            const raw = await env.KV.get('current');
-            if (raw) {
-              const current = JSON.parse(raw);
-              if (current?.phases) {
-                const match = current.phases.find(
-                  pp => pp.name.toLowerCase() === phase.name.toLowerCase()
-                );
-                if (match) {
-                  const prevStatus = match.status;
-                  const isTransition = phase.status && phase.status !== prevStatus;
-                  Object.assign(match, { ...phase, name: match.name });
+            const current = await readCurrentState(url, env);
+            if (current?.phases) {
+              const match = current.phases.find(
+                pp => pp.name.toLowerCase() === phase.name.toLowerCase()
+              );
+              if (match) {
+                const prevStatus = match.status;
+                const isTransition = phase.status && phase.status !== prevStatus;
+                Object.assign(match, { ...phase, name: match.name });
 
-                  if (isTransition) {
-                    if (!current.events) current.events = [];
-                    let eventType = null;
-                    if (phase.status === 'in_progress') eventType = 'phase.started';
-                    else if (phase.status === 'success') eventType = 'phase.success';
-                    else if (phase.status === 'failure') eventType = 'phase.failure';
-                    if (eventType) {
-                      current.events.push({ type: eventType, phase: phase.name, run_id: current.run_id, ts: Date.now() });
-                      if (current.events.length > 200) current.events = current.events.slice(-200);
-                    }
+                let flushToKV = false;
+                if (isTransition) {
+                  if (!current.events) current.events = [];
+                  let eventType = null;
+                  if (phase.status === 'in_progress') eventType = 'phase.started';
+                  else if (phase.status === 'success') eventType = 'phase.success';
+                  else if (phase.status === 'failure') eventType = 'phase.failure';
+                  if (eventType) {
+                    current.events.push({ type: eventType, phase: phase.name, run_id: current.run_id, ts: Date.now() });
+                    if (current.events.length > 200) current.events = current.events.slice(-200);
+                  }
+
+                  current._transitionsSinceFlush = (current._transitionsSinceFlush || 0) + 1;
+                  if (current._transitionsSinceFlush >= CHECKPOINT_INTERVAL) {
+                    current._transitionsSinceFlush = 0;
+                    flushToKV = true;
                     current._writeCount = (current._writeCount || 0) + 1;
                     if (current._writeCount >= 800) {
                       console.log(`KV write budget warning: ${current._writeCount}/1000 writes today`);
                     }
-                    await env.KV.put('current', JSON.stringify(current));
                   }
-                  // Stat-only update: merged in memory but not written to KV.
-                  // Stats will be included in the next status transition write.
+                }
+
+                await cacheCurrentState(url, current);
+                if (flushToKV) {
+                  await env.KV.put('current', JSON.stringify(current));
+                }
+                if (isTransition) {
+                  await refreshDashboardCache(url, env, current);
                 }
               }
             }
@@ -127,11 +179,11 @@ export default {
         const current = data.current || {};
 
         if (data.current === null) {
-          // Finalize — emit build completion event, write history
+          // Finalize — read latest state from cache (has all transitions since
+          // last KV checkpoint), emit completion event, flush everything to KV.
           const conclusion = request.headers.get('X-Conclusion') || 'unknown';
-          const existingRaw = await env.KV.get('current');
-          if (existingRaw) {
-            const existing = JSON.parse(existingRaw);
+          const existing = await readCurrentState(url, env);
+          if (existing) {
             if (!existing.events) existing.events = [];
             existing.events.push({
               type: conclusion === 'success' ? 'build.success' : conclusion === 'cancelled' ? 'build.cancelled' : 'build.failure',
@@ -139,22 +191,24 @@ export default {
             });
             await env.KV.put('current', JSON.stringify(existing));
           }
-          await env.KV.put('history', JSON.stringify({ entries: data.history || [], _archives: data._archives || [] }));
+          const historyPayload = { entries: data.history || [], _archives: data._archives || [] };
+          await env.KV.put('history', JSON.stringify(historyPayload));
+          await clearInternalCache(url);
+          await refreshDashboardCache(url, env, existing, historyPayload);
         } else if (isInit) {
           if (!current.events) current.events = [];
           current.events.push({ type: 'build.started', run_id: current.run_id, ts: Date.now() });
+          current._transitionsSinceFlush = 0;
           await env.KV.put('current', JSON.stringify(current));
+          await cacheCurrentState(url, current);
+          await refreshDashboardCache(url, env, current);
         } else {
           await env.KV.put('current', JSON.stringify(current));
+          await cacheCurrentState(url, current);
+          await refreshDashboardCache(url, env, current);
         }
       } else {
         await env.KV.put(key, body);
-      }
-
-      if (key === 'progress' || key.startsWith('phase-')) {
-        const cache = caches.default;
-        const progressUrl = new URL('/progress', url.origin).toString();
-        await cache.delete(new Request(progressUrl, { method: 'GET' }));
       }
 
       return new Response('ok', { headers: corsHeaders() });

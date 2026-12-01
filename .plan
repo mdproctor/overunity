@@ -1,16 +1,14 @@
-# Work Plan — issue-15-provider-stats-parsing
+# Work Plan — overunity
 
 ## State
-branch: issue-23-dashboard-charts-events
-state: active
-project-sha: 
-date: 
+branch:
+state: idle
+project-sha:
+date:
 issue-repo: mdproctor/overunity
-covers: 23,29
-design-repo: 
-design-section-hashes: 
+covers:
+design-repo:
+design-section-hashes:
 flyway-next-v: none
 
 ## Queue
-- [ ] mdproctor/overunity#23 — Interactive charts (M/Med)
-- [ ] mdproctor/overunity#29 — Event log upgrade (S/Low)
