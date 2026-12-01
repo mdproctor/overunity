@@ -19,12 +19,30 @@ source "scripts/backends/events/${OVERUNITY_EVENTS_BACKEND}/backend.sh"
 | Event | Fires when | Data |
 |-------|-----------|------|
 | `build.started` | Init payload written | run_id, commit, resume_from, test_mode |
-| `build.success` | Build archived as success | run_id, duration_s, total_tests, test_mode |
+| `build.success` | Build archived as success | run_id, duration_s, total_tests, test_mode, repo, sha, cascade |
 | `build.failure` | Build archived as failure | run_id, duration_s, total_tests, test_mode |
 | `build.cancelled` | Build archived as cancelled | run_id |
 | `phase.started` | Phase status → in_progress | phase, run_id |
 | `phase.success` | Phase status → success | phase, run_id, duration_s, tests_run, tests_failed |
 | `phase.failure` | Phase status → failure | phase, run_id, duration_s, tests_run, tests_failed |
+
+### Extended fields (cascade)
+
+When the events backend is `webhook` and cascade classification is
+enabled, `build.success` events include additional fields:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `repo` | string | Full repo name (e.g. `casehubio/engine`) |
+| `sha` | string | Commit SHA that was built |
+| `cascade` | boolean | Whether this build should trigger downstream builds |
+
+### Webhook HMAC signing
+
+When a subscriber has `secret-name` in its config, the webhook backend
+computes HMAC-SHA256 over the JSON payload and adds it as
+`X-Webhook-Signature: sha256=<hex>`. The secret is read from the
+environment variable named by `secret-name`.
 
 ## Filter Patterns
 

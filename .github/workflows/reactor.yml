@@ -1199,6 +1199,7 @@ jobs:
         with:
           submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
         with:
@@ -1287,6 +1288,29 @@ jobs:
           counter_record_build "$PAYLOAD" || true
           counter_record_heal "$(python3 -c 'import json,sys; p=json.loads(sys.stdin.read()); print(json.dumps({"run_id":p["run_id"],"started":p["started"],"heal_events":p.get("heal_events",[])}))' <<< "$PAYLOAD")" || true
           counter_record_tests "$(python3 -c 'import json,sys; p=json.loads(sys.stdin.read()); tt=p.get("total_tests",0); tf=p.get("total_failed",0); r=1.0 if tt==0 else round(1.0-tf/tt,4); fl=p.get("total_flaky",0); fr=round(fl/tt,4) if tt>0 else 0.0; print(json.dumps({"run_id":p["run_id"],"started":p["started"],"total_tests":tt,"total_failed":tf,"total_flaky":fl,"test_pass_rate":r,"flaky_rate":fr}))' <<< "$PAYLOAD")" || true
+      - name: Classify and emit build event
+        if: steps.result.outputs.build_ok == 'true' && needs.read-config.outputs.events-backend != 'none' && needs.read-config.outputs.events-backend != ''
+        run: |
+          source .overunity/scripts/backends/events/${{ needs.read-config.outputs.events-backend }}/backend.sh
+          BEFORE="${{ github.event.before }}"
+          SHA="${{ github.sha }}"
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
+            CHANGED_FILES=$(git diff --name-only "$BEFORE"..."$SHA" 2>/dev/null || echo "")
+          else
+            MERGE_BASE=$(git merge-base HEAD origin/main 2>/dev/null || echo "")
+            if [ -n "$MERGE_BASE" ]; then
+              CHANGED_FILES=$(git diff --name-only "$MERGE_BASE"..HEAD 2>/dev/null || echo "")
+            else
+              CHANGED_FILES=$(git diff --name-only HEAD~1..HEAD 2>/dev/null || echo "")
+            fi
+          fi
+          export CHANGED_FILES
+          export COMMIT_MESSAGES=$(git log --format=%B "$BEFORE"..."$SHA" 2>/dev/null || git log -1 --format=%B)
+          CASCADE=$(bash .overunity/scripts/classify-cascade.sh)
+          echo "::notice::Cascade classification: $CASCADE"
+          events_emit "build.success" "{\"run_id\":${{ github.run_id }},\"repo\":\"${{ github.repository }}\",\"sha\":\"${{ github.sha }}\",\"cascade\":$CASCADE}"
+        env:
+          OVERUNITY_EVENT_SUBSCRIBERS: ${{ needs.read-config.outputs.event-subscribers }}
       - name: Advance submodule pointers
         if: steps.result.outputs.build_ok == 'true' && hashFiles('.gitmodules') != ''
         run: |

@@ -20,6 +20,16 @@
 #   OVERUNITY_EVENT_SUBSCRIBERS — JSON array of {name, url, filter} objects
 #   (set by read-config from overunity.yaml)
 
+_compute_hmac() {
+  local secret="$1"
+  python3 -c "
+import hmac, hashlib, sys
+secret = sys.argv[1]
+payload = sys.stdin.read()
+print('sha256=' + hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest())
+" "$secret"
+}
+
 _match_filter() {
   local event_key="$1"
   local filter="$2"
@@ -44,7 +54,7 @@ events_emit() {
   fi
 
   python3 -c "
-import json, sys, urllib.request, re
+import json, sys, urllib.request, re, hmac, hashlib, os
 
 event_type = '$event_type'
 event_data = json.loads('$json_data') if '$json_data' else {}
@@ -67,10 +77,18 @@ for sub in subscribers:
     filt = sub.get('filter', '*')
     if match_filter(event_key, filt) or match_filter(event_type, filt):
         try:
+            payload_bytes = json.dumps(event).encode()
+            headers = {'Content-Type': 'application/json', 'User-Agent': 'overunity-events'}
+            secret_name = sub.get('secret-name', '')
+            if secret_name:
+                secret = os.environ.get(secret_name, '')
+                if secret:
+                    sig = hmac.new(secret.encode(), payload_bytes, hashlib.sha256).hexdigest()
+                    headers['X-Webhook-Signature'] = f'sha256={sig}'
             req = urllib.request.Request(
                 sub['url'],
-                data=json.dumps(event).encode(),
-                headers={'Content-Type': 'application/json', 'User-Agent': 'overunity-events'},
+                data=payload_bytes,
+                headers=headers,
                 method='POST'
             )
             urllib.request.urlopen(req, timeout=5)

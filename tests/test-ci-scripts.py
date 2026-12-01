@@ -3497,6 +3497,28 @@ def _():
     assert result.stdout.strip() == 'false', f'test-only should not cascade, got: {result.stdout}'
 
 
+# ── Webhook HMAC tests ────────────────────────────────────────────
+
+WEBHOOK_BACKEND = os.path.join(REPO_ROOT, 'scripts', 'backends', 'events', 'webhook', 'backend.sh')
+
+@test('webhook: _compute_hmac function exists')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {WEBHOOK_BACKEND} && type _compute_hmac'],
+        capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, f'_compute_hmac not defined: {result.stderr}'
+
+@test('webhook: _compute_hmac produces valid signature')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {WEBHOOK_BACKEND} && echo -n "test-payload" | _compute_hmac "mysecret"'],
+        capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, f'_compute_hmac failed: {result.stderr}'
+    sig = result.stdout.strip()
+    assert sig.startswith('sha256='), f'signature should start with sha256=, got: {sig}'
+    assert len(sig) == 71, f'sha256= + 64 hex chars = 71, got {len(sig)}: {sig}'
+
+
 # ── Maven proxy config tests ─────────────────────────────────────
 
 @test('read-config: maven-proxy key parsed')
