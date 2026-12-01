@@ -3400,6 +3400,36 @@ def _():
     assert result.returncode != 0, 'should NOT save in test mode'
 
 
+# ── Maven proxy config tests ─────────────────────────────────────
+
+@test('read-config: maven-proxy key parsed')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        f.write('org: test\nbuild:\n  provider: maven\n  maven-proxy: https://proxy.example.com\npipeline: p.yaml\ndashboard:\n  backend: none\npublish:\n  target: none\nevents:\n  backend: none\n')
+        config_path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', config_path, '--json'],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+        config = json.loads(result.stdout)
+        assert config.get('OVERUNITY_MAVEN_PROXY') == 'https://proxy.example.com', \
+            f'expected maven-proxy URL, got: {config.get("OVERUNITY_MAVEN_PROXY")}'
+    finally:
+        os.unlink(config_path)
+
+@test('read-config: maven-proxy defaults to empty')
+def _():
+    result = subprocess.run(
+        [sys.executable, READ_CONFIG, '--config',
+         os.path.join(SCRIPT_DIR, 'fixtures', 'sample-overunity.yaml'), '--json'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    config = json.loads(result.stdout)
+    assert config.get('OVERUNITY_MAVEN_PROXY') == '', \
+        f'expected empty maven-proxy, got: {config.get("OVERUNITY_MAVEN_PROXY")}'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

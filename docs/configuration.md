@@ -130,6 +130,7 @@ default project key for cache naming.
 | `extra-cache-path` | string | `""` | Additional directory to cache (e.g. native libraries) |
 | `extra-cache-key` | string | `""` | Cache key prefix for the extra cache path |
 | `extra-warm-commands` | list | `[]` | Additional commands to run during warm-cache (project-specific plugin resolution) |
+| `maven-proxy` | string | `""` | URL of the org Maven proxy (Cloudflare Worker). When set, Maven resolves through the proxy before Central. |
 
 ### `pipeline`
 
@@ -216,6 +217,7 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `OVERUNITY_EXTRA_CACHE_PATH` | `build.extra-cache-path` |
 | `OVERUNITY_EXTRA_CACHE_KEY` | `build.extra-cache-key` |
 | `OVERUNITY_EXTRA_WARM_COMMANDS` | `build.extra-warm-commands` (pipe-separated) |
+| `OVERUNITY_MAVEN_PROXY` | `build.maven-proxy` |
 | `OVERUNITY_EVENTS_BACKEND` | `events.backend` |
 | `OVERUNITY_EVENT_SUBSCRIBERS` | `events.subscribers` (JSON) |
 | `OVERUNITY_STORAGE_BACKEND` | `storage.backend` |

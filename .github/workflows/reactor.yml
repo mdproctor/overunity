@@ -149,6 +149,7 @@ jobs:
       extra-cache-key: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_KEY }}
       events-backend: ${{ steps.config.outputs.OVERUNITY_EVENTS_BACKEND }}
       extra-warm-commands: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS }}
+      maven-proxy: ${{ steps.config.outputs.OVERUNITY_MAVEN_PROXY }}
       storage-backend: ${{ steps.config.outputs.OVERUNITY_STORAGE_BACKEND }}
       storage-url: ${{ steps.config.outputs.OVERUNITY_STORAGE_URL }}
       storage-token-secret: ${{ steps.config.outputs.OVERUNITY_STORAGE_TOKEN_SECRET }}
@@ -246,6 +247,17 @@ jobs:
           echo "build_file=$(provider_build_file)" >> $GITHUB_OUTPUT
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
+      - name: Configure Maven proxy
+        if: needs.read-config.outputs.maven-proxy != ''
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          python3 .overunity/scripts/configure-maven-proxy.py "$SETTINGS" '${{ needs.read-config.outputs.maven-proxy }}' "$MAVEN_PROXY_TOKEN"
+        env:
+          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Restore dependency cache
         id: cache-restore
         uses: actions/cache/restore@v4
