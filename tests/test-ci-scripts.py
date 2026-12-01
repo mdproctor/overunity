@@ -3305,6 +3305,101 @@ def _():
     assert 'verify' in content.lower(), 'policy must mention verification rule'
 
 
+SINGLE_PIPELINE = os.path.join(SCRIPT_DIR, 'fixtures', 'single-repo-pipeline.yaml')
+SINGLE_CONFIG = os.path.join(SCRIPT_DIR, 'fixtures', 'single-repo-overunity.yaml')
+
+SAVE_SNAPSHOT = os.path.join(REPO_ROOT, 'scripts', 'save-snapshot-cache.sh')
+
+# ── Single-repo pipeline tests ────────────────────────────────────
+
+@test('single-repo: pipeline fixture exists')
+def _():
+    assert os.path.exists(SINGLE_PIPELINE), 'single-repo pipeline fixture missing'
+
+@test('single-repo: compute-matrices produces single entry')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', SINGLE_PIPELINE, '--preview'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    assert 'l1' in result.stdout, 'should have l1 matrix'
+
+@test('single-repo: read-config parses single-repo config')
+def _():
+    result = subprocess.run(
+        [sys.executable, READ_CONFIG, '--config', SINGLE_CONFIG, '--json'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_BUILD_PROVIDER'] == 'maven'
+
+
+# ── Save snapshot cache tests ────────────────────────────────────
+
+@test('save-snapshot-cache: script exists and is executable')
+def _():
+    assert os.path.exists(SAVE_SNAPSHOT), 'scripts/save-snapshot-cache.sh not found'
+
+@test('save-snapshot-cache: partial-save — saves when partial success')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {SAVE_SNAPSHOT} && should_save_snapshot'],
+        env={**os.environ,
+             'BUILD_OK': 'false',
+             'LEVELS_SUCCEEDED': '3',
+             'BUILD_MODE': 'full'},
+        capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, f'should save on partial success: {result.stderr}'
+
+@test('save-snapshot-cache: partial-save — skips when zero levels succeeded')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {SAVE_SNAPSHOT} && should_save_snapshot'],
+        env={**os.environ,
+             'BUILD_OK': 'false',
+             'LEVELS_SUCCEEDED': '0',
+             'BUILD_MODE': 'full'},
+        capture_output=True, text=True, timeout=5)
+    assert result.returncode != 0, 'should NOT save when zero levels succeeded'
+
+@test('save-snapshot-cache: regression guard — skips when count decreases')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {SAVE_SNAPSHOT} && should_save_snapshot'],
+        env={**os.environ,
+             'BUILD_OK': 'true',
+             'LEVELS_SUCCEEDED': '5',
+             'BUILD_MODE': 'full',
+             'ARTIFACT_COUNT_BEFORE': '500',
+             'ARTIFACT_COUNT_AFTER': '300'},
+        capture_output=True, text=True, timeout=5)
+    assert result.returncode != 0, 'should NOT save when artifact count decreases'
+
+@test('save-snapshot-cache: regression guard — saves when count increases')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {SAVE_SNAPSHOT} && should_save_snapshot'],
+        env={**os.environ,
+             'BUILD_OK': 'true',
+             'LEVELS_SUCCEEDED': '5',
+             'BUILD_MODE': 'full',
+             'ARTIFACT_COUNT_BEFORE': '300',
+             'ARTIFACT_COUNT_AFTER': '500'},
+        capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, f'should save when count increases: {result.stderr}'
+
+@test('save-snapshot-cache: skips in test mode')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {SAVE_SNAPSHOT} && should_save_snapshot'],
+        env={**os.environ,
+             'BUILD_OK': 'true',
+             'LEVELS_SUCCEEDED': '5',
+             'BUILD_MODE': 'test'},
+        capture_output=True, text=True, timeout=5)
+    assert result.returncode != 0, 'should NOT save in test mode'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

@@ -1,0 +1,18 @@
+org: example
+
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: []
+  artifact-group: ''
+
+pipeline: tests/fixtures/single-repo-pipeline.yaml
+
+dashboard:
+  backend: none
+
+publish:
+  target: none
+
+events:
+  backend: none

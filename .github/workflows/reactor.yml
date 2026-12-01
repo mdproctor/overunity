@@ -1227,6 +1227,17 @@ jobs:
           echo "build_ok=$BUILD_OK" >> "$GITHUB_OUTPUT"
           echo "cancelled=$CANCELLED" >> "$GITHUB_OUTPUT"
           echo "Build result: build_ok=$BUILD_OK cancelled=$CANCELLED"
+      - name: Count succeeded levels
+        if: always()
+        id: levels
+        run: |
+          COUNT=0
+          for result in "${{ needs.level1.result }}" "${{ needs.level2.result }}" "${{ needs.level3.result }}" "${{ needs.level4.result }}" "${{ needs.level5.result }}" "${{ needs.level6.result }}" "${{ needs.level7.result }}"; do
+            if [ "$result" = "success" ]; then
+              COUNT=$((COUNT + 1))
+            fi
+          done
+          echo "succeeded=$COUNT" >> "$GITHUB_OUTPUT"
       - name: Finalize CI dashboard
         if: always() && steps.result.outputs.cancelled != 'true' && needs.read-config.outputs.dashboard-url != ''
         run: |
@@ -1274,23 +1285,32 @@ jobs:
             git push
           }
       - name: Restore snapshot cache baseline
-        if: steps.result.outputs.build_ok == 'true'
+        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
         uses: actions/cache/restore@v4
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
+      - name: Count baseline artifacts
+        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
+        id: baseline
+        run: |
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+          ARTIFACT_PATH="$CACHE_PATH/${{ needs.read-config.outputs.artifact-group }}"
+          COUNT=$(find "$ARTIFACT_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')
+          echo "artifact_count=$COUNT" >> "$GITHUB_OUTPUT"
       - name: Download all build artifacts for cache
-        if: steps.result.outputs.build_ok == 'true'
+        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
         uses: actions/download-artifact@v4
         with:
           pattern: "m2-*"
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           merge-multiple: true
         continue-on-error: true
-      - name: Count artifacts for publish
-        if: steps.result.outputs.build_ok == 'true'
+      - name: Count merged artifacts
+        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
         id: artifacts
         run: |
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
@@ -1299,15 +1319,31 @@ jobs:
           COUNT=$(find "$ARTIFACT_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')
           echo "artifact_count=$COUNT" >> "$GITHUB_OUTPUT"
           echo "::notice::Artifact count: $COUNT files in cache"
+      - name: Evaluate snapshot save
+        if: always() && inputs.build_mode != 'test'
+        id: snapshot-save
+        env:
+          BUILD_OK: ${{ steps.result.outputs.build_ok }}
+          LEVELS_SUCCEEDED: ${{ steps.levels.outputs.succeeded }}
+          BUILD_MODE: ${{ inputs.build_mode }}
+          ARTIFACT_COUNT_BEFORE: ${{ steps.baseline.outputs.artifact_count }}
+          ARTIFACT_COUNT_AFTER: ${{ steps.artifacts.outputs.artifact_count }}
+        run: |
+          source .overunity/scripts/save-snapshot-cache.sh
+          if should_save_snapshot; then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "save=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Delete old snapshot cache
-        if: steps.result.outputs.build_ok == 'true' && inputs.build_mode != 'test'
+        if: steps.snapshot-save.outputs.save == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           gh cache delete "${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}" --repo ${{ github.repository }} 2>/dev/null || true
           gh cache delete "${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest" --repo ${{ github.repository }} 2>/dev/null || true
       - name: Save project snapshot cache
-        if: steps.result.outputs.build_ok == 'true' && inputs.build_mode != 'test'
+        if: steps.snapshot-save.outputs.save == 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
