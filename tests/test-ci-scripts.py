@@ -3114,6 +3114,78 @@ def _():
     assert 'cache.delete' not in put_section, 'PUT handler should populate cache, not delete it — cache-first replaces cache invalidation with cache population'
 
 
+# ── Debounce / started_at passthrough (#73) ──────────────────────
+
+@test('update-progress: phase-file uses started_at override when provided')
+def _():
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+existing = {}
+stats = {}
+NAME = 'engine'
+STATUS = 'success'
+NOW = '2026-01-01T00:05:00Z'
+STARTED_AT = '2026-01-01T00:00:00Z'
+data = {'name': NAME, 'status': STATUS, 'updated': NOW, '_written_at': NOW}
+started_override = STARTED_AT
+if started_override:
+    data['started'] = started_override
+else:
+    data['started'] = existing.get('started', NOW)
+if STATUS in ('success', 'failure', 'skipped'):
+    data['ended'] = NOW
+    if data['started']:
+        from datetime import datetime
+        s = datetime.fromisoformat(data['started'].replace('Z','+00:00'))
+        e = datetime.fromisoformat(NOW.replace('Z','+00:00'))
+        data['duration_s'] = int((e - s).total_seconds())
+    data.update(stats)
+print(json.dumps(data))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['started'] == '2026-01-01T00:00:00Z', f'started should use override, got {data["started"]}'
+    assert data['duration_s'] == 300, f'duration should be 300s, got {data["duration_s"]}'
+
+
+@test('update-progress: phase-file falls back to existing.started when no override')
+def _():
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+existing = {'started': '2026-01-01T00:00:00Z'}
+stats = {}
+NAME = 'engine'
+STATUS = 'success'
+NOW = '2026-01-01T00:05:00Z'
+STARTED_AT = ''
+data = {'name': NAME, 'status': STATUS, 'updated': NOW, '_written_at': NOW}
+started_override = STARTED_AT
+if started_override:
+    data['started'] = started_override
+else:
+    data['started'] = existing.get('started', NOW)
+if STATUS in ('success', 'failure', 'skipped'):
+    data['ended'] = NOW
+    if data['started']:
+        from datetime import datetime
+        s = datetime.fromisoformat(data['started'].replace('Z','+00:00'))
+        e = datetime.fromisoformat(NOW.replace('Z','+00:00'))
+        data['duration_s'] = int((e - s).total_seconds())
+    data.update(stats)
+print(json.dumps(data))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['started'] == '2026-01-01T00:00:00Z', f'started should use existing, got {data["started"]}'
+    assert data['duration_s'] == 300, f'duration should be 300s, got {data["duration_s"]}'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

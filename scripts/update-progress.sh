@@ -149,6 +149,7 @@ case "${1:-}" in
     NAME="${2:?phase name required}"
     STATUS="${3:?status required}"
     LOGFILE="${4:-}"
+    STARTED_AT="${5:-}"
     NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     RUN_ID="${GITHUB_RUN_ID:-0}"
     SAFE_NAME="${RUN_ID}-$(echo "$NAME" | tr ' :+/()' '------' | tr '[:upper:]' '[:lower:]')"
@@ -158,9 +159,12 @@ case "${1:-}" in
       STATS=$(parse_build_stats "$LOGFILE")
     fi
 
-    # Read existing phase file to preserve started timestamp
     TMPDIR_PF=$(mktemp -d)
-    dashboard_read_phase "phase-$SAFE_NAME" > "$TMPDIR_PF/existing.json" 2>/dev/null || echo '{}' > "$TMPDIR_PF/existing.json"
+    if [ -n "$STARTED_AT" ]; then
+      echo '{}' > "$TMPDIR_PF/existing.json"
+    else
+      dashboard_read_phase "phase-$SAFE_NAME" > "$TMPDIR_PF/existing.json" 2>/dev/null || echo '{}' > "$TMPDIR_PF/existing.json"
+    fi
     echo "$STATS" > "$TMPDIR_PF/stats.json"
 
     PHASE_DATA=$(python3 -c "
@@ -168,10 +172,17 @@ import json
 existing = json.load(open('$TMPDIR_PF/existing.json'))
 stats = json.load(open('$TMPDIR_PF/stats.json'))
 data = {'name': '$NAME', 'status': '$STATUS', 'updated': '$NOW', '_written_at': '$NOW'}
+started_override = '$STARTED_AT'
 if '$STATUS' == 'in_progress':
-    data['started'] = existing.get('started', '$NOW')
+    if started_override:
+        data['started'] = started_override
+    else:
+        data['started'] = existing.get('started', '$NOW')
 elif '$STATUS' in ('success', 'failure', 'skipped'):
-    data['started'] = existing.get('started', '$NOW')
+    if started_override:
+        data['started'] = started_override
+    else:
+        data['started'] = existing.get('started', '$NOW')
     data['ended'] = '$NOW'
     if data['started']:
         from datetime import datetime
@@ -202,6 +213,7 @@ print(json.dumps(data, indent=2))
     NAME="${2:?phase name required}"
     STATUS="${3:?status required}"
     LOGFILE="${4:-}"
+    STARTED_AT="${5:-}"
     NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
     STATS='{}'
@@ -221,9 +233,15 @@ if data.get('current'):
             p['status'] = '$STATUS'
             p['_written_at'] = '$NOW'
             if '$STATUS' == 'in_progress':
-                p.setdefault('started', '$NOW')
+                if '$STARTED_AT':
+                    p['started'] = '$STARTED_AT'
+                else:
+                    p.setdefault('started', '$NOW')
             elif '$STATUS' in ('success', 'failure', 'skipped'):
-                p.setdefault('started', '$NOW')
+                if '$STARTED_AT':
+                    p['started'] = '$STARTED_AT'
+                else:
+                    p.setdefault('started', '$NOW')
                 p['ended'] = '$NOW'
                 if 'started' in p:
                     s = datetime.fromisoformat(p['started'].replace('Z','+00:00'))
