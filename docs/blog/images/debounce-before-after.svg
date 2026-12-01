@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#555"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="360" y="24" text-anchor="middle" font-size="15" font-weight="bold" fill="#222">Phase Write Path — Before vs After Debounce</text>
+
+  <!-- BEFORE -->
+  <rect x="20" y="44" width="330" height="170" rx="8" fill="#fff3f3" stroke="#d44" stroke-width="1.5"/>
+  <text x="185" y="64" text-anchor="middle" font-weight="bold" fill="#c33" font-size="14">Before (4 HTTP calls)</text>
+
+  <rect x="40" y="80" width="130" height="28" rx="4" fill="#fdd" stroke="#c66"/>
+  <text x="105" y="99" text-anchor="middle" font-size="11">GET read phase</text>
+
+  <rect x="200" y="80" width="130" height="28" rx="4" fill="#fdd" stroke="#c66"/>
+  <text x="265" y="99" text-anchor="middle" font-size="11">PUT in_progress</text>
+
+  <line x1="170" y1="94" x2="198" y2="94" stroke="#555" marker-end="url(#arr)"/>
+
+  <text x="185" y="130" text-anchor="middle" fill="#888" font-size="11" font-style="italic">⏱ build runs (~200ms blocked)</text>
+
+  <rect x="40" y="148" width="130" height="28" rx="4" fill="#fdd" stroke="#c66"/>
+  <text x="105" y="167" text-anchor="middle" font-size="11">GET read phase</text>
+
+  <rect x="200" y="148" width="130" height="28" rx="4" fill="#fdd" stroke="#c66"/>
+  <text x="265" y="167" text-anchor="middle" font-size="11">PUT success</text>
+
+  <line x1="170" y1="162" x2="198" y2="162" stroke="#555" marker-end="url(#arr)"/>
+
+  <text x="185" y="202" text-anchor="middle" fill="#c33" font-size="11">36 phases × 4 calls = 144 HTTP calls/build</text>
+
+  <!-- AFTER — Fast -->
+  <rect x="370" y="44" width="330" height="100" rx="8" fill="#f0fff0" stroke="#4a4" stroke-width="1.5"/>
+  <text x="535" y="64" text-anchor="middle" font-weight="bold" fill="#383" font-size="14">After — Fast Phase (1 call)</text>
+
+  <text x="535" y="88" text-anchor="middle" fill="#888" font-size="11" font-style="italic">⏱ build completes in &lt;3s — debounce cancelled</text>
+
+  <rect x="445" y="104" width="180" height="28" rx="4" fill="#cfc" stroke="#6a6"/>
+  <text x="535" y="123" text-anchor="middle" font-size="11">PUT success + started_at</text>
+
+  <!-- AFTER — Slow -->
+  <rect x="370" y="158" width="330" height="100" rx="8" fill="#f0fff0" stroke="#4a4" stroke-width="1.5"/>
+  <text x="535" y="178" text-anchor="middle" font-weight="bold" fill="#383" font-size="14">After — Slow Phase (2 calls)</text>
+
+  <rect x="390" y="192" width="140" height="28" rx="4" fill="#cfc" stroke="#6a6"/>
+  <text x="460" y="211" text-anchor="middle" font-size="11">PUT in_progress</text>
+
+  <text x="540" y="211" text-anchor="middle" fill="#888" font-size="11">→</text>
+
+  <rect x="560" y="192" width="130" height="28" rx="4" fill="#cfc" stroke="#6a6"/>
+  <text x="625" y="211" text-anchor="middle" font-size="11">PUT success</text>
+
+  <text x="535" y="246" text-anchor="middle" fill="#888" font-size="11" font-style="italic">deferred sender fires after 3s — normal path</text>
+
+  <!-- Summary -->
+  <rect x="370" y="272" width="330" height="36" rx="6" fill="#e8f5e8" stroke="#4a4"/>
+  <text x="535" y="295" text-anchor="middle" fill="#383" font-size="12" font-weight="bold">20 fast + 16 slow = 52 calls (64% reduction)</text>
+
+  <!-- Timeline -->
+  <text x="360" y="340" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">Debounce Timeline</text>
+
+  <line x1="60" y1="365" x2="660" y2="365" stroke="#999" stroke-width="1.5"/>
+  <circle cx="60" cy="365" r="4" fill="#555"/>
+  <text x="60" y="385" text-anchor="middle" font-size="10" fill="#666">t=0</text>
+  <text x="60" y="400" text-anchor="middle" font-size="10" fill="#666">start</text>
+
+  <line x1="260" y1="355" x2="260" y2="375" stroke="#c33" stroke-dasharray="4"/>
+  <text x="260" y="400" text-anchor="middle" font-size="10" fill="#c33">t=1.5s</text>
+  <text x="260" y="414" text-anchor="middle" font-size="10" fill="#c33">fast done</text>
+
+  <line x1="360" y1="355" x2="360" y2="375" stroke="#38a" stroke-width="2"/>
+  <text x="360" y="400" text-anchor="middle" font-size="10" fill="#38a">t=3s</text>
+  <text x="360" y="414" text-anchor="middle" font-size="10" fill="#38a">debounce</text>
+
+  <circle cx="660" cy="365" r="4" fill="#555"/>
+  <text x="660" y="400" text-anchor="middle" font-size="10" fill="#666">t=45s</text>
+  <text x="660" y="414" text-anchor="middle" font-size="10" fill="#666">slow done</text>
+
+  <rect x="60" y="358" width="200" height="14" rx="3" fill="#fcc" opacity="0.5"/>
+  <text x="160" y="368" text-anchor="middle" font-size="9" fill="#933">fast phase — no in_progress sent</text>
+
+  <rect x="360" y="358" width="300" height="14" rx="3" fill="#cdf" opacity="0.5"/>
+  <text x="510" y="368" text-anchor="middle" font-size="9" fill="#346">slow phase — in_progress fires at 3s</text>
+</svg>
