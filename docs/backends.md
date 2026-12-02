@@ -114,20 +114,29 @@ write-side consistency between checkpoints:
 ```javascript
 // Read from internal cache first, fall back to KV
 const current = await readCurrentState(url, env);
-// ... merge phase data, track events ...
+const transitionCount = mergePhase(current, phase);
 
-await cacheCurrentState(url, current);           // always
-if (flushToKV) {
-    await env.KV.put('current', JSON.stringify(current));  // every 5th
+await cacheCurrentState(url, current);                        // always
+if (shouldCheckpoint(current, transitionCount)) {
+    await env.KV.put('current', JSON.stringify(current));     // every 5th
 }
-await refreshDashboardCache(url, env, current);   // on transitions
 ```
 
 If the internal cache is evicted between checkpoints, the dashboard
 falls back to stale KV data temporarily — an acceptable trade-off
 for 4x fewer KV writes.
 
-**3. Worker-side response caching**
+**3. Client-side phase batching**
+
+The `/phases` endpoint accepts a JSON array of phase updates and
+merges them in a single Worker invocation. `build-level.sh` defers
+completion updates to temp files and flushes them as a batch via an
+EXIT trap.
+
+A level with 5 repos produces 1 Worker invocation instead of 5.
+Checkpoint count drops from up to N to at most 1 per batch.
+
+**4. Worker-side response caching**
 
 Dashboard users polling every 10 seconds would exhaust the 100,000
 read/day limit. The Worker populates the dashboard cache (`/progress`,
@@ -147,7 +156,7 @@ await refreshDashboardCache(url, env, current);
 Most dashboard polls hit the cache (zero KV reads). Cache is populated
 on writes, not invalidated — the dashboard sees fresh data immediately.
 
-**4. Run ID ownership enforcement**
+**5. Run ID ownership enforcement**
 
 When a new build starts, the old build's in-flight requests could
 corrupt the new build's data. The Worker enforces ownership via the
@@ -164,7 +173,7 @@ if (runId && !isInit) {
 
 Init writes (`X-Init: true`) always succeed and establish a new owner.
 
-**5. Batch init payload**
+**6. Batch init payload**
 
 Initializing 32 phases as individual writes would use 32 of the 1,000
 daily write limit. Instead, `init-dashboard.py` builds the entire
@@ -178,7 +187,7 @@ curl -X PUT "$WORKER_URL/progress" -d @/tmp/init.json
 One write instead of 32. History archival, phase creation, and
 old-build cleanup all happen in this single PUT.
 
-**6. Embedded event log**
+**7. Embedded event log**
 
 Events are embedded directly in the `current` progress object as
 `current.events[]` — not stored in a separate KV key. When a phase
@@ -208,7 +217,9 @@ Zero extra KV writes for events. The `/events` endpoint reads from
 
 With cache-first writes, phase transitions write to the Cache API on
 every update and flush to KV only every 5th transition. Events are
-embedded in the same write — zero extra KV operations.
+embedded in the same write — zero extra KV operations. Client-side
+phase batching further reduces checkpoint count — N completions in
+one batch produce at most 1 checkpoint instead of N.
 
 | Operation | Per build | Builds/day | Daily total |
 |-----------|-----------|------------|-------------|

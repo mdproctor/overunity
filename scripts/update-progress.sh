@@ -191,17 +191,21 @@ elif '$STATUS' in ('success', 'failure', 'skipped'):
 print(json.dumps(data, indent=2))
 ")
     rm -rf "$TMPDIR_PF"
-    update_phase_file "$SAFE_NAME" "$PHASE_DATA"
+    if [ "${6:-}" = "--dry-run" ]; then
+      echo "$PHASE_DATA"
+    else
+      update_phase_file "$SAFE_NAME" "$PHASE_DATA"
 
-    # Emit event on state transition
-    EVENT_TYPE=""
-    case "$STATUS" in
-      in_progress) EVENT_TYPE="phase.started" ;;
-      success) EVENT_TYPE="phase.success" ;;
-      failure) EVENT_TYPE="phase.failure" ;;
-    esac
-    if [ -n "$EVENT_TYPE" ]; then
-      events_emit "$EVENT_TYPE" "{\"phase\":\"$NAME\",\"run_id\":$RUN_ID}" 2>/dev/null || true
+      # Emit event on state transition
+      EVENT_TYPE=""
+      case "$STATUS" in
+        in_progress) EVENT_TYPE="phase.started" ;;
+        success) EVENT_TYPE="phase.success" ;;
+        failure) EVENT_TYPE="phase.failure" ;;
+      esac
+      if [ -n "$EVENT_TYPE" ]; then
+        events_emit "$EVENT_TYPE" "{\"phase\":\"$NAME\",\"run_id\":$RUN_ID}" 2>/dev/null || true
+      fi
     fi
     ;;
 
@@ -311,7 +315,7 @@ json.dump(data, open('$TMPDIR/result.json', 'w'))
     ;;
 
   *)
-    echo "Usage: $0 {phase-file <name> <status> [log]|phase <name> <status> [log]|finish <conclusion>}" >&2
+    echo "Usage: $0 {phase-update <name> <status> [log] [started]|phase-batch <json>|finish <conclusion>}" >&2
     exit 1
     ;;
 esac

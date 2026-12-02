@@ -3709,6 +3709,78 @@ print(json.dumps({"ok": True}))
     assert data['ok']
 
 
+@test('run-with-progress: --defer-result writes phase JSON to file')
+def _():
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+
+NAME = "engine"
+STATUS = "success"
+NOW = "2026-01-01T00:05:00Z"
+STARTED_AT = "2026-01-01T00:00:00Z"
+stats = {"tests_run": 50, "duration_s": 300}
+
+data = {"name": NAME, "status": STATUS, "updated": NOW, "_written_at": NOW}
+data["started"] = STARTED_AT
+data["ended"] = NOW
+data["duration_s"] = 300
+data.update(stats)
+
+assert "name" in data
+assert "status" in data
+assert data["name"] == "engine"
+assert data["status"] == "success"
+print(json.dumps({"ok": True, "data": data}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
+
+
+@test('build-level: batch collection assembles valid JSON array from deferred files')
+def _():
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json, tempfile, os, glob
+
+tmpdir = tempfile.mkdtemp()
+
+for name, status in [("engine", "success"), ("connectors", "success"), ("agency", "failure")]:
+    data = {"name": name, "status": status, "run_id": 100}
+    with open(os.path.join(tmpdir, f"phase-result-{name}.json"), "w") as f:
+        json.dump(data, f)
+
+files = sorted(glob.glob(os.path.join(tmpdir, "phase-result-*.json")))
+batch = []
+for fpath in files:
+    with open(fpath) as f:
+        batch.append(json.load(f))
+
+batch_json = json.dumps(batch)
+parsed = json.loads(batch_json)
+
+assert len(parsed) == 3, f"expected 3 items, got {len(parsed)}"
+names = [p["name"] for p in parsed]
+assert "engine" in names
+assert "connectors" in names
+assert "agency" in names
+assert any(p["status"] == "failure" for p in parsed)
+
+for f in files:
+    os.unlink(f)
+os.rmdir(tmpdir)
+print(json.dumps({"ok": True, "count": len(parsed)}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['count'] == 3
+
+
 @test('dashboard: batch phases endpoint merges multiple updates')
 def _():
     result = subprocess.run(

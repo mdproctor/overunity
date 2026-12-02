@@ -168,7 +168,7 @@ export default {
       // Cache-first writes: phase updates write to Cache API on every update
       // (dashboard stays responsive). KV flush only at checkpoints — init,
       // finalize, and every CHECKPOINT_INTERVAL transitions.
-      // Budget: 2 (init) + ~7 (36 transitions / 5) + 2 (finalize) ≈ 11 writes/build.
+      // Budget: 1 (init) + ~7 (36 transitions / 5) + 1 (finalize to KV) + 1 (history to R2) ≈ 9 KV writes/build.
       if (key === 'phases') {
         const phases = JSON.parse(body);
         const current = await readCurrentState(url, env);

@@ -133,6 +133,23 @@ REPO_COUNT=$(echo $REPOS | wc -w)
 
 TIMING_BUILD_START=$(date +%s)
 
+rm -f /tmp/phase-result-*.json
+
+cleanup_deferred() {
+  BATCH="["
+  FIRST=true
+  for f in /tmp/phase-result-*.json; do
+    [ -f "$f" ] || continue
+    if [ "$FIRST" = true ]; then FIRST=false; else BATCH="$BATCH,"; fi
+    BATCH="$BATCH$(cat "$f")"
+  done
+  BATCH="$BATCH]"
+  if [ "$BATCH" != "[]" ]; then
+    bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH" || echo "::warning::Batch dashboard update failed"
+  fi
+}
+trap cleanup_deferred EXIT
+
 for repo in $REPOS; do
   BF="$repo/$BUILD_FILE"
   if [ "$BUILD_FILE_OVERRIDES" != "{}" ]; then
@@ -152,7 +169,7 @@ for repo in $REPOS; do
     BUILD_CMD=$(provider_build_cmd "$repo" "$BF")
   fi
 
-  bash "$SCRIPTS_PATH/run-with-progress.sh" "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA $BUILD_EXTRA
+  bash "$SCRIPTS_PATH/run-with-progress.sh" --defer-result "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA $BUILD_EXTRA
 done
 
 TIMING_BUILD_END=$(date +%s)

@@ -141,6 +141,12 @@ if [ -n "${OVERUNITY_BUILD_PROVIDER:-}" ] && [ -f "$SCRIPTS_DIR/providers/$OVERU
   source "$SCRIPTS_DIR/providers/$OVERUNITY_BUILD_PROVIDER/provider.sh"
 fi
 
+DEFER_RESULT=false
+if [ "${1:-}" = "--defer-result" ]; then
+  DEFER_RESULT=true
+  shift
+fi
+
 PHASE="$1"
 shift
 LOGFILE="/tmp/phase-$(echo "$PHASE" | tr ' :+/()' '------').log"
@@ -420,10 +426,18 @@ if [ -n "${DEBOUNCE_PID:-}" ]; then
 fi
 
 FINAL_SENT=1
-if [ "$EXIT_CODE" -eq 0 ]; then
-  bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" success "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+if [ "$DEFER_RESULT" = "true" ]; then
+  SAFE_PHASE="$(echo "$PHASE" | tr ' :+/()' '------' | tr '[:upper:]' '[:lower:]')"
+  PHASE_STATUS="success"
+  if [ "$EXIT_CODE" -ne 0 ]; then PHASE_STATUS="failure"; fi
+  PHASE_DATA=$(bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" "$PHASE_STATUS" "$LOGFILE" "$PHASE_START_ISO" --dry-run 2>/dev/null || echo "{\"name\":\"$PHASE\",\"status\":\"$PHASE_STATUS\"}")
+  echo "$PHASE_DATA" > "/tmp/phase-result-${SAFE_PHASE}.json"
 else
-  bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" failure "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+  if [ "$EXIT_CODE" -eq 0 ]; then
+    bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" success "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+  else
+    bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" failure "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+  fi
 fi
 
 exit $EXIT_CODE
