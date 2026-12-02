@@ -3497,6 +3497,43 @@ def _():
     assert result.stdout.strip() == 'false', f'test-only should not cascade, got: {result.stdout}'
 
 
+# ── Cascade migration gate tests ─────────────────────────────────
+
+CHECK_MIGRATION = os.path.join(REPO_ROOT, 'scripts', 'check-cascade-migration.py')
+
+@test('check-cascade-migration: script exists')
+def _():
+    assert os.path.exists(CHECK_MIGRATION), 'scripts/check-cascade-migration.py not found'
+
+@test('check-cascade-migration: detects crude cascade')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        wf_dir = os.path.join(tmpdir, '.github', 'workflows')
+        os.makedirs(wf_dir)
+        with open(os.path.join(wf_dir, 'publish.yml'), 'w') as f:
+            f.write('name: Publish\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          for repo in scaffold openclaw; do\n            gh api repos/casehubio/$repo/dispatches -f event_type=upstream-published\n          done\n')
+        result = subprocess.run(
+            [sys.executable, CHECK_MIGRATION, '--repo-root', tmpdir],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode != 0, \
+            f'should fail when crude cascade found: {result.stdout}'
+        assert 'dispatches' in result.stdout or 'upstream-published' in result.stdout, \
+            f'should report the offending pattern: {result.stdout}'
+
+@test('check-cascade-migration: passes when no crude cascade')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        wf_dir = os.path.join(tmpdir, '.github', 'workflows')
+        os.makedirs(wf_dir)
+        with open(os.path.join(wf_dir, 'ci.yml'), 'w') as f:
+            f.write('name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hello\n')
+        result = subprocess.run(
+            [sys.executable, CHECK_MIGRATION, '--repo-root', tmpdir],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, \
+            f'should pass when no crude cascade: {result.stderr}'
+
+
 # ── Dependency graph extraction tests ─────────────────────────────
 
 EXTRACT_DEP_GRAPH = os.path.join(REPO_ROOT, 'scripts', 'extract-dep-graph.py')
