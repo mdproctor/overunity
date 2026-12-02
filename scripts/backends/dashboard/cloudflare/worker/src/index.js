@@ -50,6 +50,41 @@ async function readHistory(env) {
   };
 }
 
+function mergePhase(current, phase) {
+  const match = current.phases.find(
+    pp => pp.name.toLowerCase() === phase.name.toLowerCase()
+  );
+  if (!match) return 0;
+  const prevStatus = match.status;
+  const isTransition = phase.status && phase.status !== prevStatus;
+  Object.assign(match, { ...phase, name: match.name });
+  if (isTransition) {
+    if (!current.events) current.events = [];
+    let eventType = null;
+    if (phase.status === 'in_progress') eventType = 'phase.started';
+    else if (phase.status === 'success') eventType = 'phase.success';
+    else if (phase.status === 'failure') eventType = 'phase.failure';
+    if (eventType) {
+      current.events.push({ type: eventType, phase: phase.name, run_id: current.run_id, ts: Date.now() });
+      if (current.events.length > 200) current.events = current.events.slice(-200);
+    }
+  }
+  return isTransition ? 1 : 0;
+}
+
+function shouldCheckpoint(current, transitionCount) {
+  current._transitionsSinceFlush = (current._transitionsSinceFlush || 0) + transitionCount;
+  if (current._transitionsSinceFlush >= CHECKPOINT_INTERVAL) {
+    current._transitionsSinceFlush = 0;
+    current._writeCount = (current._writeCount || 0) + 1;
+    if (current._writeCount >= 800) {
+      console.log(`KV write budget warning: ${current._writeCount}/1000 writes today`);
+    }
+    return true;
+  }
+  return false;
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -134,50 +169,35 @@ export default {
       // (dashboard stays responsive). KV flush only at checkpoints — init,
       // finalize, and every CHECKPOINT_INTERVAL transitions.
       // Budget: 2 (init) + ~7 (36 transitions / 5) + 2 (finalize) ≈ 11 writes/build.
-      if (key.startsWith('phase-') && body) {
+      if (key === 'phases') {
+        const phases = JSON.parse(body);
+        const current = await readCurrentState(url, env);
+        if (current?.phases) {
+          let transitionCount = 0;
+          for (const phase of phases) {
+            transitionCount += mergePhase(current, phase);
+          }
+          await cacheCurrentState(url, current);
+          if (shouldCheckpoint(current, transitionCount)) {
+            await env.KV.put('current', JSON.stringify(current));
+          }
+          if (transitionCount > 0) {
+            await refreshDashboardCache(url, env, current);
+          }
+        }
+      } else if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
           if (phase.name) {
             const current = await readCurrentState(url, env);
             if (current?.phases) {
-              const match = current.phases.find(
-                pp => pp.name.toLowerCase() === phase.name.toLowerCase()
-              );
-              if (match) {
-                const prevStatus = match.status;
-                const isTransition = phase.status && phase.status !== prevStatus;
-                Object.assign(match, { ...phase, name: match.name });
-
-                let flushToKV = false;
-                if (isTransition) {
-                  if (!current.events) current.events = [];
-                  let eventType = null;
-                  if (phase.status === 'in_progress') eventType = 'phase.started';
-                  else if (phase.status === 'success') eventType = 'phase.success';
-                  else if (phase.status === 'failure') eventType = 'phase.failure';
-                  if (eventType) {
-                    current.events.push({ type: eventType, phase: phase.name, run_id: current.run_id, ts: Date.now() });
-                    if (current.events.length > 200) current.events = current.events.slice(-200);
-                  }
-
-                  current._transitionsSinceFlush = (current._transitionsSinceFlush || 0) + 1;
-                  if (current._transitionsSinceFlush >= CHECKPOINT_INTERVAL) {
-                    current._transitionsSinceFlush = 0;
-                    flushToKV = true;
-                    current._writeCount = (current._writeCount || 0) + 1;
-                    if (current._writeCount >= 800) {
-                      console.log(`KV write budget warning: ${current._writeCount}/1000 writes today`);
-                    }
-                  }
-                }
-
-                await cacheCurrentState(url, current);
-                if (flushToKV) {
-                  await env.KV.put('current', JSON.stringify(current));
-                }
-                if (isTransition) {
-                  await refreshDashboardCache(url, env, current);
-                }
+              const transitionCount = mergePhase(current, phase);
+              await cacheCurrentState(url, current);
+              if (transitionCount > 0 && shouldCheckpoint(current, transitionCount)) {
+                await env.KV.put('current', JSON.stringify(current));
+              }
+              if (transitionCount > 0) {
+                await refreshDashboardCache(url, env, current);
               }
             }
           }

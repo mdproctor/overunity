@@ -67,6 +67,23 @@ dashboard_write_phase() {
   _push
 }
 
+dashboard_write_phases() {
+  local body="$1"
+  local phase_json
+  while IFS= read -r phase_json; do
+    [ -z "$phase_json" ] && continue
+    local name
+    name=$(python3 -c "import json; print(json.loads('$phase_json').get('name','unknown'))")
+    local safe_name
+    safe_name=$(echo "$name" | tr ' :+/()' '------' | tr '[:upper:]' '[:lower:]')
+    dashboard_write_phase "phase-$safe_name" "$phase_json"
+  done < <(python3 -c "
+import json
+for phase in json.loads('''$body'''):
+    print(json.dumps(phase))
+")
+}
+
 dashboard_write_init() {
   dashboard_write_progress "$1"
 }

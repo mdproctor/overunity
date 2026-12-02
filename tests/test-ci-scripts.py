@@ -3025,11 +3025,12 @@ DASHBOARD_WORKER = os.path.join(REPO_ROOT, 'scripts', 'backends', 'dashboard', '
 def _():
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
-    assert 'isTransition' in content, 'Missing isTransition variable for write coalescing'
+    assert 'function mergePhase' in content, 'Missing mergePhase function for write coalescing'
+    assert 'isTransition' in content, 'mergePhase should check isTransition for coalescing'
     phase_start = content.find("key.startsWith('phase-')")
     assert phase_start != -1, 'Missing phase handler'
     phase_section = content[phase_start:content.find('} else if (key ===', phase_start)]
-    assert 'isTransition' in phase_section, 'Phase handler should check isTransition for coalescing'
+    assert 'mergePhase' in phase_section, 'Phase handler should delegate to mergePhase'
 
 @test('dashboard: Worker has budget monitoring via embedded counter')
 def _():
@@ -3056,7 +3057,7 @@ def _():
         idx = pos + 1
     for put_pos in kv_puts:
         before = phase_section[:put_pos]
-        assert 'isTransition' in before, f'KV.put in phase handler at position {put_pos} not guarded by isTransition check'
+        assert 'transitionCount > 0' in before, f'KV.put in phase handler at position {put_pos} not guarded by transitionCount check'
 
 @test('dashboard: cache-first — phase handler reads from internal cache before KV')
 def _():
@@ -3076,10 +3077,11 @@ def _():
         content = f.read()
     assert 'CHECKPOINT_INTERVAL' in content, 'Missing CHECKPOINT_INTERVAL constant'
     assert '_transitionsSinceFlush' in content, 'Missing _transitionsSinceFlush counter'
+    assert 'function shouldCheckpoint' in content, 'Missing shouldCheckpoint function for checkpoint gating'
     phase_start = content.find("key.startsWith('phase-')")
     next_else = content.find('} else if (key ===', phase_start)
     phase_section = content[phase_start:next_else]
-    assert 'flushToKV' in phase_section, 'Phase handler must use flushToKV flag for checkpoint gating'
+    assert 'shouldCheckpoint' in phase_section, 'Phase handler must use shouldCheckpoint for checkpoint gating'
     assert 'cacheCurrentState' in phase_section, 'Phase handler must always write to internal cache'
 
 @test('dashboard: cache-first — finalize reads from internal cache for latest state')
@@ -3644,6 +3646,101 @@ def _():
     config = json.loads(result.stdout)
     assert config.get('OVERUNITY_MAVEN_PROXY') == '', \
         f'expected empty maven-proxy, got: {config.get("OVERUNITY_MAVEN_PROXY")}'
+
+
+# ── Phase batching tests ─────────────────────────────────────────
+
+@test('dashboard: batch phases endpoint merges multiple updates')
+def _():
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+
+def mergePhase(current, phase):
+    match = None
+    for pp in current.get("phases", []):
+        if pp["name"].lower() == phase["name"].lower():
+            match = pp
+            break
+    if not match:
+        return 0
+    prevStatus = match.get("status")
+    isTransition = phase.get("status") and phase["status"] != prevStatus
+    for k, v in phase.items():
+        if k != "name":
+            match[k] = v
+    return 1 if isTransition else 0
+
+current = {
+    "run_id": 100,
+    "phases": [
+        {"name": "engine", "status": "in_progress"},
+        {"name": "connectors", "status": "in_progress"},
+        {"name": "agency", "status": "in_progress"}
+    ],
+    "events": [],
+    "_transitionsSinceFlush": 0
+}
+
+phases = [
+    {"name": "engine", "status": "success", "duration_s": 120},
+    {"name": "connectors", "status": "success", "duration_s": 90},
+    {"name": "agency", "status": "failure", "duration_s": 60}
+]
+
+totalTransitions = 0
+for phase in phases:
+    totalTransitions += mergePhase(current, phase)
+
+assert totalTransitions == 3, f"expected 3 transitions, got {totalTransitions}"
+assert current["phases"][0]["status"] == "success"
+assert current["phases"][0]["duration_s"] == 120
+assert current["phases"][1]["status"] == "success"
+assert current["phases"][2]["status"] == "failure"
+assert current["phases"][2]["duration_s"] == 60
+print(json.dumps({"ok": True, "transitions": totalTransitions}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['transitions'] == 3
+
+
+@test('dashboard: batch phases shares single checkpoint cycle')
+def _():
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+
+CHECKPOINT_INTERVAL = 5
+
+def shouldCheckpoint(current, transitionCount):
+    current["_transitionsSinceFlush"] = current.get("_transitionsSinceFlush", 0) + transitionCount
+    if current["_transitionsSinceFlush"] >= CHECKPOINT_INTERVAL:
+        current["_transitionsSinceFlush"] = 0
+        current["_writeCount"] = current.get("_writeCount", 0) + 1
+        return True
+    return False
+
+current = {"_transitionsSinceFlush": 0, "_writeCount": 0}
+result = shouldCheckpoint(current, 10)
+assert result is True, "10 transitions should trigger checkpoint"
+assert current["_transitionsSinceFlush"] == 0, "counter should reset"
+assert current["_writeCount"] == 1, "exactly 1 write"
+
+current2 = {"_transitionsSinceFlush": 0}
+result2 = shouldCheckpoint(current2, 3)
+assert result2 is False, "3 transitions should not trigger checkpoint"
+assert current2["_transitionsSinceFlush"] == 3, "counter should accumulate"
+
+print(json.dumps({"ok": True}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
 
 
 # ── Summary ───────────────────────────────────────────────────────

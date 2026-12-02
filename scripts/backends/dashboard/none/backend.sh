@@ -6,4 +6,5 @@ dashboard_read_progress() { echo '{}'; }
 dashboard_write_progress() { :; }
 dashboard_read_phase() { echo '{}'; }
 dashboard_write_phase() { :; }
+dashboard_write_phases() { :; }
 dashboard_write_init() { :; }

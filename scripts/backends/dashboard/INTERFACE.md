@@ -15,6 +15,7 @@ source "scripts/backends/dashboard/${OVERUNITY_DASHBOARD_BACKEND}/backend.sh"
 | `dashboard_write_progress` | `json_body` | — | Update full progress JSON |
 | `dashboard_read_phase` | `phase_key` | JSON to stdout | Fetch a single phase file |
 | `dashboard_write_phase` | `phase_key json_body` | — | Update a single phase file (parallel-safe) |
+| `dashboard_write_phases` | `json_array` | — | Batch-update multiple phases (single request) |
 | `dashboard_write_init` | `json_body` | — | Write init payload (may set ownership) |
 
 ## Adding a New Backend

@@ -40,6 +40,15 @@ dashboard_write_phase() {
     -d "$body" > /dev/null
 }
 
+dashboard_write_phases() {
+  local body="$1"
+  curl -sf -X PUT "$CI_DASHBOARD_URL/phases" \
+    -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" \
+    -H "Content-Type: application/json" \
+    -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
+    -d "$body" > /dev/null
+}
+
 dashboard_write_init() {
   local body="$1"
   local conclusion="${2:-}"
