@@ -956,17 +956,16 @@ if os.path.exists(WORKFLOW_PATH):
         assert 'cancelled' in run_script, \
             'build_ok check must treat cancelled jobs as not-ok'
 
-    @test('workflow: finalize dashboard skips on cancelled builds')
+    @test('workflow: finalize dashboard runs on cancelled builds with cancelled conclusion')
     def _():
-        """Cancelled builds must NOT be archived by finalize — the next
-        build's init handles archival with correct cancelled conclusion.
-        Finalize archiving a cancelled build as failure pollutes history."""
+        """Cancelled builds are archived with conclusion=cancelled so
+        storage, dashboard, and counters capture partial data."""
         fin = workflow['jobs']['finalize']
         dashboard_step = next((s for s in fin['steps'] if 'dashboard' in s.get('name', '').lower() and 'finalize' in s.get('name', '').lower()), None)
         assert dashboard_step, 'finalize must have a dashboard finalize step'
-        condition = str(dashboard_step.get('if', ''))
-        assert 'cancelled' in condition, \
-            'finalize dashboard step must skip when build was cancelled'
+        run_block = str(dashboard_step.get('run', ''))
+        assert 'finish cancelled' in run_block, \
+            'finalize dashboard step must pass cancelled conclusion to update-progress.sh'
 
 
 # ── Per-repo resume tests ─────────────────────────────────────────
@@ -2181,6 +2180,18 @@ def _():
     )
     payload = json.loads(result.stdout)
     assert payload['duration_s'] == 2700
+
+@test('assemble-payload: --cancelled sets conclusion to cancelled')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z', '--cancelled'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    payload = json.loads(result.stdout)
+    assert payload['conclusion'] == 'cancelled', \
+        f'expected cancelled, got {payload["conclusion"]}'
 
 
 # ── Storage config tests ─────────────────────────────────────────
@@ -3700,6 +3711,54 @@ assert entry["total_tests"] == 80, f"expected 80 tests, got {entry['total_tests'
 assert entry["duration_s"] == 600
 assert len(entry["phases"]) == 2
 assert all(p["status"] == "success" for p in entry["phases"])
+print(json.dumps({"ok": True}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
+
+@test('update-progress: finish cancelled marks in-progress phases as cancelled')
+def _():
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+from datetime import datetime
+
+data = {
+    "current": {
+        "run_id": 200,
+        "run_url": "https://github.com/test/repo/actions/runs/200",
+        "commit": "def456",
+        "started": "2026-01-01T00:00:00Z",
+        "phases": [
+            {"name": "platform", "status": "success", "started": "2026-01-01T00:01:00Z",
+             "ended": "2026-01-01T00:03:00Z", "duration_s": 120, "tests_run": 50},
+            {"name": "engine", "status": "in_progress", "started": "2026-01-01T00:03:00Z",
+             "duration_s": 0, "tests_run": 0}
+        ]
+    },
+    "history": []
+}
+
+cur = data["current"]
+NOW = "2026-01-01T00:05:00Z"
+CONCLUSION = "cancelled"
+
+phases = cur["phases"]
+for p in phases:
+    if p.get("status") == "in_progress":
+        if CONCLUSION == "success":
+            p["status"] = "success"
+        elif CONCLUSION == "cancelled":
+            p["status"] = "cancelled"
+        else:
+            p["status"] = "failure"
+        p["ended"] = NOW
+
+assert phases[0]["status"] == "success", f"completed phase should stay success"
+assert phases[1]["status"] == "cancelled", f"in-progress phase should be cancelled, got {phases[1]['status']}"
 print(json.dumps({"ok": True}))
 '''],
         capture_output=True, text=True

@@ -15,7 +15,7 @@ import sys
 from datetime import datetime, timezone
 
 
-def assemble(progress_data, finished_time):
+def assemble(progress_data, finished_time, cancelled=False):
     current = progress_data.get('current', {})
     if not current:
         return None
@@ -31,11 +31,14 @@ def assemble(progress_data, finished_time):
             duration_s = sum(p.get('duration_s', 0) for p in current.get('phases', []))
 
     phases_raw = current.get('phases', [])
-    conclusion = 'success'
-    for p in phases_raw:
-        if p.get('status') == 'failure':
-            conclusion = 'failure'
-            break
+    if cancelled:
+        conclusion = 'cancelled'
+    else:
+        conclusion = 'success'
+        for p in phases_raw:
+            if p.get('status') == 'failure':
+                conclusion = 'failure'
+                break
 
     phases = []
     all_heal_events = []
@@ -149,12 +152,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--progress', required=True, help='Path to progress JSON')
     parser.add_argument('--finished', required=True, help='ISO-8601 finish time')
+    parser.add_argument('--cancelled', action='store_true',
+        help='Build was cancelled — sets conclusion to cancelled')
     args = parser.parse_args()
 
     with open(args.progress) as f:
         progress = json.load(f)
 
-    payload = assemble(progress, args.finished)
+    payload = assemble(progress, args.finished, cancelled=args.cancelled)
     if payload is None:
         print('{}')
         return

@@ -1180,7 +1180,7 @@ jobs:
   finalize:
     name: "Finalize"
     needs: [read-config, config, prepare, level1, level2, level3, level4, level5, level6, level7]
-    if: always() && !cancelled()
+    if: always()
     runs-on: ubuntu-latest
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1252,15 +1252,17 @@ jobs:
           done
           echo "succeeded=$COUNT" >> "$GITHUB_OUTPUT"
       - name: Finalize CI dashboard
-        if: always() && steps.result.outputs.cancelled != 'true' && needs.read-config.outputs.dashboard-url != ''
+        if: always() && needs.read-config.outputs.dashboard-url != ''
         run: |
-          if [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
+          if [ "${{ steps.result.outputs.cancelled }}" = "true" ]; then
+            bash .overunity/scripts/update-progress.sh finish cancelled || true
+          elif [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
             bash .overunity/scripts/update-progress.sh finish success || true
           else
             bash .overunity/scripts/update-progress.sh finish failure || true
           fi
       - name: Flush storage
-        if: always() && steps.result.outputs.cancelled != 'true' && needs.read-config.outputs.storage-backend != 'none' && needs.read-config.outputs.storage-backend != ''
+        if: always() && needs.read-config.outputs.storage-backend != 'none' && needs.read-config.outputs.storage-backend != ''
         env:
           OVERUNITY_STORAGE_BACKEND: ${{ needs.read-config.outputs.storage-backend }}
           OVERUNITY_STORAGE_URL: ${{ needs.read-config.outputs.storage-url }}
@@ -1270,11 +1272,15 @@ jobs:
           FINISHED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           source .overunity/scripts/backends/dashboard/${OVERUNITY_DASHBOARD_BACKEND}/backend.sh
           dashboard_read_progress > /tmp/progress.json
+          CANCELLED_FLAG=""
+          if [ "${{ steps.result.outputs.cancelled }}" = "true" ]; then
+            CANCELLED_FLAG="--cancelled"
+          fi
           python3 .overunity/scripts/assemble-storage-payload.py \
-            --progress /tmp/progress.json --finished "$FINISHED" > /tmp/storage-payload.json
+            --progress /tmp/progress.json --finished "$FINISHED" $CANCELLED_FLAG > /tmp/storage-payload.json
           storage_flush "$(cat /tmp/storage-payload.json)" || true
       - name: Flush counters
-        if: always() && steps.result.outputs.cancelled != 'true' && needs.read-config.outputs.counter-backend != 'none' && needs.read-config.outputs.counter-backend != ''
+        if: always() && needs.read-config.outputs.counter-backend != 'none' && needs.read-config.outputs.counter-backend != ''
         env:
           OVERUNITY_COUNTER_BACKEND: ${{ needs.read-config.outputs.counter-backend }}
           OVERUNITY_COUNTER_URL: ${{ needs.read-config.outputs.counter-url }}
@@ -1284,7 +1290,11 @@ jobs:
           source .overunity/scripts/backends/counter/${OVERUNITY_COUNTER_BACKEND}/backend.sh
           source .overunity/scripts/backends/dashboard/${OVERUNITY_DASHBOARD_BACKEND}/backend.sh
           dashboard_read_progress > /tmp/counter-progress.json
-          PAYLOAD=$(python3 .overunity/scripts/assemble-storage-payload.py --progress /tmp/counter-progress.json --finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+          CANCELLED_FLAG=""
+          if [ "${{ steps.result.outputs.cancelled }}" = "true" ]; then
+            CANCELLED_FLAG="--cancelled"
+          fi
+          PAYLOAD=$(python3 .overunity/scripts/assemble-storage-payload.py --progress /tmp/counter-progress.json --finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" $CANCELLED_FLAG)
           counter_record_build "$PAYLOAD" || true
           counter_record_heal "$(python3 -c 'import json,sys; p=json.loads(sys.stdin.read()); print(json.dumps({"run_id":p["run_id"],"started":p["started"],"heal_events":p.get("heal_events",[])}))' <<< "$PAYLOAD")" || true
           counter_record_tests "$(python3 -c 'import json,sys; p=json.loads(sys.stdin.read()); tt=p.get("total_tests",0); tf=p.get("total_failed",0); r=1.0 if tt==0 else round(1.0-tf/tt,4); fl=p.get("total_flaky",0); fr=round(fl/tt,4) if tt>0 else 0.0; print(json.dumps({"run_id":p["run_id"],"started":p["started"],"total_tests":tt,"total_failed":tf,"total_flaky":fl,"test_pass_rate":r,"flaky_rate":fr}))' <<< "$PAYLOAD")" || true
@@ -1412,7 +1422,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Auto-retry on transient failure
-        if: steps.result.outputs.build_ok != 'true' && inputs.retry_count < 2
+        if: steps.result.outputs.build_ok != 'true' && steps.result.outputs.cancelled != 'true' && inputs.retry_count < 2
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           JOB_RESULTS: >-

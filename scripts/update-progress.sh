@@ -253,8 +253,12 @@ if cur:
     workflow_conclusion = '$CONCLUSION'
     for p in phases:
         if p.get('status') == 'in_progress':
-            # Workflow says success → dashboard update was lost, phase actually passed
-            p['status'] = 'success' if workflow_conclusion == 'success' else 'failure'
+            if workflow_conclusion == 'success':
+                p['status'] = 'success'
+            elif workflow_conclusion == 'cancelled':
+                p['status'] = 'cancelled'
+            else:
+                p['status'] = 'failure'
             p['ended'] = '$NOW'
 
     # Trust the workflow conclusion — it checks actual GitHub Actions job results
