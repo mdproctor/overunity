@@ -12,3 +12,9 @@ WORKFLOW_NAME = "reactor.yml"
 [[kv_namespaces]]
 binding = "KV"
 id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# R2 bucket for build history (moved off KV to save free-tier writes):
+#   npx wrangler r2 bucket create "overunity-dashboard-history"
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "overunity-dashboard-history"

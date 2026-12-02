@@ -24,10 +24,9 @@ async function refreshDashboardCache(url, env, current, historyData) {
     history = Array.isArray(historyData) ? historyData : (historyData.entries || []);
     _archives = Array.isArray(historyData) ? [] : (historyData._archives || []);
   } else {
-    const raw = await env.KV.get('history');
-    const parsed = raw ? JSON.parse(raw) : [];
-    history = Array.isArray(parsed) ? parsed : (parsed.entries || []);
-    _archives = Array.isArray(parsed) ? [] : (parsed._archives || []);
+    const h = await readHistory(env);
+    history = h.entries;
+    _archives = h._archives;
   }
   const data = JSON.stringify({ current, history, _archives });
   const cacheKey = new Request(new URL('/progress', url.origin).toString());
@@ -39,6 +38,16 @@ async function refreshDashboardCache(url, env, current, historyData) {
 async function clearInternalCache(url) {
   const cache = caches.default;
   await cache.delete(new Request(new URL('/_/current', url.origin).toString()));
+}
+
+async function readHistory(env) {
+  const obj = await env.R2.get('history');
+  if (!obj) return { entries: [], _archives: [] };
+  const parsed = JSON.parse(await obj.text());
+  return {
+    entries: Array.isArray(parsed) ? parsed : (parsed.entries || []),
+    _archives: Array.isArray(parsed) ? [] : (parsed._archives || []),
+  };
 }
 
 export default {
@@ -58,14 +67,13 @@ export default {
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
 
-        const [currentRaw, historyRaw] = await Promise.all([
+        const [currentRaw, historyResult] = await Promise.all([
           env.KV.get('current'),
-          env.KV.get('history'),
+          readHistory(env),
         ]);
         const current = currentRaw ? JSON.parse(currentRaw) : null;
-        const historyData = historyRaw ? JSON.parse(historyRaw) : [];
-        const history = Array.isArray(historyData) ? historyData : (historyData.entries || []);
-        const _archives = Array.isArray(historyData) ? [] : (historyData._archives || []);
+        const history = historyResult.entries;
+        const _archives = historyResult._archives;
         const data = JSON.stringify({ current, history, _archives });
 
         const response = new Response(data, {
@@ -192,7 +200,7 @@ export default {
             await env.KV.put('current', JSON.stringify(existing));
           }
           const historyPayload = { entries: data.history || [], _archives: data._archives || [] };
-          await env.KV.put('history', JSON.stringify(historyPayload));
+          await env.R2.put('history', JSON.stringify(historyPayload));
           await clearInternalCache(url);
           await refreshDashboardCache(url, env, existing, historyPayload);
         } else if (isInit) {
