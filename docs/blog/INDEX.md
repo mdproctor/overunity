@@ -18,3 +18,4 @@
 | [2026-12-01-mdp05-pom-scan-false-positives.md](2026-12-01-mdp05-pom-scan-false-positives.md) | 2026-12-01 | Fix 333 false positives in POM scanner — groupId filtering and collision detection |
 | [2026-12-01-mdp06-cache-and-dispatch-design.md](2026-12-01-mdp06-cache-and-dispatch-design.md) | 2026-12-01 | Cohesive cache architecture and topology-aware dispatch design — designing 4 issues together to avoid rework |
 | [2026-12-02-mdp07-kv-budget-and-dead-code.md](2026-12-02-mdp07-kv-budget-and-dead-code.md) | 2026-12-02 | KV budget trimming: history to R2, phase update dead code cleanup, batch endpoint design |
+| [2026-12-02-mdp08-phase-batching.md](2026-12-02-mdp08-phase-batching.md) | 2026-12-02 | Client-side phase batching — collapsed N Worker invocations per level to one, removed dead code paths, finished epic #69 |

@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="none" stroke="#555" stroke-width="1.2"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" font-size="16" font-weight="600" fill="#1a1a2e">Phase Update Flow — Before vs After</text>
+
+  <!-- BEFORE section -->
+  <text x="180" y="58" text-anchor="middle" font-size="14" font-weight="600" fill="#c0392b">Before: N PUTs per level</text>
+
+  <!-- build-level.sh box -->
+  <rect x="30" y="72" width="120" height="36" rx="6" fill="#f8f9fa" stroke="#aaa"/>
+  <text x="90" y="94" text-anchor="middle" font-size="12" fill="#333">build-level.sh</text>
+
+  <!-- repo boxes -->
+  <rect x="30" y="130" width="90" height="28" rx="4" fill="#e8f4f8" stroke="#7fb3d0"/>
+  <text x="75" y="148" text-anchor="middle" font-size="11" fill="#2c3e50">repo A</text>
+  <rect x="130" y="130" width="90" height="28" rx="4" fill="#e8f4f8" stroke="#7fb3d0"/>
+  <text x="175" y="148" text-anchor="middle" font-size="11" fill="#2c3e50">repo B</text>
+  <rect x="230" y="130" width="90" height="28" rx="4" fill="#e8f4f8" stroke="#7fb3d0"/>
+  <text x="275" y="148" text-anchor="middle" font-size="11" fill="#2c3e50">repo C</text>
+
+  <!-- arrows from repos to Worker (individual) -->
+  <line x1="75" y1="158" x2="75" y2="200" stroke="#c0392b" stroke-width="1.2" marker-end="url(#arr)"/>
+  <line x1="175" y1="158" x2="175" y2="200" stroke="#c0392b" stroke-width="1.2" marker-end="url(#arr)"/>
+  <line x1="275" y1="158" x2="275" y2="200" stroke="#c0392b" stroke-width="1.2" marker-end="url(#arr)"/>
+
+  <text x="75" y="190" text-anchor="middle" font-size="10" fill="#c0392b">PUT</text>
+  <text x="175" y="190" text-anchor="middle" font-size="10" fill="#c0392b">PUT</text>
+  <text x="275" y="190" text-anchor="middle" font-size="10" fill="#c0392b">PUT</text>
+
+  <!-- Worker box before -->
+  <rect x="40" y="205" width="270" height="36" rx="6" fill="#fff3e0" stroke="#e67e22"/>
+  <text x="175" y="227" text-anchor="middle" font-size="12" fill="#333">Worker: 3× read → merge → cache → checkpoint</text>
+
+  <!-- KV -->
+  <rect x="100" y="260" width="150" height="28" rx="4" fill="#fce4ec" stroke="#e57373"/>
+  <text x="175" y="278" text-anchor="middle" font-size="11" fill="#333">KV: up to 3 checkpoints</text>
+
+  <line x1="175" y1="241" x2="175" y2="258" stroke="#555" stroke-width="1.2" marker-end="url(#arr)"/>
+
+  <!-- AFTER section -->
+  <text x="540" y="58" text-anchor="middle" font-size="14" font-weight="600" fill="#27ae60">After: 1 PUT per level</text>
+
+  <!-- build-level.sh box -->
+  <rect x="390" y="72" width="120" height="36" rx="6" fill="#f8f9fa" stroke="#aaa"/>
+  <text x="450" y="94" text-anchor="middle" font-size="12" fill="#333">build-level.sh</text>
+
+  <!-- repo boxes with defer -->
+  <rect x="390" y="130" width="90" height="28" rx="4" fill="#e8f4f8" stroke="#7fb3d0"/>
+  <text x="435" y="148" text-anchor="middle" font-size="11" fill="#2c3e50">repo A</text>
+  <rect x="490" y="130" width="90" height="28" rx="4" fill="#e8f4f8" stroke="#7fb3d0"/>
+  <text x="535" y="148" text-anchor="middle" font-size="11" fill="#2c3e50">repo B</text>
+  <rect x="590" y="130" width="90" height="28" rx="4" fill="#e8f4f8" stroke="#7fb3d0"/>
+  <text x="635" y="148" text-anchor="middle" font-size="11" fill="#2c3e50">repo C</text>
+
+  <!-- arrows to temp files -->
+  <line x1="435" y1="158" x2="435" y2="195" stroke="#888" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="535" y1="158" x2="535" y2="195" stroke="#888" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="635" y1="158" x2="635" y2="195" stroke="#888" stroke-width="1" stroke-dasharray="4,3"/>
+
+  <!-- temp files -->
+  <rect x="400" y="195" width="260" height="24" rx="4" fill="#f3e5f5" stroke="#ab47bc"/>
+  <text x="530" y="211" text-anchor="middle" font-size="10" fill="#333">/tmp/phase-result-*.json (deferred)</text>
+
+  <!-- EXIT trap arrow -->
+  <line x1="530" y1="219" x2="530" y2="248" stroke="#27ae60" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="530" y="240" text-anchor="middle" font-size="10" fill="#27ae60">EXIT trap</text>
+
+  <!-- Single PUT -->
+  <rect x="460" y="252" width="140" height="24" rx="4" fill="#e8f5e9" stroke="#66bb6a"/>
+  <text x="530" y="268" text-anchor="middle" font-size="11" font-weight="500" fill="#2e7d32">1 batch PUT /phases</text>
+
+  <!-- Worker box after -->
+  <rect x="410" y="290" width="240" height="36" rx="6" fill="#fff3e0" stroke="#e67e22"/>
+  <text x="530" y="312" text-anchor="middle" font-size="12" fill="#333">Worker: 1× read → merge all → cache</text>
+
+  <line x1="530" y1="276" x2="530" y2="288" stroke="#555" stroke-width="1.2" marker-end="url(#arr)"/>
+
+  <!-- KV after -->
+  <rect x="460" y="340" width="140" height="28" rx="4" fill="#e8f5e9" stroke="#66bb6a"/>
+  <text x="530" y="358" text-anchor="middle" font-size="11" fill="#333">KV: at most 1 checkpoint</text>
+
+  <line x1="530" y1="326" x2="530" y2="338" stroke="#555" stroke-width="1.2" marker-end="url(#arr)"/>
+
+  <!-- Divider -->
+  <line x1="360" y1="50" x2="360" y2="390" stroke="#ddd" stroke-width="1" stroke-dasharray="6,4"/>
+</svg>

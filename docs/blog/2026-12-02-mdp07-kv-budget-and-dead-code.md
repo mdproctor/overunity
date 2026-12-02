@@ -60,4 +60,4 @@ The design that came out: remove the two dead paths, add a `/phases` batch endpo
 
 A design review caught three real gaps — the batch path silently broke webhook event emission, deferred completions would be lost when a subsequent repo failed (`set -e` kills the script before the batch collection code runs), and the batch PUT was missing error suppression (`|| true`) that every other dashboard call uses. All fixable, all things that would have been bugs in production.
 
-The spec is committed. Implementation is next session's work.
+The spec is committed. Implementation is next session's work. 
