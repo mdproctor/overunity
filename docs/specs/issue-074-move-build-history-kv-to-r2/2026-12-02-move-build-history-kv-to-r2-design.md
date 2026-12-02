@@ -41,11 +41,11 @@ Four call sites change:
 | GET `/progress` cache miss | 63 | `env.KV.get('history')` | `await env.R2.get('history')` then `.text()` |
 | `refreshDashboardCache` fallback | 27 | `env.KV.get('history')` | `await env.R2.get('history')` then `.text()` |
 | Finalize write | 195 | `env.KV.put('history', ...)` | `await env.R2.put('history', ...)` |
-| GET `/progress` parallel read | 61 | `Promise.all([..., env.KV.get('history')])` | Read R2 sequentially after KV (R2 returns `R2ObjectBody`, not string) |
+| GET `/progress` parallel read | 61 | `Promise.all([..., env.KV.get('history')])` | Keep in `Promise.all` with `env.R2.get('history')`, call `.text()` on the result after |
 
 R2 API differences from KV:
-- `env.R2.get(key)` returns an `R2ObjectBody` (or `null`). Call `.text()`
-  to get the string content.
+- `env.R2.get(key)` returns an `R2ObjectBody` (or `null`), not a string.
+  Call `.text()` to get the string content after awaiting.
 - `env.R2.put(key, value)` accepts a string directly — same as KV.
 - No TTL option (not needed — history is overwritten on each finalize).
 
