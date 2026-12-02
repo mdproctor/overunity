@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="SF Mono, Cascadia Code, monospace" font-size="12">
+  <!-- Background -->
+  <rect width="720" height="360" fill="#0d1117" rx="8"/>
+
+  <!-- Title -->
+  <text x="360" y="28" fill="#e6edf3" font-size="14" font-weight="700" text-anchor="middle">Phase Update Paths — Cleanup + Batch</text>
+
+  <!-- BEFORE: 3 paths -->
+  <text x="180" y="58" fill="#7d8590" font-size="11" font-weight="600" text-anchor="middle">BEFORE: 3 paths</text>
+
+  <!-- Path 1: phase-file (live) -->
+  <rect x="30" y="75" width="130" height="40" fill="#161b22" stroke="#22c55e" rx="4"/>
+  <text x="95" y="95" fill="#22c55e" font-size="10" text-anchor="middle" font-weight="600">phase-file</text>
+  <text x="95" y="108" fill="#7d8590" font-size="8" text-anchor="middle">PUT /phase-* → merge</text>
+
+  <!-- Path 2: phase (dead) -->
+  <rect x="30" y="130" width="130" height="40" fill="#161b22" stroke="#ef4444" rx="4" stroke-dasharray="4,4"/>
+  <text x="95" y="150" fill="#ef4444" font-size="10" text-anchor="middle" font-weight="600">phase (dead)</text>
+  <text x="95" y="163" fill="#7d8590" font-size="8" text-anchor="middle">read-modify-write all</text>
+
+  <!-- Path 3: finish reads (dead) -->
+  <rect x="30" y="185" width="130" height="40" fill="#161b22" stroke="#ef4444" rx="4" stroke-dasharray="4,4"/>
+  <text x="95" y="205" fill="#ef4444" font-size="10" text-anchor="middle" font-weight="600">finish reads (dead)</text>
+  <text x="95" y="218" fill="#7d8590" font-size="8" text-anchor="middle">~36 GETs → all empty</text>
+
+  <!-- Worker -->
+  <rect x="200" y="75" width="100" height="150" fill="#161b22" stroke="#30363d" rx="6"/>
+  <text x="250" y="145" fill="#e6edf3" font-size="10" text-anchor="middle" transform="rotate(-90, 250, 145)">Worker (inline merge)</text>
+
+  <!-- Arrows -->
+  <line x1="160" y1="95" x2="200" y2="95" stroke="#22c55e" stroke-width="2" marker-end="url(#arr-g)"/>
+  <line x1="160" y1="150" x2="200" y2="150" stroke="#ef4444" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="160" y1="205" x2="200" y2="205" stroke="#ef4444" stroke-width="1" stroke-dasharray="3,3"/>
+
+  <!-- Divider -->
+  <line x1="360" y1="50" x2="360" y2="340" stroke="#30363d" stroke-width="1" stroke-dasharray="4,4"/>
+
+  <!-- AFTER: 2 paths -->
+  <text x="540" y="58" fill="#7d8590" font-size="11" font-weight="600" text-anchor="middle">AFTER: 2 paths, shared mergePhase()</text>
+
+  <!-- Path 1: phase-update (single) -->
+  <rect x="410" y="75" width="130" height="40" fill="#161b22" stroke="#22c55e" rx="4"/>
+  <text x="475" y="95" fill="#22c55e" font-size="10" text-anchor="middle" font-weight="600">phase-update</text>
+  <text x="475" y="108" fill="#7d8590" font-size="8" text-anchor="middle">PUT /phase-* (1 phase)</text>
+
+  <!-- Path 2: phase-batch (new) -->
+  <rect x="410" y="130" width="130" height="40" fill="#161b22" stroke="#3b82f6" rx="4"/>
+  <text x="475" y="150" fill="#3b82f6" font-size="10" text-anchor="middle" font-weight="600">phase-batch (new)</text>
+  <text x="475" y="163" fill="#7d8590" font-size="8" text-anchor="middle">PUT /phases (N phases)</text>
+
+  <!-- Worker with mergePhase -->
+  <rect x="580" y="75" width="110" height="95" fill="#161b22" stroke="#30363d" rx="6"/>
+  <text x="635" y="100" fill="#e6edf3" font-size="10" text-anchor="middle">Worker</text>
+  <text x="635" y="118" fill="#a855f7" font-size="10" text-anchor="middle" font-weight="600">mergePhase()</text>
+  <text x="635" y="136" fill="#a855f7" font-size="10" text-anchor="middle" font-weight="600">shouldCheckpoint()</text>
+  <text x="635" y="155" fill="#7d8590" font-size="9" text-anchor="middle">shared logic</text>
+
+  <!-- Arrows -->
+  <line x1="540" y1="95" x2="580" y2="110" stroke="#22c55e" stroke-width="2" marker-end="url(#arr-g)"/>
+  <line x1="540" y1="150" x2="580" y2="130" stroke="#3b82f6" stroke-width="2" marker-end="url(#arr-b)"/>
+
+  <!-- finish (cleaned) -->
+  <rect x="410" y="200" width="280" height="40" fill="#161b22" stroke="#22c55e" rx="4"/>
+  <text x="550" y="218" fill="#22c55e" font-size="10" text-anchor="middle" font-weight="600">finish: fetch_progress only (no phase-file reads)</text>
+  <text x="550" y="232" fill="#7d8590" font-size="8" text-anchor="middle">saves ~36 HTTP GETs per build</text>
+
+  <!-- build-level.sh batch -->
+  <rect x="410" y="270" width="280" height="50" fill="#161b22" stroke="#3b82f6" rx="4"/>
+  <text x="550" y="290" fill="#3b82f6" font-size="10" text-anchor="middle" font-weight="600">build-level.sh: batch completions at level end</text>
+  <text x="550" y="306" fill="#7d8590" font-size="8" text-anchor="middle">in_progress → immediate | success/failure → deferred → batch PUT</text>
+
+  <!-- Markers -->
+  <defs>
+    <marker id="arr-g" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#22c55e"/>
+    </marker>
+    <marker id="arr-b" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#3b82f6"/>
+    </marker>
+  </defs>
+</svg>

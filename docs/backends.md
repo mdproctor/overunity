@@ -214,8 +214,8 @@ embedded in the same write — zero extra KV operations.
 |-----------|-----------|------------|-------------|
 | Init PUT (current) | 1 | 10 | 10 writes |
 | Phase checkpoints (every 5th transition) | ~7 | 10 | 70 writes |
-| Finalize (current + history) | 2 | 10 | 20 writes |
-| **Total writes** | **~10** | | **~100 (10% of limit)** |
+| Finalize (current to KV + history to R2) | 1 | 10 | 10 writes |
+| **Total KV writes** | **~9** | | **~90 (9% of limit)** |
 | Cache-hit GETs | — | — | ~0 KV reads |
 | Cache-miss GETs (after eviction) | ~10 | 10 | ~100 reads |
 | **Total reads** | | | **~100 (0.1% of limit)** |
