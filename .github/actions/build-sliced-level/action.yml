@@ -170,9 +170,9 @@ runs:
           SKIP_FLAG="-DskipTests"
         fi
         if [ "${{ inputs.mode }}" = "base" ]; then
-          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-base.xml $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA
+          bash ${{ inputs.scripts-path }}/run-with-progress.sh "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-base.xml $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA
         else
-          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-slice-${{ inputs.slice }}.xml $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA
+          bash ${{ inputs.scripts-path }}/run-with-progress.sh "${{ inputs.display-name }}" mvn install -fae -T 1C $SKIP_FLAG -f build/${{ inputs.repo }}-slices/aggregator-slice-${{ inputs.slice }}.xml $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA
         fi
 
     - name: Upload artifacts

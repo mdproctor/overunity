@@ -1,14 +1,10 @@
 #!/bin/bash
-# CI progress updater — writes to a GitHub Gist (no git history pollution).
-#
-# Parallel-safe: any phase can write to its own gist file (phase-<name>.json)
-# to avoid contention. The finish command merges all phase files into the
-# main progress.json before archiving to history.
+# CI progress updater — writes build phase status to the dashboard backend.
 #
 # Usage:
-#   update-progress.sh phase-file <name> <status> [logfile]  Write to own file (parallel-safe)
-#   update-progress.sh phase <name> <status> [logfile]       Update progress.json directly (sequential only)
-#   update-progress.sh finish <conclusion>                   Merge phase files + archive to history
+#   update-progress.sh phase-update <name> <status> [logfile] [started]  Write phase (parallel-safe)
+#   update-progress.sh phase-batch <json>                                Batch phase updates
+#   update-progress.sh finish <conclusion>                               Merge + archive to history
 #
 # The init step is inlined in the workflow (before checkout).
 
@@ -145,7 +141,7 @@ print(json.dumps(stats))
 }
 
 case "${1:-}" in
-  phase-file)
+  phase-update)
     NAME="${2:?phase name required}"
     STATUS="${3:?status required}"
     LOGFILE="${4:-}"
@@ -209,51 +205,26 @@ print(json.dumps(data, indent=2))
     fi
     ;;
 
-  phase)
-    NAME="${2:?phase name required}"
-    STATUS="${3:?status required}"
-    LOGFILE="${4:-}"
-    STARTED_AT="${5:-}"
-    NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  phase-batch)
+    BATCH_JSON="${2:?json array required}"
 
-    STATS='{}'
-    if [ -n "$LOGFILE" ] && [ -f "$LOGFILE" ]; then
-      STATS=$(parse_build_stats "$LOGFILE")
-    fi
+    dashboard_write_phases "$BATCH_JSON"
 
-    CURRENT=$(fetch_progress)
-    UPDATED=$(python3 -c "
+    RUN_ID="${GITHUB_RUN_ID:-0}"
+    python3 -c "
 import json, sys
-from datetime import datetime, timezone
-data = json.loads(sys.stdin.read())
-stats = json.loads('''$STATS''')
-if data.get('current'):
-    for p in data['current']['phases']:
-        if p['name'].lower() == '$NAME'.lower():
-            p['status'] = '$STATUS'
-            p['_written_at'] = '$NOW'
-            if '$STATUS' == 'in_progress':
-                if '$STARTED_AT':
-                    p['started'] = '$STARTED_AT'
-                else:
-                    p.setdefault('started', '$NOW')
-            elif '$STATUS' in ('success', 'failure', 'skipped'):
-                if '$STARTED_AT':
-                    p['started'] = '$STARTED_AT'
-                else:
-                    p.setdefault('started', '$NOW')
-                p['ended'] = '$NOW'
-                if 'started' in p:
-                    s = datetime.fromisoformat(p['started'].replace('Z','+00:00'))
-                    e = datetime.fromisoformat('$NOW'.replace('Z','+00:00'))
-                    p['duration_s'] = int((e - s).total_seconds())
-                if stats:
-                    p.update(stats)
-            break
-    data['current']['_written_at'] = '$NOW'
-print(json.dumps(data, indent=2))
-" <<< "$CURRENT")
-    update_progress "$UPDATED"
+for phase in json.loads(sys.argv[1]):
+    status = phase.get('status', '')
+    name = phase.get('name', '')
+    event_type = ''
+    if status == 'in_progress': event_type = 'phase.started'
+    elif status == 'success': event_type = 'phase.success'
+    elif status == 'failure': event_type = 'phase.failure'
+    if event_type and name:
+        print(f'{event_type}|{{\"phase\":\"{name}\",\"run_id\":{sys.argv[2]}}}')
+" "$BATCH_JSON" "$RUN_ID" | while IFS='|' read -r evt_type evt_data; do
+      events_emit "$evt_type" "$evt_data" 2>/dev/null || true
+    done
     ;;
 
   finish)
@@ -264,33 +235,13 @@ print(json.dumps(data, indent=2))
     fetch_progress > "$TMPDIR/progress.json"
     RUN_ID=$(python3 -c "import json; print(json.load(open('$TMPDIR/progress.json')).get('current',{}).get('run_id',''))" 2>/dev/null || echo "")
 
-    SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-    mkdir -p "$TMPDIR/phases"
-    if [ -n "$RUN_ID" ]; then
-      while IFS= read -r phase_display_name; do
-        [ -z "$phase_display_name" ] && continue
-        phase_name=$(echo "$phase_display_name" | tr ' :+/()' '------' | tr '[:upper:]' '[:lower:]')
-        dashboard_read_phase "phase-${RUN_ID}-${phase_name}" > "$TMPDIR/phases/${phase_name}.json" 2>/dev/null || echo "{}" > "$TMPDIR/phases/${phase_name}.json"
-      done < <(pipeline_phases)
-    fi
-
     python3 -c "
-import json, os, glob
+import json
 from datetime import datetime, timedelta, timezone
 
 data = json.load(open('$TMPDIR/progress.json'))
 cur = data.get('current')
 if cur:
-    for f in glob.glob('$TMPDIR/phases/*.json'):
-        try:
-            pd = json.load(open(f))
-            if pd.get('name'):
-                for p in cur.get('phases', []):
-                    if p['name'].lower() == pd['name'].lower():
-                        p.update({k:v for k,v in pd.items() if k not in ('name','updated')})
-                        break
-        except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
-
     started = cur.get('started', '$NOW')
     s = datetime.fromisoformat(started.replace('Z','+00:00'))
     e = datetime.fromisoformat('$NOW'.replace('Z','+00:00'))

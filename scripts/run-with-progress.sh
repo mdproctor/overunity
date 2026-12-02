@@ -2,8 +2,7 @@
 # Run a build command with dashboard updates and self-healing.
 #
 # Usage:
-#   run-with-progress.sh <phase-name> <build-command...>             Sequential
-#   run-with-progress.sh --parallel <phase-name> <build-command...>  Parallel-safe
+#   run-with-progress.sh <phase-name> <build-command...>
 #
 # ══════════════════════════════════════════════════════════════════════
 # SELF-HEALING REGISTRY
@@ -142,12 +141,6 @@ if [ -n "${OVERUNITY_BUILD_PROVIDER:-}" ] && [ -f "$SCRIPTS_DIR/providers/$OVERU
   source "$SCRIPTS_DIR/providers/$OVERUNITY_BUILD_PROVIDER/provider.sh"
 fi
 
-MODE="phase"
-if [ "${1:-}" = "--parallel" ]; then
-  MODE="phase-file"
-  shift
-fi
-
 PHASE="$1"
 shift
 LOGFILE="/tmp/phase-$(echo "$PHASE" | tr ' :+/()' '------').log"
@@ -160,7 +153,7 @@ cleanup() {
     wait "$DEBOUNCE_PID" 2>/dev/null || true
   fi
   if [ "$code" -ne 0 ] && [ -z "${FINAL_SENT:-}" ]; then
-    bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" failure "$LOGFILE" "${PHASE_START_ISO:-}" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+    bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" failure "$LOGFILE" "${PHASE_START_ISO:-}" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
   fi
 }
 trap cleanup EXIT
@@ -172,11 +165,11 @@ DEBOUNCE_SECONDS="${OVERUNITY_PHASE_DEBOUNCE:-3}"
 if [ "$DEBOUNCE_SECONDS" -gt 0 ] 2>/dev/null; then
   {
     sleep "$DEBOUNCE_SECONDS"
-    bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" in_progress "" "$PHASE_START_ISO" 2>&1 || true
+    bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" in_progress "" "$PHASE_START_ISO" 2>&1 || true
   } &
   DEBOUNCE_PID=$!
 else
-  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" in_progress 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+  bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" in_progress 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
   DEBOUNCE_PID=""
 fi
 
@@ -371,7 +364,7 @@ if [ "$DISPLAY_MODE" = "dry-run" ]; then
     wait "$DEBOUNCE_PID" 2>/dev/null || true
   fi
   FINAL_SENT=1
-  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" success "$LOGFILE" "$PHASE_START_ISO" 2>&1 || true
+  bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" success "$LOGFILE" "$PHASE_START_ISO" 2>&1 || true
   exit 0
 fi
 
@@ -428,9 +421,9 @@ fi
 
 FINAL_SENT=1
 if [ "$EXIT_CODE" -eq 0 ]; then
-  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" success "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+  bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" success "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
 else
-  bash "$SCRIPTS_DIR/update-progress.sh" "$MODE" "$PHASE" failure "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
+  bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" failure "$LOGFILE" "$PHASE_START_ISO" 2>&1 || echo "::warning::Dashboard update failed for $PHASE"
 fi
 
 exit $EXIT_CODE

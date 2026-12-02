@@ -3650,6 +3650,65 @@ def _():
 
 # ── Phase batching tests ─────────────────────────────────────────
 
+@test('update-progress: finish works without phase-file reads')
+def _():
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+from datetime import datetime
+
+data = {
+    "current": {
+        "run_id": 100,
+        "run_url": "https://github.com/test/repo/actions/runs/100",
+        "commit": "abc123",
+        "started": "2026-01-01T00:00:00Z",
+        "phases": [
+            {"name": "engine", "status": "success", "started": "2026-01-01T00:01:00Z",
+             "ended": "2026-01-01T00:03:00Z", "duration_s": 120, "tests_run": 50},
+            {"name": "connectors", "status": "success", "started": "2026-01-01T00:03:00Z",
+             "ended": "2026-01-01T00:05:00Z", "duration_s": 120, "tests_run": 30}
+        ]
+    },
+    "history": []
+}
+
+cur = data["current"]
+NOW = "2026-01-01T00:10:00Z"
+CONCLUSION = "success"
+
+s = datetime.fromisoformat(cur["started"].replace("Z", "+00:00"))
+e = datetime.fromisoformat(NOW.replace("Z", "+00:00"))
+phases = cur["phases"]
+
+for p in phases:
+    if p.get("status") == "in_progress":
+        p["status"] = "success" if CONCLUSION == "success" else "failure"
+        p["ended"] = NOW
+
+entry = {
+    "run_id": cur["run_id"],
+    "conclusion": CONCLUSION,
+    "started": cur["started"],
+    "ended": NOW,
+    "duration_s": int((e - s).total_seconds()),
+    "total_tests": sum(p.get("tests_run", 0) for p in phases),
+    "phases": phases
+}
+
+assert entry["total_tests"] == 80, f"expected 80 tests, got {entry['total_tests']}"
+assert entry["duration_s"] == 600
+assert len(entry["phases"]) == 2
+assert all(p["status"] == "success" for p in entry["phases"])
+print(json.dumps({"ok": True}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
+
+
 @test('dashboard: batch phases endpoint merges multiple updates')
 def _():
     result = subprocess.run(

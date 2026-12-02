@@ -152,7 +152,7 @@ for repo in $REPOS; do
     BUILD_CMD=$(provider_build_cmd "$repo" "$BF")
   fi
 
-  bash "$SCRIPTS_PATH/run-with-progress.sh" --parallel "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA $BUILD_EXTRA
+  bash "$SCRIPTS_PATH/run-with-progress.sh" "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA $BUILD_EXTRA
 done
 
 TIMING_BUILD_END=$(date +%s)

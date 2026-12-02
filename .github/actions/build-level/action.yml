@@ -242,7 +242,7 @@ runs:
           else
             BUILD_CMD=$(provider_build_cmd "$repo" "$BUILD_FILE")
           fi
-          bash ${{ inputs.scripts-path }}/run-with-progress.sh --parallel "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA ${{ inputs.build-extra }}
+          bash ${{ inputs.scripts-path }}/run-with-progress.sh "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA ${{ inputs.build-extra }}
         done
 
     - name: Collect new artifacts

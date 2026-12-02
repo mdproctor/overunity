@@ -564,7 +564,7 @@ jobs:
               SKIP_FLAG="$(provider_skip_tests_flag)"
             fi
             export OVERUNITY_CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
-            SKIP_VERIFY=true bash .overunity/scripts/run-with-progress.sh --parallel "$LAST_BASE" $BUILD_CMD $SKIP_FLAG ${{ inputs.build_args }}
+            SKIP_VERIFY=true bash .overunity/scripts/run-with-progress.sh "$LAST_BASE" $BUILD_CMD $SKIP_FLAG ${{ inputs.build_args }}
           fi
         timeout-minutes: 20
 
