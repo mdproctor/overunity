@@ -74,6 +74,9 @@ npm install
 #   npx wrangler kv namespace create "DASHBOARD"
 #   Copy the ID into wrangler.toml
 
+# Create the R2 bucket for build history:
+#   npx wrangler r2 bucket create "overunity-dashboard-history"
+
 # Deploy
 npx wrangler deploy
 
@@ -98,8 +101,8 @@ overunity within them, even with 10 builds per day:
 
 The DELETE endpoint was removed entirely. With write-time merge, there
 are no separate phase KV keys to clean up — all phase data lives in
-`current`. The only KV keys are `current` and `history`, both
-overwritten on each build.
+`current`. The only KV key is `current`, overwritten on each build.
+Build history is stored in R2 (1M writes/month free vs KV's 1,000/day).
 
 **2. Cache-first phase writes**
 
