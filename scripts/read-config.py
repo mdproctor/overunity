@@ -63,6 +63,7 @@ def resolve_config(raw):
     events = raw.get('events', {})
     storage = raw.get('storage', {})
     counter = raw.get('counter', {})
+    health = raw.get('health', {})
 
     return {
         'OVERUNITY_ORG': raw.get('org', ''),
@@ -94,6 +95,14 @@ def resolve_config(raw):
         'OVERUNITY_COUNTER_URL': counter.get('url', ''),
         'OVERUNITY_COUNTER_TOKEN_SECRET': counter.get('token-secret', ''),
         'OVERUNITY_PHASE_DEBOUNCE': str(dashboard.get('debounce', '')),
+        'OVERUNITY_HEALTH_WINDOW': str(health.get('window', 7)),
+        'OVERUNITY_HEALTH_WEIGHTS': json.dumps(health.get('weights', {
+            'pass_rate': 0.4, 'heal_effectiveness': 0.25,
+            'time_stability': 0.2, 'flaky_rate': 0.15
+        })),
+        'OVERUNITY_HEALTH_THRESHOLDS': json.dumps(health.get('thresholds', {
+            'green': 80, 'yellow': 60
+        })),
     }
 
 

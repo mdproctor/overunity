@@ -4325,6 +4325,84 @@ def _():
         f'expected < 0.8, got {result["components"]["time_stability"]}'
 
 
+# ── Health config tests ──────────────────────────────────────────
+
+@test('read-config: health defaults when section absent')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test'}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_HEALTH_WINDOW'] == '7'
+    assert json.loads(config['OVERUNITY_HEALTH_WEIGHTS']) == {
+        'pass_rate': 0.4, 'heal_effectiveness': 0.25,
+        'time_stability': 0.2, 'flaky_rate': 0.15
+    }
+    assert json.loads(config['OVERUNITY_HEALTH_THRESHOLDS']) == {
+        'green': 80, 'yellow': 60
+    }
+
+
+@test('read-config: health config parsed')
+def _():
+    cfg = {
+        'org': 'test',
+        'health': {
+            'window': 14,
+            'weights': {'pass_rate': 0.5, 'heal_effectiveness': 0.2,
+                        'time_stability': 0.2, 'flaky_rate': 0.1},
+            'thresholds': {'green': 90, 'yellow': 70}
+        }
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(cfg, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_HEALTH_WINDOW'] == '14'
+    assert json.loads(config['OVERUNITY_HEALTH_WEIGHTS']) == {
+        'pass_rate': 0.5, 'heal_effectiveness': 0.2,
+        'time_stability': 0.2, 'flaky_rate': 0.1
+    }
+    assert json.loads(config['OVERUNITY_HEALTH_THRESHOLDS']) == {
+        'green': 90, 'yellow': 70
+    }
+
+
+@test('read-config: partial health config uses defaults for missing keys')
+def _():
+    cfg = {
+        'org': 'test',
+        'health': {'window': 30}
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(cfg, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_HEALTH_WINDOW'] == '30'
+    assert json.loads(config['OVERUNITY_HEALTH_WEIGHTS']) == {
+        'pass_rate': 0.4, 'heal_effectiveness': 0.25,
+        'time_stability': 0.2, 'flaky_rate': 0.15
+    }
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
