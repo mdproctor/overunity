@@ -28,6 +28,10 @@ export default {
         return handleQueryHealStats(url, env);
       }
 
+      if (path === '/storage/health-score' && request.method === 'GET') {
+        return handleQueryHealthScore(url, env);
+      }
+
       return new Response('Not found', { status: 404, headers: corsHeaders() });
     } catch (e) {
       return jsonResponse({ error: e.message }, 500);
@@ -176,6 +180,121 @@ async function handleQueryHealStats(url, env) {
   });
 
   return jsonResponse(result);
+}
+
+async function handleQueryHealthScore(url, env) {
+  const windowDays = parseInt(url.searchParams.get('window_days') || '7');
+  const doubleWindow = windowDays * 2;
+  const since = new Date(Date.now() - doubleWindow * 86400000).toISOString();
+  const midpoint = new Date(Date.now() - windowDays * 86400000).toISOString();
+  await ensureTables(env);
+
+  const DEFAULT_WEIGHTS = {
+    pass_rate: 0.4, heal_effectiveness: 0.25,
+    time_stability: 0.2, flaky_rate: 0.15
+  };
+  let weights = DEFAULT_WEIGHTS;
+  const wParam = url.searchParams.get('weights');
+  if (wParam) {
+    try { weights = JSON.parse(wParam); } catch (_) {}
+  }
+
+  const buildsResult = await tursoQuery(env, {
+    sql: `SELECT run_id, conclusion, total_tests, total_failed, total_flaky, duration_s, started FROM builds WHERE started >= ? AND conclusion != 'cancelled' ORDER BY started ASC`,
+    args: [since],
+  });
+
+  const healResult = await tursoQuery(env, {
+    sql: `SELECT run_id, remedy_succeeded FROM heal_events WHERE run_id IN (SELECT run_id FROM builds WHERE started >= ? AND conclusion != 'cancelled')`,
+    args: [since],
+  });
+
+  if (!buildsResult.length) {
+    return jsonResponse({
+      score: null, components: {}, weights, build_count: 0,
+      daily: [], thresholds: { green: 80, yellow: 60 }
+    });
+  }
+
+  const currentBuilds = buildsResult.filter(b => b.started >= midpoint);
+
+  function computeScore(builds, heals) {
+    const totalTests = builds.reduce((s, b) => s + (b.total_tests || 0), 0);
+    const totalFailed = builds.reduce((s, b) => s + (b.total_failed || 0), 0);
+    const totalFlaky = builds.reduce((s, b) => s + (b.total_flaky || 0), 0);
+    const durations = builds.map(b => b.duration_s).filter(d => d != null && d > 0);
+
+    const passRate = totalTests === 0 ? 1.0 : 1.0 - (totalFailed / totalTests);
+    const flakyRate = totalTests === 0 ? 0.0 : totalFlaky / totalTests;
+
+    let healEff = null;
+    if (heals.length > 0) {
+      const succeeded = heals.filter(h => h.remedy_succeeded === 1).length;
+      healEff = succeeded / heals.length;
+    }
+
+    let timeStab = 1.0;
+    if (durations.length >= 2) {
+      const mean = durations.reduce((a, b) => a + b, 0) / durations.length;
+      const variance = durations.reduce((s, d) => s + (d - mean) ** 2, 0) / durations.length;
+      const cv = mean > 0 ? Math.sqrt(variance) / mean : 0;
+      timeStab = 1.0 - Math.min(cv, 1.0);
+    }
+
+    const activeWeights = { ...weights };
+    if (healEff === null) {
+      const redistribute = activeWeights.heal_effectiveness || 0;
+      delete activeWeights.heal_effectiveness;
+      const totalRemaining = Object.values(activeWeights).reduce((a, b) => a + b, 0);
+      if (totalRemaining > 0) {
+        for (const k of Object.keys(activeWeights)) {
+          activeWeights[k] *= (1.0 + redistribute / totalRemaining);
+        }
+      }
+      healEff = 1.0;
+    }
+
+    const components = {
+      pass_rate: Math.round(passRate * 10000) / 10000,
+      heal_effectiveness: Math.round(healEff * 10000) / 10000,
+      time_stability: Math.round(timeStab * 10000) / 10000,
+      flaky_rate: Math.round(flakyRate * 10000) / 10000,
+    };
+
+    const raw = (activeWeights.pass_rate || 0) * passRate
+      + (activeWeights.heal_effectiveness || 0) * healEff
+      + (activeWeights.time_stability || 0) * timeStab
+      + (activeWeights.flaky_rate || 0) * (1 - flakyRate);
+    const score = Math.max(0, Math.min(100, Math.round(100 * raw)));
+
+    return { score, components, build_count: builds.length };
+  }
+
+  const overall = computeScore(currentBuilds.length > 0 ? currentBuilds : buildsResult, healResult);
+
+  const byDate = {};
+  for (const b of buildsResult) {
+    const date = b.started.slice(0, 10);
+    if (!byDate[date]) byDate[date] = [];
+    byDate[date].push(b);
+  }
+  const daily = Object.entries(byDate)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, builds]) => {
+      const runIds = new Set(builds.map(b => b.run_id));
+      const dayHeals = healResult.filter(h => runIds.has(h.run_id));
+      const { score } = computeScore(builds, dayHeals);
+      return { date, score, build_count: builds.length };
+    });
+
+  return jsonResponse({
+    score: overall.score,
+    components: overall.components,
+    weights,
+    build_count: overall.build_count,
+    daily,
+    thresholds: { green: 80, yellow: 60 },
+  });
 }
 
 let tablesCreated = false;

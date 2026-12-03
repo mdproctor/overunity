@@ -4168,6 +4168,163 @@ print(json.dumps({"ok": True}))
     assert data['ok']
 
 
+# ── Health score computation tests ────────────────────────────────
+
+def compute_health_score(builds, heal_events, window_days=7, weights=None):
+    """Pure-Python reference implementation of the health score formula.
+    Mirrors the Turso Worker's handleQueryHealthScore logic."""
+    if weights is None:
+        weights = {'pass_rate': 0.4, 'heal_effectiveness': 0.25,
+                   'time_stability': 0.2, 'flaky_rate': 0.15}
+
+    non_cancelled = [b for b in builds if b.get('conclusion') != 'cancelled']
+    if not non_cancelled:
+        return {'score': None, 'build_count': 0, 'components': {},
+                'weights': weights, 'daily': [],
+                'thresholds': {'green': 80, 'yellow': 60}}
+
+    total_tests = sum(b.get('total_tests', 0) for b in non_cancelled)
+    total_failed = sum(b.get('total_failed', 0) for b in non_cancelled)
+    total_flaky = sum(b.get('total_flaky', 0) for b in non_cancelled)
+    durations = [b['duration_s'] for b in non_cancelled if b.get('duration_s')]
+
+    pass_rate = 1.0 if total_tests == 0 else 1.0 - (total_failed / total_tests)
+    flaky_rate_val = 0.0 if total_tests == 0 else total_flaky / total_tests
+
+    if heal_events:
+        succeeded = sum(1 for h in heal_events if h.get('remedy_succeeded'))
+        heal_eff = succeeded / len(heal_events)
+    else:
+        heal_eff = None
+
+    if len(durations) >= 2:
+        mean_d = sum(durations) / len(durations)
+        variance = sum((d - mean_d) ** 2 for d in durations) / len(durations)
+        cv = (variance ** 0.5) / mean_d if mean_d > 0 else 0
+        time_stab = 1.0 - min(cv, 1.0)
+    elif len(durations) == 1:
+        time_stab = 1.0
+    else:
+        time_stab = 1.0
+
+    active_weights = dict(weights)
+    if heal_eff is None:
+        redistribute = active_weights.pop('heal_effectiveness', 0)
+        total_remaining = sum(active_weights.values())
+        if total_remaining > 0:
+            for k in active_weights:
+                active_weights[k] *= (1.0 + redistribute / total_remaining)
+        heal_eff = 1.0
+
+    components = {
+        'pass_rate': round(pass_rate, 4),
+        'heal_effectiveness': round(heal_eff, 4),
+        'time_stability': round(time_stab, 4),
+        'flaky_rate': round(flaky_rate_val, 4),
+    }
+
+    raw = (active_weights.get('pass_rate', 0) * pass_rate
+           + active_weights.get('heal_effectiveness', 0) * heal_eff
+           + active_weights.get('time_stability', 0) * time_stab
+           + active_weights.get('flaky_rate', 0) * (1 - flaky_rate_val))
+    score = max(0, min(100, round(100 * raw)))
+
+    return {'score': score, 'build_count': len(non_cancelled),
+            'components': components, 'weights': weights,
+            'daily': [], 'thresholds': {'green': 80, 'yellow': 60}}
+
+
+@test('health-score: all-green builds score high')
+def _():
+    builds = [
+        {'conclusion': 'success', 'total_tests': 1000, 'total_failed': 0,
+         'total_flaky': 0, 'duration_s': 300, 'started': '2026-12-01T10:00:00Z'},
+        {'conclusion': 'success', 'total_tests': 1000, 'total_failed': 0,
+         'total_flaky': 0, 'duration_s': 310, 'started': '2026-12-02T10:00:00Z'},
+    ]
+    heals = [{'remedy_succeeded': 1}, {'remedy_succeeded': 1}]
+    result = compute_health_score(builds, heals)
+    assert result['score'] >= 95, f'expected >= 95, got {result["score"]}'
+    assert result['build_count'] == 2
+    assert result['components']['pass_rate'] == 1.0
+
+
+@test('health-score: failures lower the score')
+def _():
+    builds = [
+        {'conclusion': 'failure', 'total_tests': 1000, 'total_failed': 100,
+         'total_flaky': 20, 'duration_s': 300, 'started': '2026-12-01T10:00:00Z'},
+        {'conclusion': 'failure', 'total_tests': 1000, 'total_failed': 150,
+         'total_flaky': 30, 'duration_s': 600, 'started': '2026-12-02T10:00:00Z'},
+    ]
+    result = compute_health_score(builds, [])
+    assert result['score'] < 90, f'expected < 90, got {result["score"]}'
+    assert result['components']['pass_rate'] < 0.9
+
+
+@test('health-score: cancelled builds excluded')
+def _():
+    builds = [
+        {'conclusion': 'success', 'total_tests': 1000, 'total_failed': 0,
+         'total_flaky': 0, 'duration_s': 300, 'started': '2026-12-01T10:00:00Z'},
+        {'conclusion': 'cancelled', 'total_tests': 0, 'total_failed': 0,
+         'total_flaky': 0, 'duration_s': 0, 'started': '2026-12-02T10:00:00Z'},
+    ]
+    result = compute_health_score(builds, [])
+    assert result['build_count'] == 1
+    assert result['components']['pass_rate'] == 1.0
+
+
+@test('health-score: no builds returns null score')
+def _():
+    result = compute_health_score([], [])
+    assert result['score'] is None
+    assert result['build_count'] == 0
+
+
+@test('health-score: no heal events redistributes weight')
+def _():
+    builds = [
+        {'conclusion': 'success', 'total_tests': 1000, 'total_failed': 0,
+         'total_flaky': 0, 'duration_s': 300, 'started': '2026-12-01T10:00:00Z'},
+    ]
+    result = compute_health_score(builds, [])
+    assert result['score'] >= 95, f'expected >= 95, got {result["score"]}'
+
+
+@test('health-score: single build has time_stability 1.0')
+def _():
+    builds = [
+        {'conclusion': 'success', 'total_tests': 500, 'total_failed': 0,
+         'total_flaky': 0, 'duration_s': 300, 'started': '2026-12-01T10:00:00Z'},
+    ]
+    result = compute_health_score(builds, [])
+    assert result['components']['time_stability'] == 1.0
+
+
+@test('health-score: threshold boundaries')
+def _():
+    builds = [
+        {'conclusion': 'success', 'total_tests': 100, 'total_failed': 0,
+         'total_flaky': 0, 'duration_s': 300, 'started': '2026-12-01T10:00:00Z'},
+    ]
+    result = compute_health_score(builds, [])
+    assert result['thresholds'] == {'green': 80, 'yellow': 60}
+
+
+@test('health-score: variable durations lower time_stability')
+def _():
+    builds = [
+        {'conclusion': 'success', 'total_tests': 100, 'total_failed': 0,
+         'total_flaky': 0, 'duration_s': 100, 'started': '2026-12-01T10:00:00Z'},
+        {'conclusion': 'success', 'total_tests': 100, 'total_failed': 0,
+         'total_flaky': 0, 'duration_s': 500, 'started': '2026-12-02T10:00:00Z'},
+    ]
+    result = compute_health_score(builds, [])
+    assert result['components']['time_stability'] < 0.8, \
+        f'expected < 0.8, got {result["components"]["time_stability"]}'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
