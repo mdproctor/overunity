@@ -234,12 +234,15 @@ emit_heal_events() {
     if ! heal_has_repair "$cls"; then
       attempted=false
     fi
-    echo "[HEAL_EVENT] {\"error_class\":\"$cls\",\"detected\":true,\"pattern_matched\":\"$pattern\",\"remedy\":\"$remedy\",\"remedy_attempted\":$attempted,\"detection_ms\":$detect_ms,\"repair_ms\":$repair_ms,\"phase\":\"$phase\",\"run_id\":\"$run_id\"}" >> "$logfile"
+    local safe_pattern
+    safe_pattern=$(echo "$pattern" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    echo "[HEAL_EVENT] {\"error_class\":\"$cls\",\"detected\":true,\"pattern_matched\":\"$safe_pattern\",\"remedy\":\"$remedy\",\"remedy_attempted\":$attempted,\"detection_ms\":$detect_ms,\"repair_ms\":$repair_ms,\"phase\":\"$phase\",\"run_id\":\"$run_id\"}" >> "$logfile"
   done
 }
 
 emit_heal_attempt() {
   local outcome="$1" classes="$2" logfile="$3" phase="$4" run_id="$5"
+  [ -z "$classes" ] && return
   local classes_json
   classes_json=$(echo "$classes" | sed 's/,/","/g')
   echo "[HEAL_ATTEMPT] {\"retry_outcome\":\"$outcome\",\"classes\":[\"$classes_json\"],\"phase\":\"$phase\",\"run_id\":\"$run_id\"}" >> "$logfile"

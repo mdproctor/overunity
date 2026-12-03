@@ -110,6 +110,25 @@ a:hover { text-decoration: underline; }
 .chart-tooltip .ct-value { font-weight: 700; font-size: 12px; }
 .chart-tooltip .ct-meta { color: var(--muted); font-size: 9px; margin-top: 2px; }
 
+.heal-panel { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
+.heal-donut { text-align: center; min-width: 160px; }
+.heal-donut svg { display: block; margin: 0 auto 8px; }
+.heal-donut .hero { font-size: 28px; font-weight: 700; }
+.heal-donut .hero-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.heal-legend { display: flex; gap: 12px; justify-content: center; margin-top: 8px; font-size: 10px; }
+.heal-legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+.heal-legend .hl-healed::before { background: var(--green); }
+.heal-legend .hl-failed::before { background: var(--red); }
+.heal-legend .hl-unknown::before { background: var(--dim); }
+.heal-bars { display: flex; flex-direction: column; gap: 4px; }
+.heal-bar-row { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.heal-bar-label { width: 120px; text-align: right; color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heal-bar-track { flex: 1; height: 14px; background: var(--surface); border-radius: 3px; overflow: hidden; }
+.heal-bar-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
+.heal-bar-value { width: 60px; font-size: 10px; color: var(--muted); }
+.heal-stats { display: flex; gap: 16px; margin-top: 12px; flex-wrap: wrap; }
+@media(max-width:600px){ .heal-panel { grid-template-columns: 1fr; } .heal-donut { margin: 0 auto; } }
+
 .build-actions { display: flex; gap: 6px; margin-left: auto; }
 .build-actions button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--fg); font-size: 10px; font-weight: 600; cursor: pointer; transition: all 0.15s; }
 .build-actions button:hover { background: var(--dim); }
@@ -247,6 +266,11 @@ a:hover { text-decoration: underline; }
 
 <div id="failure-banner" class="failure-banner"></div>
 <div id="current-section"></div>
+
+<div id="heal-panel" class="card" style="display:none">
+  <h2>Self-Healing</h2>
+  <div id="heal-content"></div>
+</div>
 
 <div class="card">
   <h2>Trends</h2>
@@ -758,6 +782,122 @@ function renderCurrent(cur,hist){
   if(_detailName){const saved=_detailName;_detailName=null;showDetail(saved);}
 }
 
+// ── Heal effectiveness panel ─────────────────────────────────────
+function aggregateHealStats(healStatsResp, hist) {
+  const byClass = {};
+  let totalHealed = 0, totalFailed = 0, totalUnknown = 0;
+  let repairMsSum = 0, repairMsCount = 0;
+
+  for (const build of (hist || [])) {
+    if (build.failure_class === 'unknown') totalUnknown++;
+    for (const phase of (build.phases || [])) {
+      const events = phase.heal_events || [];
+      if (events.length > 0) {
+        for (const evt of events) {
+          const cls = evt.error_class;
+          if (!byClass[cls]) byClass[cls] = { total: 0, succeeded: 0 };
+          byClass[cls].total++;
+          if (evt.retry_outcome === 'success') { byClass[cls].succeeded++; totalHealed++; }
+          else { totalFailed++; }
+          if (evt.repair_ms != null) { repairMsSum += evt.repair_ms; repairMsCount++; }
+        }
+      } else {
+        const sh = phase.self_healing;
+        if (sh && sh.result) {
+          for (const cls of (sh.classes || [])) {
+            if (!byClass[cls]) byClass[cls] = { total: 0, succeeded: 0 };
+            byClass[cls].total++;
+            if (sh.result === 'success') { byClass[cls].succeeded++; totalHealed++; }
+            else { totalFailed++; }
+          }
+        }
+      }
+    }
+  }
+
+  if (healStatsResp && Array.isArray(healStatsResp)) {
+    const tursoByClass = {};
+    let tHealed = 0, tFailed = 0;
+    for (const r of healStatsResp) {
+      tursoByClass[r.error_class] = { total: r.total, succeeded: r.repaired };
+      tHealed += r.repaired; tFailed += r.total - r.repaired;
+    }
+    return { byClass: tursoByClass, totalHealed: tHealed, totalFailed: tFailed, totalUnknown, meanRepairMs: repairMsCount > 0 ? Math.round(repairMsSum / repairMsCount) : null };
+  }
+
+  return { byClass, totalHealed, totalFailed, totalUnknown, meanRepairMs: repairMsCount > 0 ? Math.round(repairMsSum / repairMsCount) : null };
+}
+
+function drawDonut(healed, failed, unknown) {
+  const total = healed + failed + unknown;
+  if (total === 0) return '';
+  const r = 54, cx = 64, cy = 64, inner = 36;
+  const segments = [
+    { val: healed, color: 'var(--green)' },
+    { val: failed, color: 'var(--red)' },
+    { val: unknown, color: 'var(--dim)' }
+  ].filter(s => s.val > 0);
+
+  let paths = '', angle = -Math.PI / 2;
+  for (const seg of segments) {
+    const sweep = (seg.val / total) * Math.PI * 2;
+    const large = sweep > Math.PI ? 1 : 0;
+    const x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle);
+    const x2 = cx + r * Math.cos(angle + sweep), y2 = cy + r * Math.sin(angle + sweep);
+    const ix1 = cx + inner * Math.cos(angle + sweep), iy1 = cy + inner * Math.sin(angle + sweep);
+    const ix2 = cx + inner * Math.cos(angle), iy2 = cy + inner * Math.sin(angle);
+    if (segments.length === 1) {
+      paths += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${seg.color}"/><circle cx="${cx}" cy="${cy}" r="${inner}" fill="var(--surface)"/>`;
+    } else {
+      paths += `<path d="M${x1},${y1} A${r},${r} 0 ${large} 1 ${x2},${y2} L${ix1},${iy1} A${inner},${inner} 0 ${large} 0 ${ix2},${iy2} Z" fill="${seg.color}"/>`;
+    }
+    angle += sweep;
+  }
+  const rate = healed + failed > 0 ? Math.round(healed / (healed + failed) * 100) : 0;
+  return `<svg viewBox="0 0 128 128" width="128" height="128">${paths}<text x="${cx}" y="${cy - 4}" text-anchor="middle" fill="var(--text)" font-size="22" font-weight="700" font-family="inherit">${rate}%</text><text x="${cx}" y="${cy + 12}" text-anchor="middle" fill="var(--muted)" font-size="8" font-family="inherit">healed</text></svg>`;
+}
+
+function renderHealPanel(healStatsResp, hist) {
+  const panel = document.getElementById('heal-panel');
+  const el = document.getElementById('heal-content');
+  const stats = aggregateHealStats(healStatsResp, hist);
+  const { byClass, totalHealed, totalFailed, totalUnknown, meanRepairMs } = stats;
+
+  if (totalHealed + totalFailed === 0) { panel.style.display = 'none'; return; }
+  panel.style.display = '';
+
+  const sorted = Object.entries(byClass).sort((a, b) => b[1].total - a[1].total);
+  const maxCount = sorted.length > 0 ? sorted[0][1].total : 1;
+
+  let barsHtml = '';
+  for (const [cls, data] of sorted) {
+    const pct = data.total > 0 ? Math.round(data.succeeded / data.total * 100) : 0;
+    const barW = Math.round(data.total / maxCount * 100);
+    const barColor = pct >= 80 ? 'var(--green)' : pct >= 50 ? 'var(--yellow)' : 'var(--red)';
+    barsHtml += `<div class="heal-bar-row"><span class="heal-bar-label">${esc(cls)}</span><div class="heal-bar-track"><div class="heal-bar-fill" style="width:${barW}%;background:${barColor}"></div></div><span class="heal-bar-value">${data.total} · ${pct}%</span></div>`;
+  }
+
+  el.innerHTML =
+    '<div class="heal-panel">' +
+      '<div class="heal-donut">' +
+        drawDonut(totalHealed, totalFailed, totalUnknown) +
+        '<div class="heal-legend">' +
+          `<span class="hl-healed">${totalHealed} healed</span>` +
+          `<span class="hl-failed">${totalFailed} failed</span>` +
+          (totalUnknown > 0 ? `<span class="hl-unknown">${totalUnknown} unknown</span>` : '') +
+        '</div>' +
+      '</div>' +
+      '<div>' +
+        '<div class="heal-bars">' + barsHtml + '</div>' +
+        '<div class="heal-stats">' +
+          `<div class="stat"><div class="value">${totalHealed + totalFailed}</div><div class="label">Total heals</div></div>` +
+          `<div class="stat"><div class="value">${meanRepairMs != null ? meanRepairMs + 'ms' : '—'}</div><div class="label">Mean repair</div></div>` +
+          `<div class="stat"><div class="value${totalUnknown > 0 ? ' yellow' : ''}">${totalUnknown}</div><div class="label">Undiagnosed</div></div>` +
+        '</div>' +
+      '</div>' +
+    '</div>';
+}
+
 // ── Render stats + charts + history (unchanged logic) ─────────────
 function renderStats(hist){
   const el=document.getElementById('stats');if(!hist?.length){el.innerHTML='';return;}
@@ -786,7 +926,7 @@ function renderCharts(hist){
   el.innerHTML=
     '<div class="chart-card"><h3>Build Duration</h3><div id="ch-dur"></div></div>'+
     '<div class="chart-card"><h3>Test Count</h3><div id="ch-tests"></div></div>'+
-    '<div class="chart-card"><h3>Healing Activity</h3><div id="ch-heal"></div></div>'+
+    '<div class="chart-card"><h3>Heal Rate</h3><div id="ch-heal"></div></div>'+
     '<div class="chart-card"><h3>Flaky Tests</h3><div id="ch-flaky"></div></div>'+
     '<div class="chart-card"><h3>Test Failures</h3><div id="ch-fail"></div></div>';
 
@@ -806,10 +946,28 @@ function renderCharts(hist){
   });
 
   createChart(document.getElementById('ch-heal'),runs,{
-    valueFn:r=>{const sh=r.self_healing||{};return(sh.corrupt_jars_deleted||0)+(sh.corrupt_jandex_deleted||0)+(sh.retries||0);},
-    color:'#f59e0b',
-    tooltipFormat:v=>v+' healing events',
-    dotColorFn:(r,v)=>v>0?'#f59e0b':'#484f58'
+    valueFn:r=>{
+      let healed=0,total=0;
+      for(const p of (r.phases||[])){
+        const evts=p.heal_events||[];
+        if(evts.length>0){
+          total+=evts.length;
+          healed+=evts.filter(e=>e.retry_outcome==='success').length;
+        } else {
+          const sh=p.self_healing;
+          if(sh&&sh.result){
+            const n=(sh.classes||[]).length;
+            total+=n;
+            if(sh.result==='success')healed+=n;
+          }
+        }
+      }
+      return total>0?Math.round(healed/total*100):0;
+    },
+    color:'#22c55e',
+    yFormat:v=>v+'%',
+    tooltipFormat:v=>v+'% heal rate',
+    dotColorFn:(r,v)=>v>=80?'#22c55e':v>=50?'#f59e0b':'#ef4444'
   });
 
   createChart(document.getElementById('ch-flaky'),runs,{
@@ -891,9 +1049,10 @@ function toggleHist(i){
 // ── Refresh ───────────────────────────────────────────────────────
 async function refresh(){
   try{
-    const [r, evResp] = await Promise.all([
+    const [r, evResp, healResp] = await Promise.all([
       timedFetch(WORKER_URL+'/progress'),
-      timedFetch(WORKER_URL+'/events?since='+lastEventTs+'&filter=*').catch(()=>null)
+      timedFetch(WORKER_URL+'/events?since='+lastEventTs+'&filter=*').catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/heal-stats?window_days=30').catch(()=>null)
     ]);
     if(!r.ok)throw new Error('HTTP '+r.status);
     const data=await r.json();
@@ -905,7 +1064,9 @@ async function refresh(){
     // Preserve expanded history items across re-renders
     const openHist=new Set();
     document.querySelectorAll('.history-detail.open').forEach(d=>{const m=d.id.match(/hd-(\d+)/);if(m)openHist.add(parseInt(m[1]));});
-    renderCurrent(data.current,data.history);renderStats(data.history);renderCharts(data.history);renderHistory(data.history);
+    let healData = null;
+    if (healResp && healResp.ok) { try { healData = await healResp.json(); } catch(e) {} }
+    renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderStats(data.history);renderCharts(data.history);renderHistory(data.history);
     openHist.forEach(i=>{const d=document.getElementById('hd-'+i),a=document.getElementById('hx-'+i);if(d){d.classList.add('open');a?.classList.add('open');const h=(window._orderedHistory||data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}});
     openPinnedBuild();
     if (evResp && evResp.ok) {
