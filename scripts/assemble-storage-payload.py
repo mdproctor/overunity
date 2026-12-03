@@ -95,26 +95,32 @@ def assemble(progress_data, finished_time, cancelled=False):
             'test_results': p.get('test_results', []),
         })
 
-        sh = p.get('self_healing', {})
-        if sh and 'result' in sh:
-            classes = sh.get('classes', [])
-            result = sh.get('result', '')
-            for cls in classes:
-                all_heal_events.append({
-                    'phase': p['name'],
-                    'error_class': cls,
-                    'detected': 1,
-                    'remedy': None,
-                    'remedy_attempted': 1,
-                    'remedy_succeeded': 1 if result == 'success' else 0,
-                })
+        phase_heal_events = p.get('heal_events', [])
+        if phase_heal_events:
+            all_heal_events.extend(phase_heal_events)
+        else:
+            sh = p.get('self_healing', {})
+            if sh and 'result' in sh:
+                classes = sh.get('classes', [])
+                result = sh.get('result', '')
+                for cls in classes:
+                    all_heal_events.append({
+                        'phase': p['name'],
+                        'error_class': cls,
+                        'detected': 1,
+                        'remedy': None,
+                        'remedy_attempted': 1,
+                        'remedy_succeeded': 1 if result == 'success' else 0,
+                    })
 
     dominant_fc = None
     if failure_classes:
         dominant_fc = max(failure_classes, key=failure_classes.get)
 
     test_pass_rate = 1.0 if total_tests == 0 else 1.0 - (total_failed / total_tests)
-    heals_succeeded = sum(1 for h in all_heal_events if h['remedy_succeeded'])
+    heals_succeeded = sum(1 for h in all_heal_events
+                          if h.get('remedy_succeeded', 0) == 1
+                          or h.get('retry_outcome') == 'success')
     total_heals = len(all_heal_events)
     heal_success_rate = 1.0 if total_heals == 0 else heals_succeeded / total_heals
     no_infra_failures = 0.0 if any(

@@ -2903,6 +2903,81 @@ def _():
     assert payload.get('total_flaky') == 1
 
 
+@test('assemble-payload: uses structured heal_events when present')
+def _():
+    progress = {
+        'current': {
+            'run_id': 42, 'run_url': 'test', 'commit': 'abc',
+            'started': '2026-12-01T10:00:00Z', 'repo': 'test/repo', 'branch': 'main',
+            'phases': [{
+                'name': 'engine', 'status': 'success', 'duration_s': 120,
+                'tests_run': 100, 'tests_failed': 0, 'tests_skipped': 0, 'tests_flaky': 0,
+                'failure_class': 'infra_healed',
+                'heal_events': [
+                    {'error_class': 'corrupt_jar', 'detected': True,
+                     'pattern_matched': 'Unexpected end of ZLIB',
+                     'remedy': 'delete_corrupt_jars', 'remedy_attempted': True,
+                     'detection_ms': 0, 'repair_ms': 200,
+                     'phase': 'engine', 'run_id': '42', 'retry_outcome': 'success'}
+                ]
+            }]
+        }
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        json.dump(progress, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            ['python3', ASSEMBLE_PAYLOAD, '--progress', path,
+             '--finished', '2026-12-01T10:02:00Z'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        payload = json.loads(result.stdout)
+        assert len(payload['heal_events']) == 1
+        evt = payload['heal_events'][0]
+        assert evt['error_class'] == 'corrupt_jar'
+        assert evt['pattern_matched'] == 'Unexpected end of ZLIB'
+        assert evt['remedy'] == 'delete_corrupt_jars'
+        assert evt['detection_ms'] == 0
+        assert evt['retry_outcome'] == 'success'
+    finally:
+        os.unlink(path)
+
+
+@test('assemble-payload: falls back to self_healing when heal_events absent')
+def _():
+    progress = {
+        'current': {
+            'run_id': 42, 'run_url': 'test', 'commit': 'abc',
+            'started': '2026-12-01T10:00:00Z', 'repo': 'test/repo', 'branch': 'main',
+            'phases': [{
+                'name': 'engine', 'status': 'success', 'duration_s': 120,
+                'tests_run': 100, 'tests_failed': 0, 'tests_skipped': 0, 'tests_flaky': 0,
+                'self_healing': {
+                    'result': 'success',
+                    'classes': ['corrupt_jar']
+                }
+            }]
+        }
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        json.dump(progress, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            ['python3', ASSEMBLE_PAYLOAD, '--progress', path,
+             '--finished', '2026-12-01T10:02:00Z'],
+            capture_output=True, text=True
+        )
+        payload = json.loads(result.stdout)
+        assert len(payload['heal_events']) == 1
+        assert payload['heal_events'][0]['error_class'] == 'corrupt_jar'
+        assert payload['heal_events'][0]['remedy_succeeded'] == 1
+    finally:
+        os.unlink(path)
+
+
 NPM_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'npm', 'provider.sh')
 GRADLE_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'gradle', 'provider.sh')
 RUST_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'rust', 'provider.sh')
