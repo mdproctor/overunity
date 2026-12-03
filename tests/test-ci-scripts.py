@@ -1460,6 +1460,26 @@ def parse_stats_from_log(log_text):
             stats['timing_breakdown'] = timing
     except Exception: pass
 
+    try:
+        heal_events = []
+        for m in _re.finditer(r'\[HEAL_EVENT\]\s+(\{.*\})', log):
+            try:
+                heal_events.append(json.loads(m.group(1)))
+            except (json.JSONDecodeError, ValueError):
+                pass
+        attempt_match = _re.search(r'\[HEAL_ATTEMPT\]\s+(\{.*\})', log)
+        if attempt_match:
+            try:
+                attempt = json.loads(attempt_match.group(1))
+                retry_outcome = attempt.get('retry_outcome', 'unknown')
+                for evt in heal_events:
+                    evt['retry_outcome'] = retry_outcome
+            except (json.JSONDecodeError, ValueError):
+                pass
+        if heal_events:
+            stats['heal_events'] = heal_events
+    except Exception: pass
+
     return stats
 
 
@@ -1495,6 +1515,62 @@ def _():
 def _():
     stats = parse_stats_from_log('[FAILURE_CLASS] timeout\n')
     assert stats.get('failure_class') == 'timeout', f'expected timeout, got {stats}'
+
+
+# ── Heal telemetry tests ─────────────────────────────────────────
+
+@test('heal-telemetry: single heal event parsed from log')
+def _():
+    log = (
+        '[HEAL_EVENT] {"error_class":"corrupt_jar","detected":true,"pattern_matched":"Unexpected end of ZLIB","remedy":"delete_corrupt_jars","remedy_attempted":true,"detection_ms":0,"repair_ms":200,"phase":"engine","run_id":"999"}\n'
+        '[HEAL_ATTEMPT] {"retry_outcome":"success","classes":["corrupt_jar"],"phase":"engine","run_id":"999"}\n'
+    )
+    stats = parse_stats_from_log(log)
+    assert 'heal_events' in stats, f'missing heal_events in {stats}'
+    assert len(stats['heal_events']) == 1
+    evt = stats['heal_events'][0]
+    assert evt['error_class'] == 'corrupt_jar'
+    assert evt['detected'] == True
+    assert evt['pattern_matched'] == 'Unexpected end of ZLIB'
+    assert evt['remedy'] == 'delete_corrupt_jars'
+    assert evt['remedy_attempted'] == True
+    assert evt['detection_ms'] == 0
+    assert evt['repair_ms'] == 200
+    assert evt['retry_outcome'] == 'success'
+
+
+@test('heal-telemetry: multi-class heal events share retry outcome')
+def _():
+    log = (
+        '[HEAL_EVENT] {"error_class":"corrupt_jar","detected":true,"pattern_matched":"Unexpected end of ZLIB","remedy":"delete_corrupt_jars","remedy_attempted":true,"detection_ms":0,"repair_ms":500,"phase":"engine","run_id":"999"}\n'
+        '[HEAL_EVENT] {"error_class":"cdn_resolution","detected":true,"pattern_matched":"Could not find artifact","remedy":"clear_resolution_cache","remedy_attempted":true,"detection_ms":0,"repair_ms":500,"phase":"engine","run_id":"999"}\n'
+        '[HEAL_ATTEMPT] {"retry_outcome":"failure","classes":["corrupt_jar","cdn_resolution"],"phase":"engine","run_id":"999"}\n'
+    )
+    stats = parse_stats_from_log(log)
+    assert len(stats['heal_events']) == 2
+    assert stats['heal_events'][0]['retry_outcome'] == 'failure'
+    assert stats['heal_events'][1]['retry_outcome'] == 'failure'
+    assert stats['heal_events'][0]['error_class'] == 'corrupt_jar'
+    assert stats['heal_events'][1]['error_class'] == 'cdn_resolution'
+
+
+@test('heal-telemetry: no-remedy class has remedy_attempted false')
+def _():
+    log = (
+        '[HEAL_EVENT] {"error_class":"runner_preemption","detected":true,"pattern_matched":"The runner has received a shutdown signal","remedy":"none","remedy_attempted":false,"detection_ms":0,"repair_ms":0,"phase":"platform","run_id":"999"}\n'
+        '[HEAL_ATTEMPT] {"retry_outcome":"failure","classes":["runner_preemption"],"phase":"platform","run_id":"999"}\n'
+    )
+    stats = parse_stats_from_log(log)
+    assert len(stats['heal_events']) == 1
+    evt = stats['heal_events'][0]
+    assert evt['remedy_attempted'] == False
+    assert evt['remedy'] == 'none'
+
+
+@test('heal-telemetry: no heal events in log produces no heal_events key')
+def _():
+    stats = parse_stats_from_log('[FAILURE_CLASS] code_failure\n')
+    assert 'heal_events' not in stats, f'unexpected heal_events: {stats}'
 
 
 @test('failure-taxonomy: unknown class parsed from log')

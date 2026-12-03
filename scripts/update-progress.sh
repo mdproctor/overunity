@@ -136,6 +136,26 @@ try:
         stats['timing_breakdown'] = timing
 except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
 
+try:
+    heal_events = []
+    for m in re.finditer(r'\[HEAL_EVENT\]\s+(\{.*\})', log):
+        try:
+            heal_events.append(json.loads(m.group(1)))
+        except (json.JSONDecodeError, ValueError):
+            pass
+    attempt_match = re.search(r'\[HEAL_ATTEMPT\]\s+(\{.*\})', log)
+    if attempt_match:
+        try:
+            attempt = json.loads(attempt_match.group(1))
+            retry_outcome = attempt.get('retry_outcome', 'unknown')
+            for evt in heal_events:
+                evt['retry_outcome'] = retry_outcome
+        except (json.JSONDecodeError, ValueError):
+            pass
+    if heal_events:
+        stats['heal_events'] = heal_events
+except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
+
 print(json.dumps(stats))
 " || echo '{}'
 }
