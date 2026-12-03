@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#555"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="720" height="400" fill="#fafafa" rx="8"/>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#222">PR Annotation Data Flow</text>
+
+  <!-- Build levels box -->
+  <rect x="30" y="55" width="140" height="90" rx="6" fill="#e8f0fe" stroke="#4285f4" stroke-width="1.5"/>
+  <text x="100" y="78" text-anchor="middle" font-weight="600" fill="#1a56db">Build Levels</text>
+  <text x="100" y="96" text-anchor="middle" fill="#444" font-size="11">test results</text>
+  <text x="100" y="111" text-anchor="middle" fill="#444" font-size="11">heal events</text>
+  <text x="100" y="126" text-anchor="middle" fill="#444" font-size="11">failure classes</text>
+
+  <!-- Dashboard progress -->
+  <rect x="220" y="55" width="140" height="90" rx="6" fill="#fef3e0" stroke="#f9a825" stroke-width="1.5"/>
+  <text x="290" y="78" text-anchor="middle" font-weight="600" fill="#e65100">Dashboard</text>
+  <text x="290" y="96" text-anchor="middle" fill="#444" font-size="11">progress.json</text>
+  <text x="290" y="111" text-anchor="middle" fill="#444" font-size="11">per-phase stats</text>
+  <text x="290" y="126" text-anchor="middle" fill="#444" font-size="11">timing breakdown</text>
+
+  <!-- Assemble payload -->
+  <rect x="410" y="55" width="140" height="90" rx="6" fill="#e8f5e9" stroke="#43a047" stroke-width="1.5"/>
+  <text x="480" y="75" text-anchor="middle" font-weight="600" fill="#2e7d32">assemble-</text>
+  <text x="480" y="91" text-anchor="middle" font-weight="600" fill="#2e7d32">storage-payload</text>
+  <text x="480" y="112" text-anchor="middle" fill="#444" font-size="11">health_score</text>
+  <text x="480" y="127" text-anchor="middle" fill="#444" font-size="11">aggregated totals</text>
+
+  <!-- Arrows top row -->
+  <line x1="170" y1="100" x2="218" y2="100" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="360" y1="100" x2="408" y2="100" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- storage-payload.json file -->
+  <rect x="570" y="55" width="120" height="90" rx="6" fill="#fff" stroke="#888" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <text x="630" y="85" text-anchor="middle" fill="#444" font-size="11">storage-</text>
+  <text x="630" y="100" text-anchor="middle" fill="#444" font-size="11">payload.json</text>
+  <text x="630" y="120" text-anchor="middle" fill="#888" font-size="10">/tmp/</text>
+
+  <line x1="550" y1="100" x2="568" y2="100" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- annotate-pr.sh box (central) -->
+  <rect x="250" y="195" width="220" height="100" rx="8" fill="#f3e5f5" stroke="#8e24aa" stroke-width="2"/>
+  <text x="360" y="225" text-anchor="middle" font-weight="700" fill="#6a1b9a" font-size="14">annotate-pr.sh</text>
+  <text x="360" y="248" text-anchor="middle" fill="#444" font-size="11">render_comment()</text>
+  <text x="360" y="264" text-anchor="middle" fill="#444" font-size="11">build_check_run_payload()</text>
+  <text x="360" y="280" text-anchor="middle" fill="#888" font-size="10">idempotent update on re-run</text>
+
+  <!-- Arrow from payload to annotate -->
+  <line x1="630" y1="147" x2="630" y2="245" stroke="#555" stroke-width="1.5"/>
+  <line x1="630" y1="245" x2="472" y2="245" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- PR context input -->
+  <rect x="30" y="210" width="160" height="70" rx="6" fill="#e0f2f1" stroke="#00897b" stroke-width="1.5"/>
+  <text x="110" y="233" text-anchor="middle" font-weight="600" fill="#00695c">PR Context</text>
+  <text x="110" y="252" text-anchor="middle" fill="#444" font-size="11">auto-detect event</text>
+  <text x="110" y="267" text-anchor="middle" fill="#444" font-size="11">OR input override</text>
+
+  <line x1="190" y1="245" x2="248" y2="245" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Output: PR Comment -->
+  <rect x="120" y="340" width="180" height="50" rx="6" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.5"/>
+  <text x="210" y="363" text-anchor="middle" font-weight="600" fill="#e65100">PR Comment</text>
+  <text x="210" y="378" text-anchor="middle" fill="#444" font-size="10">collapsible details + marker</text>
+
+  <!-- Output: Check Run -->
+  <rect x="420" y="340" width="180" height="50" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.5"/>
+  <text x="510" y="363" text-anchor="middle" font-weight="600" fill="#0d47a1">Check Run</text>
+  <text x="510" y="378" text-anchor="middle" fill="#444" font-size="10">summary + annotations</text>
+
+  <!-- Arrows to outputs -->
+  <line x1="310" y1="295" x2="230" y2="338" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="410" y1="295" x2="490" y2="338" stroke="#555" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- GitHub icons -->
+  <text x="210" y="332" text-anchor="middle" fill="#888" font-size="10">gh pr comment</text>
+  <text x="510" y="332" text-anchor="middle" fill="#888" font-size="10">Checks API</text>
+</svg>
