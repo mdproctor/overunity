@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" font-family="SF Mono, Cascadia Code, monospace" font-size="11">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="none" stroke="#7d8590" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect width="720" height="280" rx="8" fill="#0d1117"/>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700">Heal Telemetry Data Flow</text>
+
+  <!-- Stage 1: Emit -->
+  <rect x="20" y="50" width="150" height="80" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="95" y="72" text-anchor="middle" fill="#7d8590" font-size="9" font-weight="600">EMIT</text>
+  <text x="95" y="90" text-anchor="middle" fill="#e6edf3" font-size="10">run-with-progress.sh</text>
+  <text x="95" y="106" text-anchor="middle" fill="#f59e0b" font-size="9">[HEAL_EVENT] {json}</text>
+  <text x="95" y="120" text-anchor="middle" fill="#f59e0b" font-size="9">[HEAL_ATTEMPT] {json}</text>
+
+  <!-- Arrow 1 -->
+  <line x1="170" y1="90" x2="210" y2="90" stroke="#7d8590" stroke-width="1.2" marker-end="url(#arr)"/>
+
+  <!-- Stage 2: Parse -->
+  <rect x="215" y="50" width="150" height="80" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="290" y="72" text-anchor="middle" fill="#7d8590" font-size="9" font-weight="600">PARSE</text>
+  <text x="290" y="90" text-anchor="middle" fill="#e6edf3" font-size="10">update-progress.sh</text>
+  <text x="290" y="106" text-anchor="middle" fill="#22c55e" font-size="9">parse_build_stats()</text>
+  <text x="290" y="120" text-anchor="middle" fill="#7d8590" font-size="9">→ phase.heal_events[]</text>
+
+  <!-- Arrow 2 -->
+  <line x1="365" y1="90" x2="405" y2="90" stroke="#7d8590" stroke-width="1.2" marker-end="url(#arr)"/>
+
+  <!-- Stage 3: Assemble -->
+  <rect x="410" y="50" width="150" height="80" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="485" y="72" text-anchor="middle" fill="#7d8590" font-size="9" font-weight="600">ASSEMBLE</text>
+  <text x="485" y="90" text-anchor="middle" fill="#e6edf3" font-size="10">assemble-storage-</text>
+  <text x="485" y="104" text-anchor="middle" fill="#e6edf3" font-size="10">payload.py</text>
+  <text x="485" y="120" text-anchor="middle" fill="#7d8590" font-size="9">→ payload.heal_events[]</text>
+
+  <!-- Arrow 3 -->
+  <line x1="560" y1="90" x2="590" y2="90" stroke="#7d8590" stroke-width="1.2" marker-end="url(#arr)"/>
+
+  <!-- Stage 4: Store/Render -->
+  <rect x="595" y="50" width="110" height="80" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="650" y="72" text-anchor="middle" fill="#7d8590" font-size="9" font-weight="600">STORE</text>
+  <text x="650" y="90" text-anchor="middle" fill="#e6edf3" font-size="10">Turso Worker</text>
+  <text x="650" y="106" text-anchor="middle" fill="#3b82f6" font-size="9">heal_events table</text>
+  <text x="650" y="120" text-anchor="middle" fill="#3b82f6" font-size="9">/heal-stats API</text>
+
+  <!-- Dashboard panel -->
+  <rect x="215" y="165" width="490" height="95" rx="6" fill="#161b22" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="460" y="187" text-anchor="middle" fill="#22c55e" font-size="9" font-weight="600">DASHBOARD — HEAL EFFECTIVENESS PANEL</text>
+
+  <!-- Donut placeholder -->
+  <circle cx="290" cy="230" r="22" fill="none" stroke="#22c55e" stroke-width="8" stroke-dasharray="100 38"/>
+  <circle cx="290" cy="230" r="22" fill="none" stroke="#ef4444" stroke-width="8" stroke-dasharray="10 128" stroke-dashoffset="-100"/>
+  <text x="290" y="234" text-anchor="middle" fill="#e6edf3" font-size="10" font-weight="700">92%</text>
+
+  <!-- Bar placeholders -->
+  <rect x="345" y="205" width="120" height="10" rx="2" fill="#22c55e" opacity="0.7"/>
+  <text x="470" y="214" fill="#7d8590" font-size="8">corrupt_jar 95%</text>
+  <rect x="345" y="220" width="96" height="10" rx="2" fill="#22c55e" opacity="0.7"/>
+  <text x="446" y="229" fill="#7d8590" font-size="8">network 80%</text>
+  <rect x="345" y="235" width="72" height="10" rx="2" fill="#f59e0b" opacity="0.7"/>
+  <text x="422" y="244" fill="#7d8590" font-size="8">oom 60%</text>
+
+  <!-- Stats -->
+  <text x="560" y="214" fill="#e6edf3" font-size="11" font-weight="700">50</text>
+  <text x="560" y="226" fill="#7d8590" font-size="8">total heals</text>
+  <text x="640" y="214" fill="#e6edf3" font-size="11" font-weight="700">340ms</text>
+  <text x="640" y="226" fill="#7d8590" font-size="8">mean repair</text>
+
+  <!-- Arrows to dashboard -->
+  <path d="M650,130 L650,160" stroke="#7d8590" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <text x="660" y="150" fill="#7d8590" font-size="8">Turso</text>
+  <path d="M290,130 L290,160" stroke="#7d8590" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <text x="300" y="150" fill="#7d8590" font-size="8">fallback</text>
+</svg>

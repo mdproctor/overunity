@@ -21,3 +21,4 @@
 | [2026-12-02-mdp08-phase-batching.md](2026-12-02-mdp08-phase-batching.md) | 2026-12-02 | Client-side phase batching — collapsed N Worker invocations per level to one, removed dead code paths, finished epic #69 |
 | [2026-12-03-mdp09-cancelled-build-recovery.md](2026-12-03-mdp09-cancelled-build-recovery.md) | 2026-12-03 | Cancelled builds lost all storage, dashboard, and counter data — fixed by removing cancellation guards from finalize and adding cancelled as a third conclusion value |
 | [2026-12-03-mdp10-pr-annotations.md](2026-12-03-mdp10-pr-annotations.md) | 2026-12-03 | PR annotations — enriched comments and Check Runs from build data on pull requests |
+| [2026-12-03-mdp11-heal-telemetry-and-panel.md](2026-12-03-mdp11-heal-telemetry-and-panel.md) | 2026-12-03 | Structured heal telemetry records and dashboard effectiveness panel |
