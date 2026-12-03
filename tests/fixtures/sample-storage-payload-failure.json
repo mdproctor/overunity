@@ -1,0 +1,82 @@
+{
+  "run_id": 12345,
+  "repo": "myorg/myrepo",
+  "commit": "abc1234def5678",
+  "branch": "feature-branch",
+  "started": "2026-12-03T10:00:00Z",
+  "finished": "2026-12-03T10:04:32Z",
+  "duration_s": 272,
+  "conclusion": "failure",
+  "build_mode": "full",
+  "failure_class": "test_failure",
+  "total_tests": 42,
+  "total_failed": 2,
+  "total_flaky": 1,
+  "total_heals": 1,
+  "health_score": 0.920,
+  "queue_time": null,
+  "setup_time": null,
+  "build_time": 130,
+  "test_time": 142,
+  "artifact_time": null,
+  "phases": [
+    {
+      "name": "platform",
+      "level": 0,
+      "status": "success",
+      "duration_s": 90,
+      "failure_class": null,
+      "tests_run": 20,
+      "tests_failed": 0,
+      "tests_flaky": 0,
+      "tests_skipped": 1,
+      "build_time": 45,
+      "test_time": 45,
+      "failed_tests": [],
+      "flaky_tests": [],
+      "test_results": []
+    },
+    {
+      "name": "core-engine",
+      "level": 1,
+      "status": "failure",
+      "duration_s": 100,
+      "failure_class": "test_failure",
+      "tests_run": 15,
+      "tests_failed": 2,
+      "tests_flaky": 1,
+      "tests_skipped": 0,
+      "build_time": 50,
+      "test_time": 50,
+      "failed_tests": ["com.example.FooTest#testBar", "com.example.BazTest#testQux"],
+      "flaky_tests": ["com.example.FooTest#testBar"],
+      "test_results": []
+    },
+    {
+      "name": "api-gateway",
+      "level": 2,
+      "status": "success",
+      "duration_s": 82,
+      "failure_class": null,
+      "tests_run": 7,
+      "tests_failed": 0,
+      "tests_flaky": 0,
+      "tests_skipped": 0,
+      "build_time": 35,
+      "test_time": 47,
+      "failed_tests": [],
+      "flaky_tests": [],
+      "test_results": []
+    }
+  ],
+  "heal_events": [
+    {
+      "phase": "platform",
+      "error_class": "corrupt_jar",
+      "detected": 1,
+      "remedy": null,
+      "remedy_attempted": 1,
+      "remedy_succeeded": 1
+    }
+  ]
+}

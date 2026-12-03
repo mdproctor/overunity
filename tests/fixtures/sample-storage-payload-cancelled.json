@@ -1,0 +1,41 @@
+{
+  "run_id": 12347,
+  "repo": "myorg/myrepo",
+  "commit": "ccc1234def5678",
+  "branch": "feature-branch",
+  "started": "2026-12-03T12:00:00Z",
+  "finished": "2026-12-03T12:02:00Z",
+  "duration_s": 120,
+  "conclusion": "cancelled",
+  "build_mode": "full",
+  "failure_class": null,
+  "total_tests": 10,
+  "total_failed": 0,
+  "total_flaky": 0,
+  "total_heals": 0,
+  "health_score": 1.000,
+  "queue_time": null,
+  "setup_time": null,
+  "build_time": 60,
+  "test_time": 60,
+  "artifact_time": null,
+  "phases": [
+    {
+      "name": "platform",
+      "level": 0,
+      "status": "cancelled",
+      "duration_s": 120,
+      "failure_class": null,
+      "tests_run": 10,
+      "tests_failed": 0,
+      "tests_flaky": 0,
+      "tests_skipped": 0,
+      "build_time": 60,
+      "test_time": 60,
+      "failed_tests": [],
+      "flaky_tests": [],
+      "test_results": []
+    }
+  ],
+  "heal_events": []
+}

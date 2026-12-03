@@ -43,6 +43,10 @@ on:
         description: "Auto-retry counter (0 = first attempt, max 2 retries)"
         type: number
         default: 0
+      pr_number:
+        description: "PR number for annotations (auto-detected from PR triggers, manual override for push triggers)"
+        type: string
+        default: ''
     secrets:
       DASHBOARD_TOKEN:
         required: false
@@ -111,6 +115,10 @@ on:
         description: "Auto-retry counter (0 = first attempt, max 2 retries)"
         type: number
         default: 0
+      pr_number:
+        description: "PR number for annotations (manual override)"
+        type: string
+        default: ''
 
 concurrency:
   group: overunity-${{ github.repository }}-${{ inputs.build_mode }}
@@ -120,6 +128,8 @@ permissions:
   contents: write
   packages: read
   actions: write
+  pull-requests: write
+  checks: write
 
 env:
   RESUME_FROM: ${{ inputs.resume_from }}
@@ -1421,6 +1431,24 @@ jobs:
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Resolve PR number
+        id: pr
+        if: always()
+        run: |
+          PR="${{ inputs.pr_number }}"
+          if [ -z "$PR" ]; then
+            PR="${{ github.event.pull_request.number }}"
+          fi
+          echo "number=${PR}" >> "$GITHUB_OUTPUT"
+      - name: Annotate PR
+        if: always() && steps.pr.outputs.number != ''
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          STORAGE_PAYLOAD: /tmp/storage-payload.json
+          OVERUNITY_STORAGE_BACKEND: ${{ needs.read-config.outputs.storage-backend }}
+          CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+        run: bash .overunity/scripts/annotate-pr.sh
+        continue-on-error: true
       - name: Auto-retry on transient failure
         if: steps.result.outputs.build_ok != 'true' && steps.result.outputs.cancelled != 'true' && inputs.retry_count < 2
         env:
