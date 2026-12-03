@@ -15,6 +15,7 @@ source "scripts/backends/storage/${OVERUNITY_STORAGE_BACKEND}/backend.sh"
 | `storage_query_builds` | `since limit` | JSON array to stdout | Historical build list |
 | `storage_query_flaky_tests` | `window_days` | JSON array to stdout | Flaky test rankings |
 | `storage_query_heal_stats` | `window_days` | JSON array to stdout | Healing effectiveness |
+| `storage_query_health_score` | `window_days [weights_json]` | JSON object to stdout | Composite health score with components and daily series |
 
 ## Flush Payload Schema
 
@@ -134,6 +135,22 @@ Returns healing class effectiveness over the window.
 
 `repair_rate` = `repaired / total`. `retry_success_rate` =
 `retry_success / repaired`.
+
+### `storage_query_health_score(window_days, weights_json)`
+
+`window_days` is an integer (default 7). `weights_json` is an optional
+JSON string overriding default weights. Returns the composite health
+score with component breakdown and daily series.
+
+```json
+{"score": 82, "components": {"pass_rate": 0.95, "heal_effectiveness": 0.88,
+  "time_stability": 0.72, "flaky_rate": 0.03},
+ "weights": {"pass_rate": 0.4, "heal_effectiveness": 0.25,
+  "time_stability": 0.2, "flaky_rate": 0.15},
+ "build_count": 14,
+ "daily": [{"date": "2026-11-27", "score": 78, "build_count": 2}],
+ "thresholds": {"green": 80, "yellow": 60}}
+```
 
 ## Adding a New Backend
 

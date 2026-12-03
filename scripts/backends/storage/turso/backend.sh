@@ -39,3 +39,15 @@ storage_query_heal_stats() {
   if [ -z "$url" ]; then echo '[]'; return; fi
   curl -sf "${url}/storage/heal-stats?window_days=${window_days}" 2>/dev/null || echo '[]'
 }
+
+storage_query_health_score() {
+  local window_days="${1:-7}"
+  local weights_json="${2:-}"
+  local url="${OVERUNITY_STORAGE_URL:-}"
+  if [ -z "$url" ]; then echo '{"score":null,"build_count":0,"daily":[]}'; return; fi
+  local params="window_days=${window_days}"
+  if [ -n "$weights_json" ]; then
+    params="${params}&weights=$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' "$weights_json")"
+  fi
+  curl -sf "${url}/storage/health-score?${params}" 2>/dev/null || echo '{"score":null,"build_count":0,"daily":[]}'
+}
