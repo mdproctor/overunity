@@ -99,6 +99,18 @@ storage:
   # Name of the GitHub Actions secret containing the write token
   token-secret: STORAGE_TOKEN
 
+# CI health score — composite metric
+health:
+  window: 7                  # days (default 7)
+  weights:
+    pass_rate: 0.4           # test pass rate
+    heal_effectiveness: 0.25 # self-healing success rate
+    time_stability: 0.2      # build duration consistency
+    flaky_rate: 0.15         # flaky test rate (inverted)
+  thresholds:
+    green: 80                # score >= green shows green
+    yellow: 60               # score >= yellow shows yellow
+
 # Per-repo overrides — exceptions to the defaults
 overrides:
   legacy-service:
@@ -181,6 +193,18 @@ Each subscriber:
 | `backend` | string | `none` | Backend: `turso`, `none` |
 | `url` | string | `""` | Shared Turso Worker URL |
 | `token-secret` | string | `""` | Secret name for write auth |
+
+### `health`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `window` | integer | `7` | Number of days for the health score window |
+| `weights.pass_rate` | float | `0.4` | Weight for test pass rate component |
+| `weights.heal_effectiveness` | float | `0.25` | Weight for self-healing success rate |
+| `weights.time_stability` | float | `0.2` | Weight for build duration consistency |
+| `weights.flaky_rate` | float | `0.15` | Weight for flaky test rate (inverted: 1 - rate) |
+| `thresholds.green` | integer | `80` | Score at or above which the gauge shows green |
+| `thresholds.yellow` | integer | `60` | Score at or above which the gauge shows yellow (below is red) |
 
 ### `overrides`
 

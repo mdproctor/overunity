@@ -155,6 +155,24 @@ a:hover { text-decoration: underline; }
 @keyframes toast-in { from { opacity:0; transform:translateY(-10px); } to { opacity:1; transform:translateY(0); } }
 .build-actions button:disabled { opacity: 0.5; cursor: wait; }
 
+.health-gauge { display: flex; align-items: center; gap: 24px; justify-content: center; padding: 20px 16px; }
+.health-arc { text-align: center; position: relative; }
+.health-arc svg { display: block; margin: 0 auto; }
+.health-score { font-size: 36px; font-weight: 700; line-height: 1; }
+.health-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; }
+.health-trend { font-size: 12px; margin-top: 4px; }
+.health-trend .up { color: var(--green); }
+.health-trend .down { color: var(--red); }
+.health-trend .flat { color: var(--muted); }
+.health-components { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+.health-comp { text-align: center; min-width: 60px; }
+.health-comp .hc-val { font-size: 14px; font-weight: 600; }
+.health-comp .hc-label { font-size: 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
+.health-sparkline { margin-top: 6px; }
+.health-sparkline canvas { display: block; margin: 0 auto; }
+.health-nodata { color: var(--muted); text-align: center; padding: 12px; font-size: 11px; }
+@media(max-width:600px){ .health-gauge { flex-direction: column; gap: 12px; } }
+
 .history-item { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 3px; overflow: hidden; }
 .history-summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; font-size: 11px; transition: background 0.1s; flex-wrap: wrap; }
 .history-summary:hover { background: rgba(255,255,255,0.02); }
@@ -265,6 +283,12 @@ a:hover { text-decoration: underline; }
 </div>
 
 <div id="failure-banner" class="failure-banner"></div>
+
+<div id="health-gauge-card" class="card" style="display:none">
+  <h2>CI Health</h2>
+  <div id="health-gauge"></div>
+</div>
+
 <div id="current-section"></div>
 
 <div id="heal-panel" class="card" style="display:none">
@@ -898,6 +922,94 @@ function renderHealPanel(healStatsResp, hist) {
     '</div>';
 }
 
+// ── Health gauge ─────────────────────────────────────────────────
+let healthWindow = 7;
+function renderHealthGauge(data) {
+  const card = document.getElementById('health-gauge-card');
+  const el = document.getElementById('health-gauge');
+  if (!data || data.score === null || data.score === undefined) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  const score = data.score;
+  const th = data.thresholds || { green: 80, yellow: 60 };
+  const color = score >= th.green ? 'var(--green)' : score >= th.yellow ? 'var(--yellow)' : 'var(--red)';
+
+  const r = 60, cx = 70, cy = 70, sw = 8;
+  const startAngle = 135, endAngle = 405;
+  const range = endAngle - startAngle;
+  const scoreAngle = startAngle + (score / 100) * range;
+  function polarToCartesian(angle) {
+    const rad = (angle - 90) * Math.PI / 180;
+    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+  }
+  function describeArc(start, end) {
+    const s = polarToCartesian(start), e = polarToCartesian(end);
+    const large = end - start > 180 ? 1 : 0;
+    return 'M '+s.x+' '+s.y+' A '+r+' '+r+' 0 '+large+' 1 '+e.x+' '+e.y;
+  }
+  const bgArc = describeArc(startAngle, endAngle);
+  const fgArc = score > 0 ? describeArc(startAngle, scoreAngle) : '';
+
+  let trendHtml = '';
+  const daily = data.daily || [];
+  if (daily.length >= 5) {
+    trendHtml = '<div class="health-sparkline"><canvas id="health-spark" width="80" height="20"></canvas></div>';
+  } else if (daily.length >= 2) {
+    const recent = daily.slice(-1)[0]?.score ?? score;
+    const prev = daily[0]?.score ?? score;
+    const delta = recent - prev;
+    const arrow = delta > 0 ? '▲' : delta < 0 ? '▼' : '→';
+    const cls = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
+    trendHtml = '<div class="health-trend"><span class="'+cls+'">'+arrow+' '+(delta>0?'+':'')+delta+'</span></div>';
+  }
+
+  const c = data.components || {};
+  const compHtml = ['pass_rate','heal_effectiveness','time_stability','flaky_rate'].map(k => {
+    const val = c[k];
+    if (val === undefined || val === null) return '';
+    const label = k==='pass_rate'?'pass':k==='heal_effectiveness'?'heal':k==='time_stability'?'stable':'flaky';
+    const display = k==='flaky_rate'?(val*100).toFixed(1)+'%':(val*100).toFixed(0)+'%';
+    return '<div class="health-comp"><div class="hc-val">'+display+'</div><div class="hc-label">'+label+'</div></div>';
+  }).join('');
+
+  el.innerHTML = '<div class="health-gauge">'+
+    '<div class="health-arc">'+
+      '<svg width="140" height="120" viewBox="0 0 140 120">'+
+        '<path d="'+bgArc+'" fill="none" stroke="var(--border)" stroke-width="'+sw+'" stroke-linecap="round"/>'+
+        (fgArc?'<path d="'+fgArc+'" fill="none" stroke="'+color+'" stroke-width="'+sw+'" stroke-linecap="round"/>':'')+
+      '</svg>'+
+      '<div style="position:absolute;top:40px;left:0;right:0;text-align:center">'+
+        '<div class="health-score" style="color:'+color+'">'+score+'</div>'+
+        '<div class="health-label">'+healthWindow+'-day health</div>'+
+      '</div>'+
+      trendHtml+
+    '</div>'+
+    '<div class="health-components">'+compHtml+'</div>'+
+  '</div>';
+
+  if (daily.length >= 5) {
+    const canvas = document.getElementById('health-spark');
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      const scores = daily.map(d => d.score);
+      const mn = Math.min(...scores)-5, mx = Math.max(...scores)+5;
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0,0,w,h);
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      scores.forEach((s,i) => {
+        const x = (i/(scores.length-1))*w;
+        const y = h-((s-mn)/(mx-mn))*h;
+        i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+      });
+      ctx.stroke();
+    }
+  }
+}
+
 // ── Render stats + charts + history (unchanged logic) ─────────────
 function renderStats(hist){
   const el=document.getElementById('stats');if(!hist?.length){el.innerHTML='';return;}
@@ -1049,10 +1161,11 @@ function toggleHist(i){
 // ── Refresh ───────────────────────────────────────────────────────
 async function refresh(){
   try{
-    const [r, evResp, healResp] = await Promise.all([
+    const [r, evResp, healResp, healthResp] = await Promise.all([
       timedFetch(WORKER_URL+'/progress'),
       timedFetch(WORKER_URL+'/events?since='+lastEventTs+'&filter=*').catch(()=>null),
-      timedFetch(WORKER_URL+'/storage/heal-stats?window_days=30').catch(()=>null)
+      timedFetch(WORKER_URL+'/storage/heal-stats?window_days=30').catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/health-score?window_days='+healthWindow).catch(()=>null)
     ]);
     if(!r.ok)throw new Error('HTTP '+r.status);
     const data=await r.json();
@@ -1066,6 +1179,9 @@ async function refresh(){
     document.querySelectorAll('.history-detail.open').forEach(d=>{const m=d.id.match(/hd-(\d+)/);if(m)openHist.add(parseInt(m[1]));});
     let healData = null;
     if (healResp && healResp.ok) { try { healData = await healResp.json(); } catch(e) {} }
+    let healthData = null;
+    if (healthResp && healthResp.ok) { try { healthData = await healthResp.json(); } catch(e) {} }
+    renderHealthGauge(healthData);
     renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderStats(data.history);renderCharts(data.history);renderHistory(data.history);
     openHist.forEach(i=>{const d=document.getElementById('hd-'+i),a=document.getElementById('hx-'+i);if(d){d.classList.add('open');a?.classList.add('open');const h=(window._orderedHistory||data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}});
     openPinnedBuild();
