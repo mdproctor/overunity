@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" font-family="'SF Mono','Cascadia Code',monospace" font-size="12">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="none" stroke="#7d8590" stroke-width="1.5"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="720" height="340" rx="8" fill="#0d1117"/>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Health Score Data Flow</text>
+
+  <!-- overunity.yaml box -->
+  <rect x="20" y="50" width="140" height="60" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="90" y="72" text-anchor="middle" fill="#7d8590" font-size="9" font-weight="600">CONFIG</text>
+  <text x="90" y="90" text-anchor="middle" fill="#e6edf3" font-size="11">overunity.yaml</text>
+  <text x="90" y="104" text-anchor="middle" fill="#7d8590" font-size="9">health: window, weights</text>
+
+  <!-- read-config.py box -->
+  <rect x="200" y="50" width="140" height="60" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="270" y="72" text-anchor="middle" fill="#7d8590" font-size="9" font-weight="600">PARSE</text>
+  <text x="270" y="90" text-anchor="middle" fill="#e6edf3" font-size="11">read-config.py</text>
+  <text x="270" y="104" text-anchor="middle" fill="#7d8590" font-size="9">HEALTH_WINDOW=7</text>
+
+  <!-- Arrow config to read-config -->
+  <line x1="160" y1="80" x2="195" y2="80" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Turso DB -->
+  <rect x="20" y="160" width="140" height="80" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="90" y="182" text-anchor="middle" fill="#7d8590" font-size="9" font-weight="600">STORAGE</text>
+  <text x="90" y="200" text-anchor="middle" fill="#e6edf3" font-size="11">Turso SQLite</text>
+  <text x="90" y="216" text-anchor="middle" fill="#7d8590" font-size="9">builds, heal_events</text>
+  <text x="90" y="230" text-anchor="middle" fill="#7d8590" font-size="9">test_results, phases</text>
+
+  <!-- Turso Worker -->
+  <rect x="200" y="160" width="200" height="80" rx="6" fill="#161b22" stroke="#3b82f6" stroke-width="2"/>
+  <text x="300" y="182" text-anchor="middle" fill="#3b82f6" font-size="9" font-weight="600">COMPUTE</text>
+  <text x="300" y="200" text-anchor="middle" fill="#e6edf3" font-size="11">Turso Worker</text>
+  <text x="300" y="216" text-anchor="middle" fill="#7d8590" font-size="9">/storage/health-score</text>
+  <text x="300" y="230" text-anchor="middle" fill="#7d8590" font-size="9">SQL + JS aggregation</text>
+
+  <!-- Arrow DB to Worker -->
+  <line x1="160" y1="200" x2="195" y2="200" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Formula box -->
+  <rect x="440" y="50" width="260" height="80" rx="6" fill="#161b22" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="570" y="72" text-anchor="middle" fill="#22c55e" font-size="9" font-weight="600">FORMULA</text>
+  <text x="570" y="92" text-anchor="middle" fill="#e6edf3" font-size="10">score = 100 x (w1*pass_rate</text>
+  <text x="570" y="106" text-anchor="middle" fill="#e6edf3" font-size="10">+ w2*heal_eff + w3*time_stab</text>
+  <text x="570" y="120" text-anchor="middle" fill="#e6edf3" font-size="10">+ w4*(1 - flaky_rate))</text>
+
+  <!-- Arrow read-config to formula -->
+  <line x1="340" y1="80" x2="435" y2="80" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Dashboard -->
+  <rect x="440" y="160" width="260" height="80" rx="6" fill="#161b22" stroke="#22c55e" stroke-width="2"/>
+  <text x="570" y="182" text-anchor="middle" fill="#22c55e" font-size="9" font-weight="600">DISPLAY</text>
+  <text x="570" y="200" text-anchor="middle" fill="#e6edf3" font-size="11">Dashboard Gauge</text>
+  <text x="570" y="216" text-anchor="middle" fill="#7d8590" font-size="9">SVG arc + score + trend</text>
+  <text x="570" y="230" text-anchor="middle" fill="#7d8590" font-size="9">sparkline | arrow | number</text>
+
+  <!-- Arrow Worker to Dashboard -->
+  <line x1="400" y1="200" x2="435" y2="200" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Degradation note -->
+  <rect x="20" y="275" width="680" height="50" rx="6" fill="#161b22" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="360" y="295" text-anchor="middle" fill="#f59e0b" font-size="9" font-weight="600">GRACEFUL DEGRADATION</text>
+  <text x="360" y="312" text-anchor="middle" fill="#7d8590" font-size="10">No heals: weight redistributes | No tests: pass_rate=1.0 | Single build: time_stability=1.0 | No data: gauge hidden</text>
+</svg>

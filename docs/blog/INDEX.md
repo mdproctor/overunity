@@ -22,3 +22,4 @@
 | [2026-12-03-mdp09-cancelled-build-recovery.md](2026-12-03-mdp09-cancelled-build-recovery.md) | 2026-12-03 | Cancelled builds lost all storage, dashboard, and counter data — fixed by removing cancellation guards from finalize and adding cancelled as a third conclusion value |
 | [2026-12-03-mdp10-pr-annotations.md](2026-12-03-mdp10-pr-annotations.md) | 2026-12-03 | PR annotations — enriched comments and Check Runs from build data on pull requests |
 | [2026-12-03-mdp11-heal-telemetry-and-panel.md](2026-12-03-mdp11-heal-telemetry-and-panel.md) | 2026-12-03 | Structured heal telemetry records and dashboard effectiveness panel |
+| [2026-12-03-mdp04-one-number-for-ci-health.md](2026-12-03-mdp04-one-number-for-ci-health.md) | 2026-12-03 | Composite CI health metric (0-100) over a rolling window — formula, degradation, trend display |
