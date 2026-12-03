@@ -179,6 +179,72 @@ else
   DEBOUNCE_PID=""
 fi
 
+# ── Heal telemetry helpers ──────────────────────────────────────────
+
+heal_remedy() {
+  case "$1" in
+    corrupt_jar) echo "delete_corrupt_jars" ;;
+    cdn_resolution|network|rate_limited) echo "clear_resolution_cache" ;;
+    oom) echo "purge_target_dirs" ;;
+    disk_full) echo "purge_target_and_temp" ;;
+    lock_contention) echo "delete_lock_files" ;;
+    tls_certificate) echo "clear_ssl_sessions" ;;
+    docker_failure) echo "prune_docker" ;;
+    git_corruption) echo "reset_git_index" ;;
+    runner_preemption|github_api_throttle) echo "retry_only" ;;
+    *) echo "provider_heal" ;;
+  esac
+}
+
+heal_has_repair() {
+  case "$1" in
+    runner_preemption|github_api_throttle) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+heal_pattern() {
+  case "$1" in
+    corrupt_jar) grep -oE "Unexpected end of ZLIB|error reading.*\.jar|invalid LOC header|zip END header not found" "$2" 2>/dev/null | head -1 ;;
+    cdn_resolution) grep -oE "Could not find artifact|could not be resolved|Plugin not found|Non-resolvable" "$2" 2>/dev/null | head -1 ;;
+    network) grep -oE "Connection reset|Connection refused|UnknownHostException|SocketTimeoutException" "$2" 2>/dev/null | head -1 ;;
+    oom) grep -oE "OutOfMemoryError|GC overhead limit|Java heap space|Cannot allocate memory" "$2" 2>/dev/null | head -1 ;;
+    disk_full) grep -oE "No space left on device|Disk quota exceeded" "$2" 2>/dev/null | head -1 ;;
+    lock_contention) grep -oE "OverlappingFileLockException|Could not acquire lock|locked by another process" "$2" 2>/dev/null | head -1 ;;
+    tls_certificate) grep -oE "PKIX path|SSLHandshakeException|certificate verify failed" "$2" 2>/dev/null | head -1 ;;
+    rate_limited) grep -oE "status code: 429|Too Many Requests|rate limit exceeded" "$2" 2>/dev/null | head -1 ;;
+    github_api_throttle) grep -oE "API rate limit exceeded|GraphQL rate limit" "$2" 2>/dev/null | head -1 ;;
+    docker_failure) grep -oE "docker: Error|OCI runtime|Cannot connect to the Docker daemon" "$2" 2>/dev/null | head -1 ;;
+    runner_preemption) grep -oE "The runner has received a shutdown signal|Runner is shutting down" "$2" 2>/dev/null | head -1 ;;
+    git_corruption) grep -oE "fatal: bad object|index file corrupt|broken link from" "$2" 2>/dev/null | head -1 ;;
+    *) echo "provider" ;;
+  esac
+}
+
+emit_heal_events() {
+  local classes="$1" detect_ms="$2" repair_ms="$3" logfile="$4" phase="$5" run_id="$6" pattern_source="$7"
+  local IFS=','
+  for cls in $classes; do
+    [ -z "$cls" ] && continue
+    local pattern
+    pattern=$(heal_pattern "$cls" "${pattern_source:-$logfile}")
+    local remedy
+    remedy=$(heal_remedy "$cls")
+    local attempted=true
+    if ! heal_has_repair "$cls"; then
+      attempted=false
+    fi
+    echo "[HEAL_EVENT] {\"error_class\":\"$cls\",\"detected\":true,\"pattern_matched\":\"$pattern\",\"remedy\":\"$remedy\",\"remedy_attempted\":$attempted,\"detection_ms\":$detect_ms,\"repair_ms\":$repair_ms,\"phase\":\"$phase\",\"run_id\":\"$run_id\"}" >> "$logfile"
+  done
+}
+
+emit_heal_attempt() {
+  local outcome="$1" classes="$2" logfile="$3" phase="$4" run_id="$5"
+  local classes_json
+  classes_json=$(echo "$classes" | sed 's/,/","/g')
+  echo "[HEAL_ATTEMPT] {\"retry_outcome\":\"$outcome\",\"classes\":[\"$classes_json\"],\"phase\":\"$phase\",\"run_id\":\"$run_id\"}" >> "$logfile"
+}
+
 # Run command with self-healing.
 #
 # Logic: if the build fails, classify the failure.
@@ -232,6 +298,9 @@ run_with_healing() {
   # ── Infrastructure failures — diagnose, repair, retry ────────────
   echo "::warning::[$PHASE] Infrastructure failure detected — diagnosing"
   HEAL_CLASSES=""
+  HEAL_START_MS=$(date +%s%3N 2>/dev/null || echo 0)
+  HEAL_LOGFILE="${LOGFILE}.heal"
+  cp "$LOGFILE" "$HEAL_LOGFILE" 2>/dev/null || true
 
   # Corrupt JARs (truncated artifact transfer)
   if grep -qE "Unexpected end of ZLIB|error reading.*\.jar|invalid LOC header|zip END header not found" "$LOGFILE" 2>/dev/null; then
@@ -324,11 +393,14 @@ run_with_healing() {
   fi
 
   HEAL_CLASSES="${HEAL_CLASSES%,}"
+  HEAL_END_MS=$(date +%s%3N 2>/dev/null || echo 0)
+  HEAL_ELAPSED=$(( HEAL_END_MS - HEAL_START_MS ))
 
   if [ -z "$HEAL_CLASSES" ]; then
     echo "::warning::[$PHASE] No infrastructure pattern matched — unknown failure"
     echo "[FAILURE_CLASS] unknown" >> "$LOGFILE"
     echo "[HEAL] phase=$PHASE classes=none" >> "$LOGFILE"
+    rm -f "$HEAL_LOGFILE" 2>/dev/null || true
     return $EXIT_CODE
   fi
 
@@ -337,12 +409,16 @@ run_with_healing() {
   "$@" 2>&1 | tee "$LOGFILE"
   EXIT_CODE=${PIPESTATUS[0]}
 
+  emit_heal_events "$HEAL_CLASSES" "0" "$HEAL_ELAPSED" "$LOGFILE" "$PHASE" "${GITHUB_RUN_ID:-0}" "$HEAL_LOGFILE"
+  rm -f "$HEAL_LOGFILE" 2>/dev/null || true
   if [ "$EXIT_CODE" -eq 0 ]; then
     echo "[FAILURE_CLASS] infra_healed" >> "$LOGFILE"
     echo "[HEAL_RESULT] success classes=$HEAL_CLASSES" >> "$LOGFILE"
+    emit_heal_attempt "success" "$HEAL_CLASSES" "$LOGFILE" "$PHASE" "${GITHUB_RUN_ID:-0}"
   else
     echo "[FAILURE_CLASS] infra_failure" >> "$LOGFILE"
     echo "[HEAL_RESULT] failure classes=$HEAL_CLASSES" >> "$LOGFILE"
+    emit_heal_attempt "failure" "$HEAL_CLASSES" "$LOGFILE" "$PHASE" "${GITHUB_RUN_ID:-0}"
   fi
 
   return $EXIT_CODE

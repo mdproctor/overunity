@@ -1573,6 +1573,90 @@ def _():
     assert 'heal_events' not in stats, f'unexpected heal_events: {stats}'
 
 
+def _extract_heal_functions():
+    """Extract heal telemetry functions from run-with-progress.sh for testing."""
+    rwp = os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh')
+    with open(rwp) as f:
+        content = f.read()
+    start = content.find('# ── Heal telemetry helpers')
+    end = content.find('\n# Run command with self-healing.')
+    return content[start:end] if start >= 0 and end >= 0 else ''
+
+HEAL_FUNCTIONS = _extract_heal_functions()
+
+
+@test('heal-telemetry: emit_heal_events produces valid HEAL_EVENT markers')
+def _():
+    import re as _re
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as lf:
+        lf.write('Unexpected end of ZLIB input stream\n')
+        logfile = lf.name
+    try:
+        result = subprocess.run(
+            ['bash', '-c', HEAL_FUNCTIONS + f'\nemit_heal_events "corrupt_jar" "0" "150" "{logfile}" "engine" "42" "{logfile}"'],
+            capture_output=True, text=True, timeout=10
+        )
+        assert result.returncode == 0, f'bash failed: {result.stderr}'
+        log_content = open(logfile).read()
+        assert '[HEAL_EVENT]' in log_content, f'missing HEAL_EVENT in log:\n{log_content[:300]}'
+        event_match = _re.search(r'\[HEAL_EVENT\]\s+(\{.*\})', log_content)
+        assert event_match, f'no HEAL_EVENT JSON found'
+        evt = json.loads(event_match.group(1))
+        assert evt['error_class'] == 'corrupt_jar', f'expected corrupt_jar, got {evt}'
+        assert evt['detected'] == True
+        assert evt['remedy'] == 'delete_corrupt_jars'
+        assert evt['remedy_attempted'] == True
+        assert evt['repair_ms'] == 150
+        assert evt['phase'] == 'engine'
+    finally:
+        os.unlink(logfile)
+
+
+@test('heal-telemetry: emit_heal_attempt produces valid HEAL_ATTEMPT marker')
+def _():
+    import re as _re
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as lf:
+        logfile = lf.name
+    try:
+        result = subprocess.run(
+            ['bash', '-c', HEAL_FUNCTIONS + f'\nemit_heal_attempt "success" "corrupt_jar,cdn_resolution" "{logfile}" "engine" "42"'],
+            capture_output=True, text=True, timeout=10
+        )
+        assert result.returncode == 0, f'bash failed: {result.stderr}'
+        log_content = open(logfile).read()
+        assert '[HEAL_ATTEMPT]' in log_content, f'missing HEAL_ATTEMPT in log:\n{log_content[:300]}'
+        attempt_match = _re.search(r'\[HEAL_ATTEMPT\]\s+(\{.*\})', log_content)
+        assert attempt_match, f'no HEAL_ATTEMPT JSON found'
+        attempt = json.loads(attempt_match.group(1))
+        assert attempt['retry_outcome'] == 'success'
+        assert 'corrupt_jar' in attempt['classes']
+        assert 'cdn_resolution' in attempt['classes']
+    finally:
+        os.unlink(logfile)
+
+
+@test('heal-telemetry: no-remedy class emits remedy_attempted false')
+def _():
+    import re as _re
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as lf:
+        lf.write('The runner has received a shutdown signal\n')
+        logfile = lf.name
+    try:
+        result = subprocess.run(
+            ['bash', '-c', HEAL_FUNCTIONS + f'\nemit_heal_events "runner_preemption" "0" "0" "{logfile}" "platform" "42" "{logfile}"'],
+            capture_output=True, text=True, timeout=10
+        )
+        assert result.returncode == 0, f'bash failed: {result.stderr}'
+        log_content = open(logfile).read()
+        event_match = _re.search(r'\[HEAL_EVENT\]\s+(\{.*\})', log_content)
+        assert event_match, f'no HEAL_EVENT JSON found'
+        evt = json.loads(event_match.group(1))
+        assert evt['remedy_attempted'] == False
+        assert evt['remedy'] == 'retry_only'
+    finally:
+        os.unlink(logfile)
+
+
 @test('failure-taxonomy: unknown class parsed from log')
 def _():
     stats = parse_stats_from_log('[FAILURE_CLASS] unknown\n')
