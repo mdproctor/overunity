@@ -4729,6 +4729,45 @@ def _():
     config = json.loads(result.stdout)
     assert config['OVERUNITY_MAVEN_MIRROR'] == ''
 
+@test('read-config: mirror-prime defaults to empty')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test'}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_MIRROR_PRIME'] == ''
+
+@test('read-config: mirror-prime parses artifact list')
+def _():
+    cfg = {
+        'org': 'test',
+        'build': {
+            'mirror-prime': [
+                'org/apache/maven/surefire/surefire-junit-platform/3.5.6',
+                'org/apache/maven/surefire/surefire-api/3.5.6',
+            ]
+        }
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(cfg, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    parts = config['OVERUNITY_MIRROR_PRIME'].split()
+    assert len(parts) == 2
+    assert 'org/apache/maven/surefire/surefire-junit-platform/3.5.6' in parts
+
 
 # ── Maven settings config tests ──────────────────────────────────
 

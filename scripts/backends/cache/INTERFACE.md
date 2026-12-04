@@ -24,5 +24,10 @@ source "scripts/backends/cache/${OVERUNITY_CACHE_BACKEND}/backend.sh"
 
 | Backend | Method | Cost | Infrastructure |
 |---------|--------|------|---------------|
-| `r2-mirror` | Cloudflare R2 caching proxy | Free tier | Worker in `./r2-mirror/worker/` |
+| `r2-mirror` | Cloudflare Worker — edge cache (default) or R2 (opt-in) | Free tier, no CC | Worker in `./r2-mirror/worker/` |
 | `none` | No-op | — | None |
+
+Edge cache is the default storage. R2 can be enabled by uncommenting the
+binding in `r2-mirror/worker/wrangler.toml` (requires CC on the Cloudflare
+account — free tier, charges only over limits). The Worker detects which
+storage is available at runtime.

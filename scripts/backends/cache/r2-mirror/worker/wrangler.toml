@@ -2,7 +2,13 @@ name = "maven-cache"
 main = "src/index.js"
 compatibility_date = "2026-11-26"
 
-# R2 bucket binding — create with: npx wrangler r2 bucket create maven-cache
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "maven-cache"
+# Edge cache is the default — no R2 needed, no credit card needed.
+# Uncomment below to enable R2 persistent storage:
+#   1. Enable R2 in Cloudflare Dashboard (requires CC on file — free tier, charges only over limits)
+#   2. Create bucket: npx wrangler r2 bucket create maven-cache
+#   3. Uncomment the binding below
+#   4. Re-deploy: npx wrangler deploy
+#
+# [[r2_buckets]]
+# binding = "MAVEN_CACHE"
+# bucket_name = "maven-cache"
