@@ -34,15 +34,21 @@ build:
   # Other providers: used for cache directory naming
   artifact-group: io/myorg
 
-  # Maven Central caching mirror URL.
+  # Maven Central mirror URL (Google Maven Central by default).
   # Configured as a <mirror> in settings.xml — intercepts all Central traffic.
-  # Default: https://maven-cache.overunity.workers.dev/
   # Set to "" to disable.
-  maven-mirror: https://maven-cache.overunity.workers.dev/
+  maven-mirror: https://maven-central.storage.googleapis.com/maven2
 
-  # Artifacts to pre-warm in the mirror before parallel builds.
-  # Each path is relative to Maven Central (e.g. org/apache/maven/surefire/...).
-  mirror-prime: []
+  # Worker artifact store URL (pre-seeded, never contacts Maven Central).
+  # Configured as <repository> + <pluginRepository> in settings.xml.
+  # Returns 404 on miss — Maven falls back to mirror/Central.
+  maven-proxy: https://maven-cache.myorg.workers.dev
+
+  # Artifacts to upload to the Worker during warm-cache.
+  # Requires MAVEN_MIRROR_TOKEN secret matching Worker's WRITE_TOKEN.
+  mirror-seed:
+    - org/apache/maven/surefire/surefire-junit-platform/3.5.6/surefire-junit-platform-3.5.6.jar
+    - org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar
 
 # Path to the pipeline topology file (relative to repo root)
 pipeline: pipeline.yaml
@@ -164,9 +170,9 @@ default project key for cache naming.
 | `extra-cache-path` | string | `""` | Additional directory to cache (e.g. native libraries) |
 | `extra-cache-key` | string | `""` | Cache key prefix for the extra cache path |
 | `extra-warm-commands` | list | `[]` | Additional commands to run during warm-cache (project-specific plugin resolution) |
-| `maven-mirror` | string | `https://maven-cache.overunity.workers.dev/` | URL of the Maven Central caching mirror. Configured as a `<mirror>` in settings.xml — intercepts all Central traffic including plugin resolution. Set to `""` to disable. |
-| `maven-proxy` | string | `""` | URL of the org Maven proxy (Cloudflare Worker). When set, Maven resolves through the proxy before Central. Configured as a repository, not a mirror. |
-| `mirror-prime` | list | `[]` | Maven Central artifact paths to pre-warm in the mirror before parallel builds |
+| `maven-mirror` | string | `https://maven-central.storage.googleapis.com/maven2` | Maven Central mirror URL. Configured as a `<mirror>` in settings.xml — intercepts all Central traffic. Default is Google Maven Central (fast, reliable, no rate limits). Set to `""` to disable. |
+| `maven-proxy` | string | `""` | URL of the Worker artifact store. When set, configured as both `<repository>` and `<pluginRepository>` — catches plugin runtime deps (surefire etc.). The Worker never contacts Maven Central; it only serves pre-uploaded artifacts. Returns 404 on miss (Maven falls back to mirror/Central). |
+| `mirror-seed` | list | `[]` | Maven Central artifact paths to upload to the Worker artifact store during warm-cache. Each path is relative to the repository root (e.g. `org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar`). Requires `maven-proxy` and `MAVEN_MIRROR_TOKEN` secret. |
 
 ### `pipeline`
 
@@ -274,7 +280,7 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `OVERUNITY_EXTRA_CACHE_KEY` | `build.extra-cache-key` |
 | `OVERUNITY_EXTRA_WARM_COMMANDS` | `build.extra-warm-commands` (pipe-separated) |
 | `OVERUNITY_MAVEN_PROXY` | `build.maven-proxy` |
-| `OVERUNITY_MAVEN_MIRROR` | `build.maven-mirror` (defaults to shared URL) |
+| `OVERUNITY_MAVEN_MIRROR` | `build.maven-mirror` (defaults to Google Maven Central) |
 | `OVERUNITY_EVENTS_BACKEND` | `events.backend` |
 | `OVERUNITY_EVENT_SUBSCRIBERS` | `events.subscribers` (JSON) |
 | `OVERUNITY_STORAGE_BACKEND` | `storage.backend` |
@@ -283,7 +289,7 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `OVERUNITY_COUNTER_BACKEND` | `counter.backend` |
 | `OVERUNITY_COUNTER_URL` | `counter.url` |
 | `OVERUNITY_COUNTER_TOKEN_SECRET` | `counter.token-secret` |
-| `OVERUNITY_MIRROR_PRIME` | `build.mirror-prime` (space-separated) |
+| `OVERUNITY_MIRROR_SEED` | `build.mirror-seed` (space-separated) |
 | `OVERUNITY_PHASE_DEBOUNCE` | `dashboard.debounce` |
 | `OVERUNITY_HEALTH_WINDOW` | `health.window` |
 | `OVERUNITY_HEALTH_WEIGHTS` | `health.weights` (JSON) |
@@ -315,7 +321,7 @@ The reactor workflow declares these optional secrets:
 | `GH_PAT` | PAT for cross-repo operations | Map from your secret name: `GH_PAT: ${{ secrets.GH_PAT }}` |
 | `STORAGE_TOKEN` | Write auth for the storage backend | Only needed if `storage.backend` is set |
 | `COUNTER_TOKEN` | Write auth for the counter backend | Only needed if `counter.backend` is set |
-| `MAVEN_PROXY_TOKEN` | Auth for the org Maven proxy | Only needed if `build.maven-proxy` is set |
+| `MAVEN_MIRROR_TOKEN` | Write auth for the Worker artifact store | Only needed if `build.mirror-seed` is configured — used by seed-maven-mirror.sh to PUT artifacts |
 
 If using `secrets: inherit`, the caller's secrets are passed through
 directly. The reactor reads `secrets.DASHBOARD_TOKEN` and `secrets.GH_PAT`.

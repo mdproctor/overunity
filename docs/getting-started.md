@@ -346,7 +346,7 @@ See [configuration.md](configuration.md) for the full reference.
 | Build history | Turso or no-op — structured build data, flaky test tracking, healing stats |
 | Health score | Composite CI health metric from pass rate, healing, stability, flakiness |
 | PR annotations | Build results posted as PR comments with historical comparison |
-| Maven mirror | Caching proxy eliminates Maven Central 429 rate-limit errors |
+| Maven artifact store | Three-layer resolution (local → Worker → Google mirror → Central) eliminates 429 rate-limit errors |
 
 ## Build Modes
 

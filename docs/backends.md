@@ -647,75 +647,85 @@ into single upstream requests and serves cached responses.
 | `cache_check` | -- | exit code | Verify backend is reachable |
 | `cache_url` | -- | stdout | Return the mirror URL for settings.xml generation |
 
-### R2 Mirror Backend
+### Maven Artifact Store
 
-**Location:** `scripts/backends/cache/r2-mirror/`
-**Infrastructure:** Cloudflare Worker (free tier, no credit card for edge-only mode)
+**Location:** `infrastructure/maven-proxy/worker/` (Worker) + `scripts/backends/cache/r2-mirror/` (seed script)
+**Infrastructure:** Cloudflare Worker + R2 bucket (free tier, requires CC on file)
 
-The Worker supports dual-mode storage:
+Three-layer Maven resolution — each layer addresses a different failure mode:
 
-| Mode | Storage | Setup | Persistence |
-|------|---------|-------|-------------|
-| **Edge cache** (default) | Cloudflare Cache API | Deploy Worker only | Ephemeral (Cloudflare manages eviction) |
-| **R2** (opt-in) | Cloudflare R2 bucket | Uncomment binding in `wrangler.toml` | Persistent (until deleted) |
+| Layer | Source | Purpose |
+|-------|--------|---------|
+| **L1: Local .m2** | `~/.m2/repository` | Disk-speed, populated by `actions/cache` |
+| **L2: Worker artifact store** | Cloudflare R2 | Pre-seeded with 429-prone artifacts from GitHub runners |
+| **L3: Google Maven Central** | `maven-central.storage.googleapis.com` | Official pull-through cache (fast, no rate limits) |
 
-Edge cache is the default -- no R2 bucket, no credit card needed. The
-Worker detects which storage is available at runtime.
+Maven Central (repo.maven.apache.org) is the last resort — not proxied, only hit on cache miss at all layers.
 
-**Cache behavior:**
+**Why not a transparent proxy?** Maven Central blocks Cloudflare Worker
+egress IPs with HTTP 403. Workers share egress IPs; other Cloudflare
+customers have already been blocked by Sonatype. The Worker **never
+contacts Maven Central** — it only serves artifacts uploaded to it.
 
-| Artifact type | Cache-Control | Behavior |
-|---------------|---------------|----------|
-| Release JARs/POMs | `public, max-age=604800, immutable` | Cached 7 days |
-| `maven-metadata.xml` | `public, max-age=300` | Cached 5 minutes |
-| SNAPSHOTs | -- | Pass-through (never cached) |
+**Worker endpoints:**
 
-**Response headers:**
+| Method | Auth | Behavior |
+|--------|------|----------|
+| `GET /<path>` | None | Serves artifact from R2 or returns 404 |
+| `PUT /<path>` | Bearer `WRITE_TOKEN` | Uploads artifact to R2, returns 201 |
+| `GET /health` | None | Returns `{"status":"ok","artifacts":<count>,"storage":"r2"}` |
 
-| Header | Values | Purpose |
-|--------|--------|---------|
-| `x-cache` | `HIT`, `MISS`, `PASS` | Cache hit status |
-| `x-cache-storage` | `edge`, `r2` | Which storage layer served the response |
-
-**Health endpoint:** `GET /health` returns `{"status":"ok","storage":"edge|r2","timestamp":"..."}`.
+SNAPSHOTs and `maven-metadata.xml` are rejected on both GET and PUT.
 
 **Files:**
-- `backend.sh` -- shell functions (cache_check, cache_url)
-- `worker/src/index.js` -- the Worker code
-- `worker/wrangler.toml` -- deployment config (R2 commented out by default)
-- `prime-cache.sh` -- pre-warm script for 429-prone artifacts
+- `infrastructure/maven-proxy/worker/index.js` -- the Worker code
+- `infrastructure/maven-proxy/worker/wrangler.toml` -- deployment config
+- `scripts/backends/cache/r2-mirror/seed-maven-mirror.sh` -- uploads local .m2 artifacts to Worker
 
-#### Deploying the Maven Mirror Worker
+#### Deploying the Worker
 
 ```bash
-cd scripts/backends/cache/r2-mirror/worker
-
-npm install
+cd infrastructure/maven-proxy/worker
 npx wrangler deploy
+npx wrangler secret put WRITE_TOKEN
+# Enter a secure token — this is used by seed-maven-mirror.sh
 ```
 
-No secrets needed for edge-only mode.
+Create the R2 bucket first: `npx wrangler r2 bucket create maven-cache`
 
-To enable R2 persistent storage:
-1. Enable R2 in Cloudflare Dashboard (requires CC on file -- free tier)
-2. Create bucket: `npx wrangler r2 bucket create maven-cache`
-3. Uncomment the `[[r2_buckets]]` binding in `wrangler.toml`
-4. Re-deploy: `npx wrangler deploy`
+#### Seeding Artifacts
 
-#### Priming the Cache
-
-Before parallel builds, prime the mirror with known 429-prone artifacts:
+The warm-cache job uploads artifacts after `dependency:go-offline`:
 
 ```bash
-bash scripts/backends/cache/r2-mirror/prime-cache.sh [mirror-url] [artifact-paths...]
+bash scripts/backends/cache/r2-mirror/seed-maven-mirror.sh <worker-url> <write-token> [artifact-paths...]
 ```
 
-Without arguments, primes default surefire artifacts. The
-`build.mirror-prime` config key passes custom artifact paths from
-`overunity.yaml`.
+Without artifact paths, uploads default surefire artifacts. Configure
+the seed list in `overunity.yaml`:
+
+```yaml
+build:
+  maven-proxy: https://maven-cache.myorg.workers.dev
+  mirror-seed:
+    - org/apache/maven/surefire/surefire-junit-platform/3.5.6/surefire-junit-platform-3.5.6.jar
+    - org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar
+```
+
+The caller workflow must pass the `MAVEN_MIRROR_TOKEN` secret matching
+the Worker's `WRITE_TOKEN`.
+
+#### settings.xml Configuration
+
+`configure-maven-settings.py` generates settings with both layers:
+
+- `--mirror-url` → `<mirror mirrorOf="central">` (Google Maven Central)
+- `--proxy-url` → `<repository>` + `<pluginRepository>` (Worker artifact store)
+
+Maven resolves: local .m2 → Worker (pre-seeded, 404 on miss) → Google mirror → Central.
 
 ### Writing a New Cache Backend
 
 1. Create `scripts/backends/cache/<name>/backend.sh`
 2. Implement `cache_check` and `cache_url`
-3. Set `build.cache-backend: <name>` in overunity.yaml (or users configure `build.maven-mirror` URL directly)
+3. Configure via `build.maven-mirror` or `build.maven-proxy` in overunity.yaml

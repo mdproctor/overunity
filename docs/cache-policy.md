@@ -1,7 +1,7 @@
 # Cache Policy
 
 Five rules govern caching across all overunity execution contexts.
-Each layer (CI, org proxy, local) enforces them in its own way.
+Each layer (CI, Worker artifact store, local) enforces them in its own way.
 
 ## Rules
 
@@ -17,13 +17,13 @@ code. Caching them causes cross-repo contamination: repo A's CI-built
 SNAPSHOT leaks into repo B's dependency cache, producing builds that
 pass in CI but fail locally (or vice versa).
 
-### 3. Short-TTL metadata caching only
+### 3. Never cache metadata
 
-`maven-metadata.xml` changes on every publish. Long-lived caching means
-Maven doesn't discover new versions. The Maven mirror caches metadata
-for 5 minutes (`max-age=300`) — a compromise between freshness and
-rate-limit protection. CI-local caching (directory caching in
-`~/.m2/repository`) does not apply special metadata handling.
+`maven-metadata.xml` changes on every publish. The Worker artifact
+store rejects metadata on both GET and PUT (returns 404/422).
+Google Maven Central handles metadata freshness as an upstream mirror.
+CI-local caching (directory caching in `~/.m2/repository`) does not
+apply special metadata handling.
 
 ### 4. Verify after resolve
 
@@ -40,13 +40,13 @@ cache with its own lifecycle).
 
 ## Enforcement per layer
 
-| Rule | L1 (CI / reactor.yml) | L2 (Maven mirror / R2) | L3 (Local / build-all.sh) |
+| Rule | L1 (CI / reactor.yml) | L2 (Worker artifact store / R2) | L3 (Local / build-all.sh) |
 |------|---|---|---|
-| Releases permanent | actions/cache with POM-hash key | Edge cache 7d, R2 permanent (if enabled) | ~/.m2 persists naturally |
-| No SNAPSHOTs | warm-cache strips project artifacts | Passthrough — never cached (x-cache: PASS) | -nsu prevents network resolution |
-| Short-TTL metadata | N/A (directory caching) | maven-metadata.xml cached 5 minutes | N/A |
-| Verify after resolve | provider_validate_artifacts | Worker proxies upstream response code | validate-cache.sh --heal |
-| Strip own artifacts | warm-cache job step | N/A — mirror caches upstream Central only | Not applicable — local uses own |
+| Releases permanent | actions/cache with POM-hash key | R2 permanent (pre-seeded via PUT) | ~/.m2 persists naturally |
+| No SNAPSHOTs | warm-cache strips project artifacts | Rejected (PUT returns 422, GET returns 404) | -nsu prevents network resolution |
+| Never cache metadata | N/A (directory caching) | Rejected (PUT returns 422, GET returns 404) | N/A |
+| Verify after resolve | provider_validate_artifacts | Artifacts uploaded from verified .m2 | validate-cache.sh --heal |
+| Strip own artifacts | warm-cache job step | N/A — only seeded upstream artifacts | Not applicable — local uses own |
 
 ## L1 Audit Findings
 
@@ -66,10 +66,11 @@ never evicted until POMs change.
 project's artifact group from the dependency cache before saving.
 Third-party SNAPSHOTs are not expected (all dependencies are releases).
 
-### Rule 3: Short-TTL metadata caching — PASS
+### Rule 3: Never cache metadata — PASS
 
-The Maven mirror caches `maven-metadata.xml` for 5 minutes. CI
-directory caching stores the entire `~/.m2/repository` including
+The Worker artifact store rejects `maven-metadata.xml` on both GET
+(404) and PUT (422). Google Maven Central handles metadata freshness.
+CI directory caching stores the entire `~/.m2/repository` including
 metadata files, but Maven re-resolves them on each warm run via
 `provider_warm_cache_repo`.
 
