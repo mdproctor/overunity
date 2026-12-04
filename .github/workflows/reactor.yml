@@ -52,6 +52,8 @@ on:
         required: false
       GH_PAT:
         required: false
+      MAVEN_MIRROR_TOKEN:
+        required: false
 
   workflow_dispatch:
     inputs:
@@ -161,6 +163,7 @@ jobs:
       extra-warm-commands: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS }}
       maven-proxy: ${{ steps.config.outputs.OVERUNITY_MAVEN_PROXY }}
       maven-mirror: ${{ steps.config.outputs.OVERUNITY_MAVEN_MIRROR }}
+      mirror-seed: ${{ steps.config.outputs.OVERUNITY_MIRROR_SEED }}
       storage-backend: ${{ steps.config.outputs.OVERUNITY_STORAGE_BACKEND }}
       storage-url: ${{ steps.config.outputs.OVERUNITY_STORAGE_URL }}
       storage-token-secret: ${{ steps.config.outputs.OVERUNITY_STORAGE_TOKEN_SECRET }}
@@ -271,13 +274,12 @@ jobs:
             ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
           fi
           if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
           python3 .overunity/scripts/configure-maven-settings.py $ARGS
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
-          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Restore dependency cache
         id: cache-restore
         uses: actions/cache/restore@v4
@@ -344,6 +346,15 @@ jobs:
           fi
         env:
           OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
+      - name: Seed Maven artifact store
+        if: always() && needs.read-config.outputs.maven-proxy != '' && needs.read-config.outputs.mirror-seed != '' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        continue-on-error: true
+        run: |
+          bash .overunity/scripts/backends/cache/r2-mirror/seed-maven-mirror.sh "$MAVEN_PROXY_URL" "$MAVEN_MIRROR_TOKEN" $MIRROR_SEED_PATHS
+        env:
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+          MIRROR_SEED_PATHS: ${{ needs.read-config.outputs.mirror-seed }}
       - name: Save dependency cache
         if: always() && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -698,13 +709,12 @@ jobs:
             ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
           fi
           if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
           python3 .overunity/scripts/configure-maven-settings.py $ARGS
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
-          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -801,13 +811,12 @@ jobs:
             ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
           fi
           if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
           python3 .overunity/scripts/configure-maven-settings.py $ARGS
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
-          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -904,13 +913,12 @@ jobs:
             ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
           fi
           if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
           python3 .overunity/scripts/configure-maven-settings.py $ARGS
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
-          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -1007,13 +1015,12 @@ jobs:
             ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
           fi
           if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
           python3 .overunity/scripts/configure-maven-settings.py $ARGS
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
-          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -1110,13 +1117,12 @@ jobs:
             ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
           fi
           if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
           python3 .overunity/scripts/configure-maven-settings.py $ARGS
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
-          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -1213,13 +1219,12 @@ jobs:
             ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
           fi
           if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
           python3 .overunity/scripts/configure-maven-settings.py $ARGS
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
-          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -1316,13 +1321,12 @@ jobs:
             ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
           fi
           if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
           python3 .overunity/scripts/configure-maven-settings.py $ARGS
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
-          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}

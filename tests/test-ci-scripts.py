@@ -4797,15 +4797,14 @@ def _():
         assert profiles is None, 'profiles should not be written for mirror-only'
         os.unlink(f.name)
 
-@test('configure-maven-settings: proxy-only writes repository profile')
+@test('configure-maven-settings: proxy-only writes repository and pluginRepository profile')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
         f.write('<?xml version="1.0"?><settings></settings>')
         f.flush()
         result = subprocess.run(
             ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
-             '--proxy-url', 'https://proxy.example.com',
-             '--proxy-token', 'secret123'],
+             '--proxy-url', 'https://proxy.example.com'],
             capture_output=True, text=True
         )
         assert result.returncode == 0, f'Failed: {result.stderr}'
@@ -4816,6 +4815,10 @@ def _():
         assert mirrors is None, 'mirrors should not be written for proxy-only'
         profiles = root.find('profiles')
         assert profiles is not None, 'profiles element missing'
+        profile = profiles.find('profile')
+        assert profile is not None, 'profile missing'
+        plugin_repos = profile.find('pluginRepositories')
+        assert plugin_repos is not None, 'pluginRepositories missing'
         os.unlink(f.name)
 
 @test('configure-maven-settings: both mirror and proxy written')
@@ -4826,8 +4829,7 @@ def _():
         result = subprocess.run(
             ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
              '--mirror-url', 'https://mirror.example.com',
-             '--proxy-url', 'https://proxy.example.com',
-             '--proxy-token', 'secret123'],
+             '--proxy-url', 'https://proxy.example.com'],
             capture_output=True, text=True
         )
         assert result.returncode == 0, f'Failed: {result.stderr}'
