@@ -23,3 +23,4 @@
 | [2026-12-03-mdp10-pr-annotations.md](2026-12-03-mdp10-pr-annotations.md) | 2026-12-03 | PR annotations — enriched comments and Check Runs from build data on pull requests |
 | [2026-12-03-mdp11-heal-telemetry-and-panel.md](2026-12-03-mdp11-heal-telemetry-and-panel.md) | 2026-12-03 | Structured heal telemetry records and dashboard effectiveness panel |
 | [2026-12-03-mdp04-one-number-for-ci-health.md](2026-12-03-mdp04-one-number-for-ci-health.md) | 2026-12-03 | Composite CI health metric (0-100) over a rolling window — formula, degradation, trend display |
+| [2026-12-04-mdp01-declarative-healing-rules.md](2026-12-04-mdp01-declarative-healing-rules.md) | 2026-12-04 | Declarative healing rule engine replacing 200 lines of if/grep blocks with tab-delimited rules and a two-phase evaluation loop |
