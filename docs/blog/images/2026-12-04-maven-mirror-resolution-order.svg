@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 420" font-family="system-ui, -apple-system, sans-serif">
+  <style>
+    .box { rx: 8; ry: 8; stroke-width: 1.5; }
+    .label { font-size: 13px; font-weight: 600; fill: #1a1a2e; }
+    .detail { font-size: 11px; fill: #555; }
+    .arrow { stroke: #666; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    .miss { font-size: 10px; fill: #999; font-style: italic; }
+    .hit { font-size: 10px; fill: #2d6a4f; font-weight: 600; }
+  </style>
+  <defs>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#666"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="340" y="30" text-anchor="middle" font-size="16" font-weight="700" fill="#1a1a2e">Maven Resolution Order with Mirror</text>
+
+  <!-- Step 1: Local cache -->
+  <rect x="40" y="55" width="280" height="70" class="box" fill="#e8f5e9" stroke="#66bb6a"/>
+  <text x="180" y="78" text-anchor="middle" class="label">1. Local Disk Cache</text>
+  <text x="180" y="95" text-anchor="middle" class="detail">~/.m2/repository</text>
+  <text x="180" y="112" text-anchor="middle" class="detail">Warm cache from previous builds</text>
+
+  <!-- Arrow 1→2 -->
+  <path d="M 180 125 L 180 155" class="arrow"/>
+  <text x="195" y="145" class="miss">miss ↓</text>
+
+  <!-- Step 2: R2 Mirror -->
+  <rect x="40" y="160" width="280" height="90" class="box" fill="#e3f2fd" stroke="#42a5f5"/>
+  <text x="180" y="183" text-anchor="middle" class="label">2. R2 Caching Mirror</text>
+  <text x="180" y="200" text-anchor="middle" class="detail">maven-cache.overunity.workers.dev</text>
+  <text x="180" y="217" text-anchor="middle" class="detail">Releases: cached permanently in R2</text>
+  <text x="180" y="234" text-anchor="middle" class="detail">SNAPSHOTs: pass-through (never cached)</text>
+
+  <!-- Arrow 2→3 -->
+  <path d="M 180 250 L 180 280" class="arrow"/>
+  <text x="195" y="270" class="miss">miss ↓</text>
+
+  <!-- Step 3: Maven Central -->
+  <rect x="40" y="285" width="280" height="70" class="box" fill="#fff3e0" stroke="#ffa726"/>
+  <text x="180" y="308" text-anchor="middle" class="label">3. Maven Central</text>
+  <text x="180" y="325" text-anchor="middle" class="detail">repo.maven.apache.org</text>
+  <text x="180" y="342" text-anchor="middle" class="detail">Upstream — 429 risk zone</text>
+
+  <!-- Right side: What happens at each layer -->
+  <rect x="380" y="55" width="260" height="70" class="box" fill="#f5f5f5" stroke="#bbb"/>
+  <text x="510" y="78" text-anchor="middle" class="label">Cache Hit</text>
+  <text x="510" y="95" text-anchor="middle" class="hit">✓ Serve immediately</text>
+  <text x="510" y="112" text-anchor="middle" class="detail">Zero network traffic</text>
+
+  <rect x="380" y="160" width="260" height="90" class="box" fill="#f5f5f5" stroke="#bbb"/>
+  <text x="510" y="183" text-anchor="middle" class="label">Cache Hit</text>
+  <text x="510" y="200" text-anchor="middle" class="hit">✓ Serve from R2</text>
+  <text x="510" y="217" text-anchor="middle" class="detail">No Central traffic</text>
+  <text x="510" y="234" text-anchor="middle" class="detail">Cache-Control: immutable</text>
+
+  <rect x="380" y="285" width="260" height="70" class="box" fill="#f5f5f5" stroke="#bbb"/>
+  <text x="510" y="308" text-anchor="middle" class="label">First Fetch</text>
+  <text x="510" y="325" text-anchor="middle" class="detail">Fetch → store in R2 → return</text>
+  <text x="510" y="342" text-anchor="middle" class="detail">Central hit only once per artifact</text>
+
+  <!-- Connecting lines -->
+  <path d="M 320 90 L 380 90" stroke="#ccc" stroke-width="1" stroke-dasharray="4"/>
+  <path d="M 320 205 L 380 205" stroke="#ccc" stroke-width="1" stroke-dasharray="4"/>
+  <path d="M 320 320 L 380 320" stroke="#ccc" stroke-width="1" stroke-dasharray="4"/>
+
+  <!-- Bottom note -->
+  <text x="340" y="395" text-anchor="middle" font-size="12" fill="#666">After first build: every release artifact is in R2.</text>
+  <text x="340" y="412" text-anchor="middle" font-size="12" fill="#666">Maven Central is only hit for first-ever fetches.</text>
+</svg>

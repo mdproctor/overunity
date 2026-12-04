@@ -25,3 +25,4 @@
 | [2026-12-03-mdp04-one-number-for-ci-health.md](2026-12-03-mdp04-one-number-for-ci-health.md) | 2026-12-03 | Composite CI health metric (0-100) over a rolling window — formula, degradation, trend display |
 | [2026-12-04-mdp01-declarative-healing-rules.md](2026-12-04-mdp01-declarative-healing-rules.md) | 2026-12-04 | Declarative healing rule engine replacing 200 lines of if/grep blocks with tab-delimited rules and a two-phase evaluation loop |
 | [2026-12-04-mdp02-otel-semantic-conventions.md](2026-12-04-mdp02-otel-semantic-conventions.md) | 2026-12-04 | OTel CI/CD semantic convention attributes added to events, dashboard, and storage — interoperable with Grafana/Datadog/Elastic |
+| [2026-12-04-mdp03-maven-mirror-eliminates-429s.md](2026-12-04-mdp03-maven-mirror-eliminates-429s.md) | 2026-12-04 | R2-backed Maven Central caching mirror eliminates 429 rate-limit failures — zero consumer config |
