@@ -15,6 +15,23 @@ import sys
 from datetime import datetime, timezone
 
 
+OTEL_RESULT_MAP = {
+    'code_failure': 'failure',
+    'test_failure': 'failure',
+    'infra_failure': 'error',
+    'infra_healed': 'error',
+    'stale_cache': 'error',
+    'timeout': 'timeout',
+    'unknown': 'failure',
+}
+
+OTEL_CONCLUSION_MAP = {
+    'success': 'success',
+    'failure': 'failure',
+    'cancelled': 'cancellation',
+}
+
+
 def assemble(progress_data, finished_time, cancelled=False):
     current = progress_data.get('current', {})
     if not current:
@@ -78,7 +95,15 @@ def assemble(progress_data, finished_time, cancelled=False):
         flaky_count = tests_flaky
         flaky_tests_list = failed_tests[:flaky_count] if flaky_count > 0 else []
 
-        phases.append({
+        otel_task_type = 'test' if (fc == 'test_failure' or tests_flaky > 0 or (tests_run > 0 and tests_failed > 0)) else 'build'
+        if fc:
+            otel_task_result = OTEL_RESULT_MAP.get(fc, 'failure')
+        elif p.get('status') == 'success':
+            otel_task_result = 'success'
+        else:
+            otel_task_result = 'failure'
+
+        phase_dict = {
             'name': p['name'],
             'level': i,
             'status': p.get('status', 'unknown'),
@@ -93,7 +118,13 @@ def assemble(progress_data, finished_time, cancelled=False):
             'failed_tests': failed_tests,
             'flaky_tests': flaky_tests_list,
             'test_results': p.get('test_results', []),
-        })
+            'cicd.pipeline.task.name': p['name'],
+            'cicd.pipeline.task.run.result': otel_task_result,
+            'cicd.pipeline.task.type': otel_task_type,
+        }
+        if fc:
+            phase_dict['overunity.failure.class'] = fc
+        phases.append(phase_dict)
 
         phase_heal_events = p.get('heal_events', [])
         if phase_heal_events:
@@ -151,6 +182,11 @@ def assemble(progress_data, finished_time, cancelled=False):
         'artifact_time': None,
         'phases': phases,
         'heal_events': all_heal_events,
+        'cicd.pipeline.result': OTEL_CONCLUSION_MAP.get(conclusion, conclusion),
+        'cicd.pipeline.run.id': str(current.get('run_id', '')),
+        'vcs.repository.url.full': f"https://github.com/{current.get('repo', '')}",
+        'vcs.ref.head.revision': current.get('commit', ''),
+        'vcs.ref.head.name': current.get('branch', ''),
     }
 
 

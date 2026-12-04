@@ -1050,6 +1050,44 @@ def _():
         f'run 99 has no conclusion + pending phases — should be cancelled, got {h99["conclusion"]}'
 
 
+@test('init-dashboard: OTel resource attributes in current')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as pf:
+        yaml.dump({'levels': [{'id': 'L1', 'stacks': ['engine']}]}, pf)
+        pf.flush()
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as of:
+            json.dump({}, of)
+            of.flush()
+            env = dict(os.environ)
+            env['GITHUB_WORKFLOW'] = 'CI Build'
+            env['GITHUB_SERVER_URL'] = 'https://github.com'
+            env['GITHUB_REPOSITORY'] = 'myorg/myrepo'
+            env['GITHUB_SHA'] = 'deadbeef1234'
+            env['GITHUB_REF_NAME'] = 'main'
+            result = subprocess.run(
+                ['python3', INIT_SCRIPT,
+                 '--run-id', '999', '--run-url', 'https://example.com/999',
+                 '--commit', 'abc', '--pipeline', pf.name,
+                 '--old-progress', of.name],
+                capture_output=True, text=True, env=env
+            )
+            os.unlink(of.name)
+        os.unlink(pf.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    cur = data['current']
+    assert cur['cicd.pipeline.name'] == 'CI Build', \
+        f'expected CI Build, got {cur.get("cicd.pipeline.name")}'
+    assert cur['cicd.pipeline.run.id'] == '999', \
+        f'expected 999, got {cur.get("cicd.pipeline.run.id")}'
+    assert cur['vcs.repository.url.full'] == 'https://github.com/myorg/myrepo', \
+        f'expected repo url, got {cur.get("vcs.repository.url.full")}'
+    assert cur['vcs.ref.head.revision'] == 'deadbeef1234', \
+        f'expected SHA, got {cur.get("vcs.ref.head.revision")}'
+    assert cur['vcs.ref.head.name'] == 'main', \
+        f'expected main, got {cur.get("vcs.ref.head.name")}'
+
+
 # ── carry_forward_compile_data tests ──────────────────────────────
 
 sys.path.insert(0, os.path.join(REPO_ROOT, 'scripts'))
@@ -2593,6 +2631,59 @@ def _():
     payload = json.loads(result.stdout)
     assert payload['conclusion'] == 'cancelled', \
         f'expected cancelled, got {payload["conclusion"]}'
+
+@test('assemble-payload: OTel attributes on failure')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    assert payload['cicd.pipeline.result'] == 'failure', \
+        f'expected failure, got {payload.get("cicd.pipeline.result")}'
+    assert payload['cicd.pipeline.run.id'] == '12345', \
+        f'expected "12345", got {payload.get("cicd.pipeline.run.id")}'
+    assert payload['vcs.ref.head.revision'] == 'abc1234', \
+        f'expected abc1234, got {payload.get("vcs.ref.head.revision")}'
+    assert payload['vcs.repository.url.full'] == 'https://github.com/myorg/myrepo', \
+        f'expected repo url, got {payload.get("vcs.repository.url.full")}'
+    engine = [p for p in payload['phases'] if p['name'] == 'engine'][0]
+    assert engine['cicd.pipeline.task.run.result'] == 'failure', \
+        f'expected failure, got {engine.get("cicd.pipeline.task.run.result")}'
+    assert engine['overunity.failure.class'] == 'test_failure', \
+        f'expected test_failure, got {engine.get("overunity.failure.class")}'
+    assert engine['cicd.pipeline.task.type'] == 'test', \
+        f'expected test, got {engine.get("cicd.pipeline.task.type")}'
+    assert engine['cicd.pipeline.task.name'] == 'engine', \
+        f'expected engine, got {engine.get("cicd.pipeline.task.name")}'
+
+@test('assemble-payload: OTel attributes on success phase')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    platform = [p for p in payload['phases'] if p['name'] == 'platform'][0]
+    assert platform['cicd.pipeline.task.run.result'] == 'success', \
+        f'expected success, got {platform.get("cicd.pipeline.task.run.result")}'
+    assert 'overunity.failure.class' not in platform, \
+        'overunity.failure.class should not be present on success'
+    assert platform['cicd.pipeline.task.type'] == 'build', \
+        f'expected build, got {platform.get("cicd.pipeline.task.type")}'
+
+@test('assemble-payload: OTel result on cancelled build')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS,
+         '--finished', '2026-11-30T10:45:00Z', '--cancelled'],
+        capture_output=True, text=True
+    )
+    payload = json.loads(result.stdout)
+    assert payload['cicd.pipeline.result'] == 'cancellation', \
+        f'expected cancellation, got {payload.get("cicd.pipeline.result")}'
 
 
 # ── Storage config tests ─────────────────────────────────────────
