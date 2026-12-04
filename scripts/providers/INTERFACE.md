@@ -46,7 +46,7 @@ argument breaks the override mechanism for its consumers.
 
 | Function | Args | Returns | Purpose |
 |----------|------|---------|---------|
-| `provider_heal` | `classes logfile cache_path artifact_group` | Extra heal classes (stdout only) | Provider-specific self-healing. Diagnostic messages must go to stderr; only extra class names to stdout |
+| `provider_healing_rules` | — | Rule lines (stdout) | Provider-specific healing rules. Each line: `class<TAB>pattern<TAB>remedy<TAB>description`. Empty pattern = class-reactive (contributes remedy when class activated by universal rules). Empty remedy = detect-only. Remedy functions must be defined in the same provider.sh with signature `(logfile cache_path artifact_group)`. |
 | `provider_parse_stats` | `logfile` | JSON string | Parse build log for provider-specific stats |
 | `provider_discover_modules` | `repo_dir` | Module dirs (stdout, one per line) | List module directories from the repo's root build file |
 | `provider_module_graph` | `repo_dir group_id` | `dir\tdep1,dep2` lines (stdout) | Intra-project dependency graph using directory names |

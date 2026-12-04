@@ -17,15 +17,16 @@
 # surgically (delete only what's broken), retry once.
 #
 # To add a new self-healing rule:
-#   GENERIC (all providers): add to run_with_healing() in this file
-#   PROVIDER-SPECIFIC: implement provider_heal() in the provider
-#   See providers/INTERFACE.md for the provider_heal contract.
+#   GENERIC (all providers): add to universal_healing_rules()
+#   PROVIDER-SPECIFIC: add to provider_healing_rules() in the provider
+#   See providers/INTERFACE.md for the provider_healing_rules contract.
 #
-#   1. Add a grep pattern to the infrastructure section in run_with_healing()
-#   2. Add the targeted repair (generic) or delegate to provider_heal()
-#   3. Document it here with the same format
-#   4. If it's a code failure that should NOT retry, add it to the
-#      code-failure detection block instead
+#   Format: class<TAB>pattern<TAB>remedy<TAB>description
+#   Empty pattern = class-reactive (contributes remedy when class activated)
+#   Empty remedy = detect-only (no repair, just retry)
+#
+#   If it's a code failure that should NOT retry, add it to the
+#   pre-classification block in run_with_healing() instead.
 #
 # ── Corrupt Archives ──────────────────────────────────────────────
 #   Cause:   Artifact transfer between GitHub Actions jobs truncates
@@ -44,13 +45,13 @@
 #            exist. The package manager caches the failure and won't
 #            retry until its update interval elapses.
 #   Detect:  Build output contains resolution failure messages.
-#   Repair:  Delegated to provider_heal() — each provider clears its
-#            own resolution cache (e.g. Maven .lastUpdated markers).
+#   Repair:  Universal clear_resolution_cache calls provider_clear_resolution_cache.
+#            Providers add class-reactive rules (e.g. Maven clears .lastUpdated).
 #   Retry:   Provider re-checks all repositories.
 #
 # ── Corrupt Jandex Indexes (Maven/Quarkus) ────────────────────────
-#   Handled entirely by providers/maven/provider.sh:provider_heal().
-#   See that file for detection patterns and repair logic.
+#   Handled by Maven's provider_healing_rules() — a provider-specific
+#   detection + repair rule (corrupt_jandex class).
 #
 # ── Network / Runner Failures ─────────────────────────────────────
 #   Cause:   GitHub Actions runner loses network, DNS fails, or the
@@ -179,66 +180,7 @@ else
   DEBOUNCE_PID=""
 fi
 
-# ── Heal telemetry helpers ──────────────────────────────────────────
-
-heal_remedy() {
-  case "$1" in
-    corrupt_jar) echo "delete_corrupt_jars" ;;
-    cdn_resolution|network|rate_limited) echo "clear_resolution_cache" ;;
-    oom) echo "purge_target_dirs" ;;
-    disk_full) echo "purge_target_and_temp" ;;
-    lock_contention) echo "delete_lock_files" ;;
-    tls_certificate) echo "clear_ssl_sessions" ;;
-    docker_failure) echo "prune_docker" ;;
-    git_corruption) echo "reset_git_index" ;;
-    runner_preemption|github_api_throttle) echo "retry_only" ;;
-    *) echo "provider_heal" ;;
-  esac
-}
-
-heal_has_repair() {
-  case "$1" in
-    runner_preemption|github_api_throttle) return 1 ;;
-    *) return 0 ;;
-  esac
-}
-
-heal_pattern() {
-  case "$1" in
-    corrupt_jar) grep -oE "Unexpected end of ZLIB|error reading.*\.jar|invalid LOC header|zip END header not found" "$2" 2>/dev/null | head -1 ;;
-    cdn_resolution) grep -oE "Could not find artifact|could not be resolved|Plugin not found|Non-resolvable" "$2" 2>/dev/null | head -1 ;;
-    network) grep -oE "Connection reset|Connection refused|UnknownHostException|SocketTimeoutException" "$2" 2>/dev/null | head -1 ;;
-    oom) grep -oE "OutOfMemoryError|GC overhead limit|Java heap space|Cannot allocate memory" "$2" 2>/dev/null | head -1 ;;
-    disk_full) grep -oE "No space left on device|Disk quota exceeded" "$2" 2>/dev/null | head -1 ;;
-    lock_contention) grep -oE "OverlappingFileLockException|Could not acquire lock|locked by another process" "$2" 2>/dev/null | head -1 ;;
-    tls_certificate) grep -oE "PKIX path|SSLHandshakeException|certificate verify failed" "$2" 2>/dev/null | head -1 ;;
-    rate_limited) grep -oE "status code: 429|Too Many Requests|rate limit exceeded" "$2" 2>/dev/null | head -1 ;;
-    github_api_throttle) grep -oE "API rate limit exceeded|GraphQL rate limit" "$2" 2>/dev/null | head -1 ;;
-    docker_failure) grep -oE "docker: Error|OCI runtime|Cannot connect to the Docker daemon" "$2" 2>/dev/null | head -1 ;;
-    runner_preemption) grep -oE "The runner has received a shutdown signal|Runner is shutting down" "$2" 2>/dev/null | head -1 ;;
-    git_corruption) grep -oE "fatal: bad object|index file corrupt|broken link from" "$2" 2>/dev/null | head -1 ;;
-    *) echo "provider" ;;
-  esac
-}
-
-emit_heal_events() {
-  local classes="$1" detect_ms="$2" repair_ms="$3" logfile="$4" phase="$5" run_id="$6" pattern_source="$7"
-  local IFS=','
-  for cls in $classes; do
-    [ -z "$cls" ] && continue
-    local pattern
-    pattern=$(heal_pattern "$cls" "${pattern_source:-$logfile}")
-    local remedy
-    remedy=$(heal_remedy "$cls")
-    local attempted=true
-    if ! heal_has_repair "$cls"; then
-      attempted=false
-    fi
-    local safe_pattern
-    safe_pattern=$(echo "$pattern" | sed 's/\\/\\\\/g; s/"/\\"/g')
-    echo "[HEAL_EVENT] {\"error_class\":\"$cls\",\"detected\":true,\"pattern_matched\":\"$safe_pattern\",\"remedy\":\"$remedy\",\"remedy_attempted\":$attempted,\"detection_ms\":$detect_ms,\"repair_ms\":$repair_ms,\"phase\":\"$phase\",\"run_id\":\"$run_id\"}" >> "$logfile"
-  done
-}
+# ── Heal telemetry ─────────────────────────────────────────────────
 
 emit_heal_attempt() {
   local outcome="$1" classes="$2" logfile="$3" phase="$4" run_id="$5"
@@ -246,6 +188,198 @@ emit_heal_attempt() {
   local classes_json
   classes_json=$(echo "$classes" | sed 's/,/","/g')
   echo "[HEAL_ATTEMPT] {\"retry_outcome\":\"$outcome\",\"classes\":[\"$classes_json\"],\"phase\":\"$phase\",\"run_id\":\"$run_id\"}" >> "$logfile"
+}
+
+# ── Universal remedy functions ──────────────────────────────────────
+# Each extracts its repair logic from the former if/grep blocks.
+# Signature: remedy_fn logfile cache_path artifact_group
+
+delete_corrupt_jars() {
+  local logfile="$1"
+  grep -oE '/[^ ]*\.jar' "$logfile" | sort -u | while read -r jar; do
+    [ -f "$jar" ] && echo "    rm $jar" && rm -f "$jar"
+  done
+}
+
+clear_resolution_cache() {
+  local logfile="$1" cache_path="$2"
+  if type -t provider_clear_resolution_cache >/dev/null 2>&1; then
+    OVERUNITY_CACHE_PATH="$cache_path" provider_clear_resolution_cache
+  fi
+}
+
+purge_target_dirs() {
+  find . -maxdepth 3 -name target -type d -exec rm -rf {} + 2>/dev/null || true
+}
+
+purge_target_and_temp() {
+  find . -maxdepth 3 -name target -type d -exec rm -rf {} + 2>/dev/null || true
+  rm -rf /tmp/.provisioning-* 2>/dev/null || true
+}
+
+delete_lock_files() {
+  local logfile="$1" cache_path="$2"
+  find "$cache_path" -name "*.lock" -delete 2>/dev/null || true
+}
+
+clear_ssl_sessions() {
+  if command -v keytool >/dev/null 2>&1; then
+    keytool -delete -alias expired_cert 2>/dev/null || true
+  fi
+}
+
+prune_docker() {
+  docker container prune -f 2>/dev/null || true
+  docker image prune -f 2>/dev/null || true
+}
+
+reset_git_index() {
+  rm -f .git/index 2>/dev/null || true
+  git checkout -- . 2>/dev/null || true
+}
+
+# ── Declarative healing rules ───────────────────────────────────────
+# Format: class<TAB>pattern<TAB>remedy<TAB>description
+# - pattern: extended grep pattern (empty = class-reactive rule)
+# - remedy: shell function name (empty = detect-only, no repair)
+
+universal_healing_rules() {
+  printf 'corrupt_jar\tUnexpected end of ZLIB|error reading.*\\.jar|invalid LOC header|zip END header not found\tdelete_corrupt_jars\tPurge damaged JAR artifacts\n'
+  printf 'cdn_resolution\tCould not find artifact|could not be resolved|Plugin not found|Non-resolvable\tclear_resolution_cache\tClear cached resolution failures\n'
+  printf 'network\tConnection reset|Connection refused|UnknownHostException|SocketTimeoutException|NoRouteToHostException|EOFException.*HTTP\tclear_resolution_cache\tClear cached resolution failures\n'
+  printf 'oom\tOutOfMemoryError|GC overhead limit|Java heap space|Cannot allocate memory\tpurge_target_dirs\tClear target dirs to free memory\n'
+  printf 'disk_full\tNo space left on device|Disk quota exceeded\tpurge_target_and_temp\tPurge target dirs and temp files\n'
+  printf 'lock_contention\tOverlappingFileLockException|Could not acquire lock|locked by another process\tdelete_lock_files\tDelete stale lock files\n'
+  printf 'tls_certificate\tPKIX path|SSLHandshakeException|SSLException|certificate verify failed|unable to find valid certification\tclear_ssl_sessions\tClear cached SSL sessions\n'
+  printf 'rate_limited\tstatus code: 429|Too Many Requests|rate limit exceeded\tclear_resolution_cache\tClear resolution cache on rate limit\n'
+  printf 'github_api_throttle\tAPI rate limit exceeded|GraphQL rate limit\t\tDetect GitHub API throttle (no universal repair)\n'
+  printf 'docker_failure\tdocker: Error|OCI runtime|Cannot connect to the Docker daemon|error pulling image\tprune_docker\tPrune containers and images\n'
+  printf 'runner_preemption\tThe runner has received a shutdown signal|Runner is shutting down\t\tDetect runner preemption (no repair)\n'
+  printf 'git_corruption\tfatal: bad object|index file corrupt|broken link from|unable to read tree\treset_git_index\tReset git index and checkout\n'
+}
+
+# ── Two-phase evaluation loop ──────────────────────────────────────
+# Phase 1: match patterns, accumulate classes
+# Phase 2: sweep all rules for class-reactive remedies, execute them
+# Sets HEAL_CLASSES and HEAL_ELAPSED for the caller.
+
+evaluate_healing_rules() {
+  local logfile="$1" cache_path="$2" artifact_group="$3"
+  local all_rules matched_classes=""
+
+  local heal_start_ms
+  heal_start_ms=$(date +%s000 2>/dev/null || echo 0)
+
+  all_rules="$(universal_healing_rules)"
+  if type -t provider_healing_rules >/dev/null 2>&1; then
+    all_rules="$all_rules
+$(provider_healing_rules)"
+  fi
+
+  # Phase 1: pattern matching (cut preserves empty fields between tabs)
+  while read -r line; do
+    [ -z "$line" ] && continue
+    local cls pattern
+    cls=$(printf '%s' "$line" | cut -f1)
+    pattern=$(printf '%s' "$line" | cut -f2)
+    [ -z "$cls" ] && continue
+    [ -z "$pattern" ] && continue
+    if grep -qE "$pattern" "$logfile" 2>/dev/null; then
+      case ",$matched_classes," in
+        *",$cls,"*) ;;
+        *) matched_classes="${matched_classes:+$matched_classes,}$cls" ;;
+      esac
+    fi
+  done <<< "$all_rules"
+
+  # Phase 2: class-reactive remedy collection
+  local remedies_to_run=""
+  if [ -n "$matched_classes" ]; then
+    local IFS_SAVE="$IFS"
+    IFS=','
+    for cls in $matched_classes; do
+      while read -r line; do
+        [ -z "$line" ] && continue
+        local rule_cls remedy
+        rule_cls=$(printf '%s' "$line" | cut -f1)
+        remedy=$(printf '%s' "$line" | cut -f3)
+        [ "$rule_cls" != "$cls" ] && continue
+        [ -z "$remedy" ] && continue
+        case ",$remedies_to_run," in
+          *",$remedy,"*) ;;
+          *) remedies_to_run="${remedies_to_run:+$remedies_to_run,}$remedy" ;;
+        esac
+      done <<< "$all_rules"
+    done
+    IFS="$IFS_SAVE"
+  fi
+
+  # Execute remedies
+  if [ -n "$remedies_to_run" ]; then
+    local IFS_SAVE="$IFS"
+    IFS=','
+    for remedy_fn in $remedies_to_run; do
+      if type -t "$remedy_fn" >/dev/null 2>&1; then
+        echo "  → Running $remedy_fn"
+        "$remedy_fn" "$logfile" "$cache_path" "$artifact_group"
+      else
+        echo "::warning::Remedy function $remedy_fn not defined — skipping"
+      fi
+    done
+    IFS="$IFS_SAVE"
+  fi
+
+  local heal_end_ms
+  heal_end_ms=$(date +%s000 2>/dev/null || echo 0)
+
+  # Export for caller
+  HEAL_CLASSES="$matched_classes"
+  HEAL_ELAPSED=$(( heal_end_ms - heal_start_ms ))
+  HEAL_RULES="$all_rules"
+
+  # Build telemetry to a temp file — the caller appends it after retry
+  # (retry's tee truncates the logfile, so writing here would be lost)
+  HEAL_EVENTS_FILE="${logfile}.events"
+  rm -f "$HEAL_EVENTS_FILE" 2>/dev/null || true
+
+  if [ -n "$matched_classes" ]; then
+    local heal_logfile="${logfile}.heal"
+    cp "$logfile" "$heal_logfile" 2>/dev/null || true
+
+    local IFS_SAVE="$IFS"
+    IFS=','
+    for cls in $matched_classes; do
+      local pattern="" remedy="" attempted=true
+      while read -r line; do
+        [ -z "$line" ] && continue
+        local rule_cls rule_pattern rule_remedy
+        rule_cls=$(printf '%s' "$line" | cut -f1)
+        rule_pattern=$(printf '%s' "$line" | cut -f2)
+        rule_remedy=$(printf '%s' "$line" | cut -f3)
+        if [ "$rule_cls" = "$cls" ]; then
+          [ -n "$rule_pattern" ] && [ -z "$pattern" ] && pattern="$rule_pattern"
+          [ -n "$rule_remedy" ] && [ -z "$remedy" ] && remedy="$rule_remedy"
+        fi
+      done <<< "$all_rules"
+
+      if [ -z "$remedy" ]; then
+        attempted=false
+        remedy="retry_only"
+      fi
+
+      local matched_text=""
+      if [ -n "$pattern" ]; then
+        matched_text=$(grep -oE "$pattern" "$heal_logfile" 2>/dev/null | head -1)
+      fi
+      local safe_text
+      safe_text=$(echo "$matched_text" | sed 's/\\/\\\\/g; s/"/\\"/g')
+
+      echo "[HEAL_EVENT] {\"error_class\":\"$cls\",\"detected\":true,\"pattern_matched\":\"$safe_text\",\"remedy\":\"$remedy\",\"remedy_attempted\":$attempted,\"detection_ms\":0,\"repair_ms\":$HEAL_ELAPSED,\"phase\":\"${PHASE:-unknown}\",\"run_id\":\"${GITHUB_RUN_ID:-0}\"}" >> "$HEAL_EVENTS_FILE"
+    done
+    IFS="$IFS_SAVE"
+
+    rm -f "$heal_logfile" 2>/dev/null || true
+  fi
 }
 
 # Run command with self-healing.
@@ -300,110 +434,13 @@ run_with_healing() {
 
   # ── Infrastructure failures — diagnose, repair, retry ────────────
   echo "::warning::[$PHASE] Infrastructure failure detected — diagnosing"
-  HEAL_CLASSES=""
-  HEAL_START_MS=$(date +%s%3N 2>/dev/null || echo 0)
-  HEAL_LOGFILE="${LOGFILE}.heal"
-  cp "$LOGFILE" "$HEAL_LOGFILE" 2>/dev/null || true
 
-  # Corrupt JARs (truncated artifact transfer)
-  if grep -qE "Unexpected end of ZLIB|error reading.*\.jar|invalid LOC header|zip END header not found" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}corrupt_jar,"
-    echo "  → Corrupt JAR — purging damaged artifacts"
-    grep -oE '/[^ ]*\.jar' "$LOGFILE" | sort -u | while read -r jar; do
-      [ -f "$jar" ] && echo "    rm $jar" && rm -f "$jar"
-    done
-  fi
-
-  # Cached resolution failures (CDN flakiness)
-  if grep -qE "Could not find artifact|could not be resolved|Plugin not found|Non-resolvable" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}cdn_resolution,"
-    echo "  → Resolution failure detected"
-  fi
-
-  # Network / runner failures
-  if grep -qE "Connection reset|Connection refused|UnknownHostException|SocketTimeoutException|NoRouteToHostException|EOFException.*HTTP" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}network,"
-    echo "  → Network failure detected"
-  fi
-
-  # Out of memory
-  if grep -qE "OutOfMemoryError|GC overhead limit|Java heap space|Cannot allocate memory" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}oom,"
-    echo "  → OOM — clearing target dirs to free disk, retrying with more memory"
-    find . -maxdepth 3 -name target -type d -exec rm -rf {} + 2>/dev/null || true
-  fi
-
-  # Disk space
-  if grep -qE "No space left on device|Disk quota exceeded" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}disk_full,"
-    echo "  → Disk full — purging target dirs and temp files"
-    find . -maxdepth 3 -name target -type d -exec rm -rf {} + 2>/dev/null || true
-    rm -rf /tmp/.provisioning-* 2>/dev/null || true
-  fi
-
-  # Stale lock files
-  if grep -qE "OverlappingFileLockException|Could not acquire lock|locked by another process" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}lock_contention,"
-    echo "  → Lock contention detected"
-  fi
-
-  # TLS / certificate failures
-  if grep -qE "PKIX path|SSLHandshakeException|SSLException|certificate verify failed|unable to find valid certification" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}tls_certificate,"
-    echo "  → TLS/certificate failure detected"
-  fi
-
-  # Rate limiting (HTTP 429)
-  if grep -qE "status code: 429|Too Many Requests|rate limit exceeded" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}rate_limited,"
-    echo "  → Rate limited — retrying"
-  fi
-
-  # GitHub API throttling
-  if grep -qE "API rate limit exceeded|GraphQL rate limit" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}github_api_throttle,"
-    echo "  → GitHub API throttled — retrying"
-  fi
-
-  # Docker / container failures
-  if grep -qE "docker: Error|OCI runtime|Cannot connect to the Docker daemon|error pulling image" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}docker_failure,"
-    echo "  → Docker failure — pruning containers and images"
-    docker container prune -f 2>/dev/null || true
-    docker image prune -f 2>/dev/null || true
-  fi
-
-  # Runner preemption (detect only — GitHub re-queues automatically)
-  if grep -qE "The runner has received a shutdown signal|Runner is shutting down" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}runner_preemption,"
-    echo "  → Runner preempted — will be re-queued by GitHub"
-  fi
-
-  # Git corruption
-  if grep -qE "fatal: bad object|index file corrupt|broken link from|unable to read tree" "$LOGFILE" 2>/dev/null; then
-    HEAL_CLASSES="${HEAL_CLASSES}git_corruption,"
-    echo "  → Git corruption — resetting index"
-    rm -f .git/index 2>/dev/null || true
-    git checkout -- . 2>/dev/null || true
-  fi
-
-  # Provider-specific healing (detection + repair)
-  if type -t provider_heal >/dev/null 2>&1; then
-    EXTRA=$(provider_heal "$HEAL_CLASSES" "$LOGFILE" "$CACHE_PATH" "$ARTIFACT_GROUP")
-    if [ -n "$EXTRA" ]; then
-      HEAL_CLASSES="${HEAL_CLASSES}${EXTRA},"
-    fi
-  fi
-
-  HEAL_CLASSES="${HEAL_CLASSES%,}"
-  HEAL_END_MS=$(date +%s%3N 2>/dev/null || echo 0)
-  HEAL_ELAPSED=$(( HEAL_END_MS - HEAL_START_MS ))
+  evaluate_healing_rules "$LOGFILE" "$CACHE_PATH" "$ARTIFACT_GROUP"
 
   if [ -z "$HEAL_CLASSES" ]; then
     echo "::warning::[$PHASE] No infrastructure pattern matched — unknown failure"
     echo "[FAILURE_CLASS] unknown" >> "$LOGFILE"
     echo "[HEAL] phase=$PHASE classes=none" >> "$LOGFILE"
-    rm -f "$HEAL_LOGFILE" 2>/dev/null || true
     return $EXIT_CODE
   fi
 
@@ -412,8 +449,12 @@ run_with_healing() {
   "$@" 2>&1 | tee "$LOGFILE"
   EXIT_CODE=${PIPESTATUS[0]}
 
-  emit_heal_events "$HEAL_CLASSES" "0" "$HEAL_ELAPSED" "$LOGFILE" "$PHASE" "${GITHUB_RUN_ID:-0}" "$HEAL_LOGFILE"
-  rm -f "$HEAL_LOGFILE" 2>/dev/null || true
+  # Append HEAL_EVENT markers after retry (tee truncated the logfile)
+  if [ -f "${HEAL_EVENTS_FILE:-}" ]; then
+    cat "$HEAL_EVENTS_FILE" >> "$LOGFILE"
+    rm -f "$HEAL_EVENTS_FILE"
+  fi
+
   if [ "$EXIT_CODE" -eq 0 ]; then
     echo "[FAILURE_CLASS] infra_healed" >> "$LOGFILE"
     echo "[HEAL_RESULT] success classes=$HEAL_CLASSES" >> "$LOGFILE"

@@ -1573,43 +1573,68 @@ def _():
     assert 'heal_events' not in stats, f'unexpected heal_events: {stats}'
 
 
-def _extract_heal_functions():
-    """Extract heal telemetry functions from run-with-progress.sh for testing."""
-    rwp = os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh')
-    with open(rwp) as f:
+# ── Healing rules tests ───────────────────────────────────────────
+
+RUN_WITH_PROGRESS = os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh')
+
+
+def _extract_rwp_functions():
+    """Extract healing-related function definitions from run-with-progress.sh."""
+    with open(RUN_WITH_PROGRESS) as f:
         content = f.read()
-    start = content.find('# ── Heal telemetry helpers')
-    end = content.find('\n# Run command with self-healing.')
-    return content[start:end] if start >= 0 and end >= 0 else ''
+    skip_funcs = {'cleanup', 'run_with_healing', '_loc_count'}
+    import re as _re
+    funcs = []
+    for m in _re.finditer(r'^(\w+)\s*\(\)\s*\{', content, _re.MULTILINE):
+        name = m.group(1)
+        if name in skip_funcs:
+            continue
+        start = m.start()
+        depth = 0
+        i = content.index('{', start)
+        while i < len(content):
+            if content[i] == '{':
+                depth += 1
+            elif content[i] == '}':
+                depth -= 1
+                if depth == 0:
+                    funcs.append(content[start:i+1])
+                    break
+            i += 1
+    return '\n'.join(funcs)
 
-HEAL_FUNCTIONS = _extract_heal_functions()
+
+RWP_FUNCTIONS = _extract_rwp_functions()
 
 
-@test('heal-telemetry: emit_heal_events produces valid HEAL_EVENT markers')
+@test('heal-telemetry: evaluate_healing_rules produces valid HEAL_EVENT markers')
 def _():
     import re as _re
     with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as lf:
         lf.write('Unexpected end of ZLIB input stream\n')
         logfile = lf.name
     try:
+        events_file = logfile + '.events'
         result = subprocess.run(
-            ['bash', '-c', HEAL_FUNCTIONS + f'\nemit_heal_events "corrupt_jar" "0" "150" "{logfile}" "engine" "42" "{logfile}"'],
+            ['bash', '-c', RWP_FUNCTIONS + f'\nPHASE=engine\nGITHUB_RUN_ID=42\nevaluate_healing_rules "{logfile}" "/tmp/test-cache" ""'],
             capture_output=True, text=True, timeout=10
         )
         assert result.returncode == 0, f'bash failed: {result.stderr}'
-        log_content = open(logfile).read()
-        assert '[HEAL_EVENT]' in log_content, f'missing HEAL_EVENT in log:\n{log_content[:300]}'
-        event_match = _re.search(r'\[HEAL_EVENT\]\s+(\{.*\})', log_content)
+        assert os.path.isfile(events_file), f'missing events file {events_file}'
+        events_content = open(events_file).read()
+        assert '[HEAL_EVENT]' in events_content, f'missing HEAL_EVENT in events:\n{events_content[:300]}'
+        event_match = _re.search(r'\[HEAL_EVENT\]\s+(\{.*\})', events_content)
         assert event_match, f'no HEAL_EVENT JSON found'
         evt = json.loads(event_match.group(1))
         assert evt['error_class'] == 'corrupt_jar', f'expected corrupt_jar, got {evt}'
         assert evt['detected'] == True
         assert evt['remedy'] == 'delete_corrupt_jars'
         assert evt['remedy_attempted'] == True
-        assert evt['repair_ms'] == 150
         assert evt['phase'] == 'engine'
     finally:
         os.unlink(logfile)
+        if os.path.isfile(events_file):
+            os.unlink(events_file)
 
 
 @test('heal-telemetry: emit_heal_attempt produces valid HEAL_ATTEMPT marker')
@@ -1619,7 +1644,7 @@ def _():
         logfile = lf.name
     try:
         result = subprocess.run(
-            ['bash', '-c', HEAL_FUNCTIONS + f'\nemit_heal_attempt "success" "corrupt_jar,cdn_resolution" "{logfile}" "engine" "42"'],
+            ['bash', '-c', RWP_FUNCTIONS + f'\nemit_heal_attempt "success" "corrupt_jar,cdn_resolution" "{logfile}" "engine" "42"'],
             capture_output=True, text=True, timeout=10
         )
         assert result.returncode == 0, f'bash failed: {result.stderr}'
@@ -1642,19 +1667,23 @@ def _():
         lf.write('The runner has received a shutdown signal\n')
         logfile = lf.name
     try:
+        events_file = logfile + '.events'
         result = subprocess.run(
-            ['bash', '-c', HEAL_FUNCTIONS + f'\nemit_heal_events "runner_preemption" "0" "0" "{logfile}" "platform" "42" "{logfile}"'],
+            ['bash', '-c', RWP_FUNCTIONS + f'\nPHASE=platform\nGITHUB_RUN_ID=42\nevaluate_healing_rules "{logfile}" "/tmp/test-cache" ""'],
             capture_output=True, text=True, timeout=10
         )
         assert result.returncode == 0, f'bash failed: {result.stderr}'
-        log_content = open(logfile).read()
-        event_match = _re.search(r'\[HEAL_EVENT\]\s+(\{.*\})', log_content)
+        assert os.path.isfile(events_file), f'missing events file {events_file}'
+        events_content = open(events_file).read()
+        event_match = _re.search(r'\[HEAL_EVENT\]\s+(\{.*\})', events_content)
         assert event_match, f'no HEAL_EVENT JSON found'
         evt = json.loads(event_match.group(1))
         assert evt['remedy_attempted'] == False
         assert evt['remedy'] == 'retry_only'
     finally:
         os.unlink(logfile)
+        if os.path.isfile(events_file):
+            os.unlink(events_file)
 
 
 @test('failure-taxonomy: unknown class parsed from log')
@@ -1678,6 +1707,218 @@ def _():
     assert stats.get('failure_class') == 'test_failure'
     assert stats.get('tests_run') == 10
     assert stats.get('tests_failed') == 2
+
+
+@test('healing-rules: universal_healing_rules outputs valid 4-field tab-delimited lines')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', RWP_FUNCTIONS + '\nuniversal_healing_rules'],
+        capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 0, f'bash failed: {result.stderr}'
+    lines = [l for l in result.stdout.strip().split('\n') if l]
+    assert len(lines) == 12, f'expected 12 rules, got {len(lines)}'
+    for i, line in enumerate(lines):
+        fields = line.split('\t')
+        assert len(fields) == 4, f'line {i} has {len(fields)} fields (expected 4): {repr(line)}'
+        assert fields[0], f'line {i} has empty class field'
+        assert fields[3], f'line {i} has empty description field'
+
+
+@test('healing-rules: universal rules cover all 12 heal classes')
+def _():
+    expected_classes = {
+        'corrupt_jar', 'cdn_resolution', 'network', 'oom', 'disk_full',
+        'lock_contention', 'tls_certificate', 'rate_limited',
+        'github_api_throttle', 'docker_failure', 'runner_preemption',
+        'git_corruption'
+    }
+    result = subprocess.run(
+        ['bash', '-c', RWP_FUNCTIONS + '\nuniversal_healing_rules'],
+        capture_output=True, text=True, timeout=10
+    )
+    classes = {line.split('\t')[0] for line in result.stdout.strip().split('\n') if line}
+    assert classes == expected_classes, f'missing: {expected_classes - classes}, extra: {classes - expected_classes}'
+
+
+@test('healing-rules: detect-only rules have empty remedy field')
+def _():
+    detect_only = {'runner_preemption', 'github_api_throttle'}
+    result = subprocess.run(
+        ['bash', '-c', RWP_FUNCTIONS + '\nuniversal_healing_rules'],
+        capture_output=True, text=True, timeout=10
+    )
+    for line in result.stdout.strip().split('\n'):
+        if not line:
+            continue
+        fields = line.split('\t')
+        cls = fields[0]
+        remedy = fields[2]
+        if cls in detect_only:
+            assert remedy == '', f'{cls} should have empty remedy, got {repr(remedy)}'
+        else:
+            assert remedy != '', f'{cls} should have non-empty remedy, got empty'
+
+
+@test('healing-rules: evaluation loop matches patterns and accumulates classes')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as lf:
+        lf.write('Unexpected end of ZLIB input stream\nConnection reset by peer\n')
+        logfile = lf.name
+    try:
+        result = subprocess.run(
+            ['bash', '-c', RWP_FUNCTIONS + f'\nPHASE=test-phase\nevaluate_healing_rules "{logfile}" "/tmp/test-cache" "" && echo "CLASSES=$HEAL_CLASSES"'],
+            capture_output=True, text=True, timeout=10
+        )
+        assert result.returncode == 0, f'bash failed: {result.stderr}'
+        assert 'corrupt_jar' in result.stdout, f'corrupt_jar not matched: {result.stdout}'
+        assert 'network' in result.stdout, f'network not matched: {result.stdout}'
+    finally:
+        os.unlink(logfile)
+
+
+@test('healing-rules: evaluation loop returns empty classes when no patterns match')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as lf:
+        lf.write('Build completed successfully\n')
+        logfile = lf.name
+    try:
+        result = subprocess.run(
+            ['bash', '-c', RWP_FUNCTIONS + f'\nPHASE=test-phase\nevaluate_healing_rules "{logfile}" "/tmp/test-cache" "" && echo "CLASSES=$HEAL_CLASSES"'],
+            capture_output=True, text=True, timeout=10
+        )
+        assert result.returncode == 0, f'bash failed: {result.stderr}'
+        classes_line = [l for l in result.stdout.split('\n') if l.startswith('CLASSES=')][0]
+        assert classes_line == 'CLASSES=', f'expected no classes, got: {classes_line}'
+    finally:
+        os.unlink(logfile)
+
+
+@test('healing-rules: every remedy in universal rules resolves to a function')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', RWP_FUNCTIONS + '\nuniversal_healing_rules'],
+        capture_output=True, text=True, timeout=10
+    )
+    remedies = set()
+    for line in result.stdout.strip().split('\n'):
+        if not line:
+            continue
+        fields = line.split('\t')
+        if len(fields) >= 3 and fields[2]:
+            remedies.add(fields[2])
+    assert remedies, 'no remedy functions found'
+    for remedy in remedies:
+        check = subprocess.run(
+            ['bash', '-c', RWP_FUNCTIONS + f'\ntype -t {remedy}'],
+            capture_output=True, text=True, timeout=5
+        )
+        assert check.returncode == 0, f'remedy function {remedy} not defined'
+        assert 'function' in check.stdout, f'{remedy} is not a function: {check.stdout}'
+
+
+@test('healing-rules: telemetry remedy names match existing schema')
+def _():
+    expected_remedies = {
+        'corrupt_jar': 'delete_corrupt_jars',
+        'cdn_resolution': 'clear_resolution_cache',
+        'network': 'clear_resolution_cache',
+        'oom': 'purge_target_dirs',
+        'disk_full': 'purge_target_and_temp',
+        'lock_contention': 'delete_lock_files',
+        'tls_certificate': 'clear_ssl_sessions',
+        'rate_limited': 'clear_resolution_cache',
+        'github_api_throttle': '',
+        'docker_failure': 'prune_docker',
+        'runner_preemption': '',
+        'git_corruption': 'reset_git_index',
+    }
+    result = subprocess.run(
+        ['bash', '-c', RWP_FUNCTIONS + '\nuniversal_healing_rules'],
+        capture_output=True, text=True, timeout=10
+    )
+    for line in result.stdout.strip().split('\n'):
+        if not line:
+            continue
+        fields = line.split('\t')
+        cls, remedy = fields[0], fields[2]
+        assert cls in expected_remedies, f'unexpected class {cls}'
+        assert remedy == expected_remedies[cls], f'{cls}: expected remedy {repr(expected_remedies[cls])}, got {repr(remedy)}'
+
+
+@test('healing-rules: class-reactive provider rule contributes remedy on universal match')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as lf:
+        lf.write('Could not acquire lock on repository\n')
+        logfile = lf.name
+    try:
+        provider = os.path.join(REPO_ROOT, 'scripts', 'providers', 'maven', 'provider.sh')
+        script = RWP_FUNCTIONS + f'\nsource {provider}\nPHASE=test-phase\nevaluate_healing_rules "{logfile}" "/tmp/test-cache" "" && echo "CLASSES=$HEAL_CLASSES"'
+        result = subprocess.run(
+            ['bash', '-c', script],
+            capture_output=True, text=True, timeout=10
+        )
+        assert result.returncode == 0, f'bash failed: {result.stderr}'
+        assert 'lock_contention' in result.stdout, f'lock_contention not in output: {result.stdout}'
+        combined = result.stdout + result.stderr
+        assert 'delete_maven_lock_files' in combined or 'Clearing Maven lock' in combined, \
+            f'maven remedy not called: stdout={result.stdout}, stderr={result.stderr}'
+    finally:
+        os.unlink(logfile)
+
+
+MAVEN_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'maven', 'provider.sh')
+
+
+@test('healing-rules: maven provider_healing_rules outputs valid format')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {MAVEN_PROVIDER} && provider_healing_rules'],
+        capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 0, f'bash failed: {result.stderr}'
+    lines = [l for l in result.stdout.strip().split('\n') if l]
+    assert len(lines) >= 2, f'expected at least 2 rules, got {len(lines)}'
+    for i, line in enumerate(lines):
+        fields = line.split('\t')
+        assert len(fields) == 4, f'maven rule line {i} has {len(fields)} fields: {repr(line)}'
+
+
+@test('healing-rules: maven class-reactive rules have empty pattern and non-empty remedy')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {MAVEN_PROVIDER} && provider_healing_rules'],
+        capture_output=True, text=True, timeout=10
+    )
+    for line in result.stdout.strip().split('\n'):
+        if not line:
+            continue
+        fields = line.split('\t')
+        cls, pattern, remedy = fields[0], fields[1], fields[2]
+        if pattern == '':
+            assert remedy != '', f'class-reactive rule {cls} has both empty pattern and empty remedy'
+
+
+@test('healing-rules: maven remedy functions are defined')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {MAVEN_PROVIDER} && provider_healing_rules'],
+        capture_output=True, text=True, timeout=10
+    )
+    remedies = set()
+    for line in result.stdout.strip().split('\n'):
+        if not line:
+            continue
+        fields = line.split('\t')
+        if len(fields) >= 3 and fields[2]:
+            remedies.add(fields[2])
+    for remedy in remedies:
+        check = subprocess.run(
+            ['bash', '-c', f'source {MAVEN_PROVIDER} && type -t {remedy}'],
+            capture_output=True, text=True, timeout=5
+        )
+        assert check.returncode == 0, f'maven remedy {remedy} not defined'
+        assert 'function' in check.stdout, f'{remedy} is not a function: {check.stdout}'
 
 
 # ── Error class detection tests ───────────────────────────────────
