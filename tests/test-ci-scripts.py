@@ -4335,6 +4335,60 @@ def _():
     assert config.get('OVERUNITY_MAVEN_PROXY') == '', \
         f'expected empty maven-proxy, got: {config.get("OVERUNITY_MAVEN_PROXY")}'
 
+@test('read-config: maven-mirror defaults to shared URL')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test'}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_MAVEN_MIRROR'] == 'https://maven-cache.overunity.workers.dev/'
+
+@test('read-config: maven-mirror override')
+def _():
+    cfg = {
+        'org': 'test',
+        'build': {
+            'maven-mirror': 'https://custom-mirror.example.com'
+        }
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(cfg, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_MAVEN_MIRROR'] == 'https://custom-mirror.example.com'
+
+@test('read-config: maven-mirror disabled with empty string')
+def _():
+    cfg = {
+        'org': 'test',
+        'build': {
+            'maven-mirror': ''
+        }
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(cfg, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_MAVEN_MIRROR'] == ''
+
 
 # ── Maven settings config tests ──────────────────────────────────
 

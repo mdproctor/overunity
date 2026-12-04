@@ -160,6 +160,7 @@ jobs:
       events-backend: ${{ steps.config.outputs.OVERUNITY_EVENTS_BACKEND }}
       extra-warm-commands: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS }}
       maven-proxy: ${{ steps.config.outputs.OVERUNITY_MAVEN_PROXY }}
+      maven-mirror: ${{ steps.config.outputs.OVERUNITY_MAVEN_MIRROR }}
       storage-backend: ${{ steps.config.outputs.OVERUNITY_STORAGE_BACKEND }}
       storage-url: ${{ steps.config.outputs.OVERUNITY_STORAGE_URL }}
       storage-token-secret: ${{ steps.config.outputs.OVERUNITY_STORAGE_TOKEN_SECRET }}
@@ -257,16 +258,25 @@ jobs:
           echo "build_file=$(provider_build_file)" >> $GITHUB_OUTPUT
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
-      - name: Configure Maven proxy
-        if: needs.read-config.outputs.maven-proxy != ''
+      - name: Configure Maven settings
+        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
         run: |
           mkdir -p "$HOME/.m2"
           SETTINGS="$HOME/.m2/settings.xml"
           if [ ! -f "$SETTINGS" ]; then
             echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
           fi
-          python3 .overunity/scripts/configure-maven-proxy.py "$SETTINGS" '${{ needs.read-config.outputs.maven-proxy }}' "$MAVEN_PROXY_TOKEN"
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
         env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
           MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Restore dependency cache
         id: cache-restore
@@ -675,6 +685,26 @@ jobs:
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
+      - name: Configure Maven settings
+        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -758,6 +788,26 @@ jobs:
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
+      - name: Configure Maven settings
+        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -841,6 +891,26 @@ jobs:
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
+      - name: Configure Maven settings
+        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -924,6 +994,26 @@ jobs:
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
+      - name: Configure Maven settings
+        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -1007,6 +1097,26 @@ jobs:
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
+      - name: Configure Maven settings
+        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -1090,6 +1200,26 @@ jobs:
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
+      - name: Configure Maven settings
+        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -1173,6 +1303,26 @@ jobs:
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
+      - name: Configure Maven settings
+        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL --proxy-token $MAVEN_PROXY_TOKEN"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+          MAVEN_PROXY_TOKEN: ${{ secrets.MAVEN_PROXY_TOKEN }}
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}

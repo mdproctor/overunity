@@ -142,7 +142,8 @@ default project key for cache naming.
 | `extra-cache-path` | string | `""` | Additional directory to cache (e.g. native libraries) |
 | `extra-cache-key` | string | `""` | Cache key prefix for the extra cache path |
 | `extra-warm-commands` | list | `[]` | Additional commands to run during warm-cache (project-specific plugin resolution) |
-| `maven-proxy` | string | `""` | URL of the org Maven proxy (Cloudflare Worker). When set, Maven resolves through the proxy before Central. |
+| `maven-mirror` | string | `https://maven-cache.overunity.workers.dev/` | URL of the Maven Central caching mirror. Configured as a `<mirror>` in settings.xml — intercepts all Central traffic including plugin resolution. Set to `""` to disable. |
+| `maven-proxy` | string | `""` | URL of the org Maven proxy (Cloudflare Worker). When set, Maven resolves through the proxy before Central. Configured as a repository, not a mirror. |
 
 ### `pipeline`
 
@@ -242,6 +243,7 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `OVERUNITY_EXTRA_CACHE_KEY` | `build.extra-cache-key` |
 | `OVERUNITY_EXTRA_WARM_COMMANDS` | `build.extra-warm-commands` (pipe-separated) |
 | `OVERUNITY_MAVEN_PROXY` | `build.maven-proxy` |
+| `OVERUNITY_MAVEN_MIRROR` | `build.maven-mirror` (defaults to shared URL) |
 | `OVERUNITY_EVENTS_BACKEND` | `events.backend` |
 | `OVERUNITY_EVENT_SUBSCRIBERS` | `events.subscribers` (JSON) |
 | `OVERUNITY_STORAGE_BACKEND` | `storage.backend` |
