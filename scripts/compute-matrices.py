@@ -125,6 +125,9 @@ def auto_distribute_test_slices(repo_dir, repo_name, n_slices, pin=None, timing_
 
 
 def load_pipeline(path='pipeline.yaml'):
+    if not os.path.isfile(path):
+        return {'levels': [{'id': 'L0', 'stacks': [['.']], 'timeout': 30}]}
+
     try:
         import yaml
     except ImportError:

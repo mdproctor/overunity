@@ -118,6 +118,9 @@ fi
 
 TIMING_SETUP_END=$(date +%s)
 
+# Snapshot marker for artifact collection — files newer than this are build products
+touch /tmp/m2-snapshot.txt
+
 # Build
 ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
 SKIP_FLAG=""
@@ -174,7 +177,7 @@ done
 
 TIMING_BUILD_END=$(date +%s)
 
-# Collect built artifacts by repo name pattern (not timestamp diff — that was lossy)
+# Collect built artifacts — prefix matching (reliable) + snapshot sweep (irregular names)
 if [ "$TEST_ONLY" != "true" ]; then
   mkdir -p /tmp/m2-upload
   for repo in $REPOS; do
@@ -186,6 +189,16 @@ if [ "$TEST_ONLY" != "true" ]; then
       done
     done
   done
+  # Sweep for artifacts with irregular names missed by prefix matching
+  if [ -f /tmp/m2-snapshot.txt ]; then
+    find "$ARTIFACT_PATH" -type f -newer /tmp/m2-snapshot.txt | while IFS= read -r f; do
+      rel="${f#$ARTIFACT_PATH/}"
+      dest="/tmp/m2-upload/$rel"
+      [ -f "$dest" ] && continue
+      mkdir -p "$(dirname "$dest")"
+      cp "$f" "$dest"
+    done
+  fi
   # Strip timestamped SNAPSHOT files (keep only *-SNAPSHOT.jar/pom)
   find /tmp/m2-upload -name '*-20*.jar' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.jar' 2>/dev/null | xargs rm -f 2>/dev/null || true
   find /tmp/m2-upload -name '*-20*.pom' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.pom' 2>/dev/null | xargs rm -f 2>/dev/null || true

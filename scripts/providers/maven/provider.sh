@@ -74,7 +74,7 @@ provider_install_base() {
   local base_modules="${OVERUNITY_BASE_MODULES:-}"
   for mod in $base_modules; do
     if [ -f "$mod/pom.xml" ]; then
-      mvn install -N -f "$mod/pom.xml" --batch-mode -q
+      mvn install -f "$mod/pom.xml" --batch-mode -q
     fi
   done
 }

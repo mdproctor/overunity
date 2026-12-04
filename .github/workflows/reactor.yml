@@ -311,6 +311,9 @@ jobs:
           provider_install_base
           BUILD_FILE="${{ steps.provider.outputs.build_file }}"
           PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
+          if [ ! -f "$PIPELINE" ]; then
+            echo '{"levels": [{"id": "L0", "stacks": [["."]], "timeout": 30}]}' > "$PIPELINE"
+          fi
           INIT_CMD=$(provider_warm_cache_init)
           if [ -n "$INIT_CMD" ]; then
             eval "$INIT_CMD" 2>/dev/null || true
@@ -471,6 +474,13 @@ jobs:
               print(f'::notice::Extracted timing data for {len(timing)} phase(s)')
           "
         continue-on-error: true
+      - name: Generate default pipeline for single-repo mode
+        run: |
+          PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
+          if [ ! -f "$PIPELINE" ]; then
+            echo '{"levels": [{"id": "L0", "stacks": [["."]], "timeout": 30}]}' > "$PIPELINE"
+            echo "::notice::No pipeline file found — using single-repo mode"
+          fi
       - name: Compute matrices from pipeline.yaml
         id: matrices
         run: |
