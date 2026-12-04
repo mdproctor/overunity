@@ -50,6 +50,12 @@ build:
     - org/apache/maven/surefire/surefire-junit-platform/3.5.6/surefire-junit-platform-3.5.6.jar
     - org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar
 
+  # Artifacts to pre-warm on the CDN before build jobs start.
+  # Only requires maven-mirror (read-only — no token needed).
+  mirror-prime:
+    - org/apache/maven/surefire/surefire-junit-platform/3.5.6/surefire-junit-platform-3.5.6.jar
+    - org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar
+
 # Path to the pipeline topology file (relative to repo root)
 pipeline: pipeline.yaml
 
@@ -173,6 +179,7 @@ default project key for cache naming.
 | `maven-mirror` | string | `https://maven-central.storage.googleapis.com/maven2` | Maven Central mirror URL. Configured as a `<mirror>` in settings.xml — intercepts all Central traffic. Default is Google Maven Central (fast, reliable, no rate limits). Set to `""` to disable. |
 | `maven-proxy` | string | `""` | URL of the Worker artifact store. When set, configured as both `<repository>` and `<pluginRepository>` — catches plugin runtime deps (surefire etc.). The Worker never contacts Maven Central; it only serves pre-uploaded artifacts. Returns 404 on miss (Maven falls back to mirror/Central). |
 | `mirror-seed` | list | `[]` | Maven Central artifact paths to upload to the Worker artifact store during warm-cache. Each path is relative to the repository root (e.g. `org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar`). Requires `maven-proxy` and `MAVEN_MIRROR_TOKEN` secret. |
+| `mirror-prime` | list | `[]` | Maven Central artifact paths to pre-warm on the CDN edge cache before build jobs start. Each path is a Maven-style artifact path (e.g. `org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar`). Requires `maven-mirror`. No token needed (read-only). |
 
 ### `pipeline`
 
@@ -290,6 +297,7 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `OVERUNITY_COUNTER_URL` | `counter.url` |
 | `OVERUNITY_COUNTER_TOKEN_SECRET` | `counter.token-secret` |
 | `OVERUNITY_MIRROR_SEED` | `build.mirror-seed` (space-separated) |
+| `OVERUNITY_MIRROR_PRIME` | `build.mirror-prime` (space-separated) |
 | `OVERUNITY_PHASE_DEBOUNCE` | `dashboard.debounce` |
 | `OVERUNITY_HEALTH_WINDOW` | `health.window` |
 | `OVERUNITY_HEALTH_WEIGHTS` | `health.weights` (JSON) |

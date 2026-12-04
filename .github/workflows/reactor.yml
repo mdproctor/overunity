@@ -164,6 +164,7 @@ jobs:
       maven-proxy: ${{ steps.config.outputs.OVERUNITY_MAVEN_PROXY }}
       maven-mirror: ${{ steps.config.outputs.OVERUNITY_MAVEN_MIRROR }}
       mirror-seed: ${{ steps.config.outputs.OVERUNITY_MIRROR_SEED }}
+      mirror-prime: ${{ steps.config.outputs.OVERUNITY_MIRROR_PRIME }}
       storage-backend: ${{ steps.config.outputs.OVERUNITY_STORAGE_BACKEND }}
       storage-url: ${{ steps.config.outputs.OVERUNITY_STORAGE_URL }}
       storage-token-secret: ${{ steps.config.outputs.OVERUNITY_STORAGE_TOKEN_SECRET }}
@@ -287,6 +288,14 @@ jobs:
           path: ${{ steps.provider.outputs.cache_path }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(format('**/{0}', steps.provider.outputs.build_file)) }}
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
+      - name: Prime Maven mirror cache
+        if: needs.read-config.outputs.maven-mirror != '' && needs.read-config.outputs.mirror-prime != '' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        continue-on-error: true
+        run: |
+          bash .overunity/scripts/backends/cache/r2-mirror/prime-cache.sh "$MAVEN_MIRROR_URL" $MIRROR_PRIME_PATHS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MIRROR_PRIME_PATHS: ${{ needs.read-config.outputs.mirror-prime }}
       - name: Verify and complete dependencies
         id: download
         if: steps.cache-restore.outputs.cache-hit != 'true'
