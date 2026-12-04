@@ -4336,6 +4336,93 @@ def _():
         f'expected empty maven-proxy, got: {config.get("OVERUNITY_MAVEN_PROXY")}'
 
 
+# ── Maven settings config tests ──────────────────────────────────
+
+CONFIGURE_MAVEN_SETTINGS = os.path.join(REPO_ROOT, 'scripts', 'configure-maven-settings.py')
+
+@test('configure-maven-settings: mirror-only writes mirror element')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
+        f.write('<?xml version="1.0"?><settings></settings>')
+        f.flush()
+        result = subprocess.run(
+            ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
+             '--mirror-url', 'https://mirror.example.com'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(f.name)
+        root = tree.getroot()
+        mirrors = root.find('mirrors')
+        assert mirrors is not None, 'mirrors element missing'
+        mirror = mirrors.find('mirror')
+        assert mirror is not None, 'mirror element missing'
+        assert mirror.find('mirrorOf').text == 'central'
+        assert mirror.find('url').text == 'https://mirror.example.com'
+        profiles = root.find('profiles')
+        assert profiles is None, 'profiles should not be written for mirror-only'
+        os.unlink(f.name)
+
+@test('configure-maven-settings: proxy-only writes repository profile')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
+        f.write('<?xml version="1.0"?><settings></settings>')
+        f.flush()
+        result = subprocess.run(
+            ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
+             '--proxy-url', 'https://proxy.example.com',
+             '--proxy-token', 'secret123'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(f.name)
+        root = tree.getroot()
+        mirrors = root.find('mirrors')
+        assert mirrors is None, 'mirrors should not be written for proxy-only'
+        profiles = root.find('profiles')
+        assert profiles is not None, 'profiles element missing'
+        os.unlink(f.name)
+
+@test('configure-maven-settings: both mirror and proxy written')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
+        f.write('<?xml version="1.0"?><settings></settings>')
+        f.flush()
+        result = subprocess.run(
+            ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
+             '--mirror-url', 'https://mirror.example.com',
+             '--proxy-url', 'https://proxy.example.com',
+             '--proxy-token', 'secret123'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(f.name)
+        root = tree.getroot()
+        assert root.find('mirrors') is not None
+        assert root.find('profiles') is not None
+        os.unlink(f.name)
+
+@test('configure-maven-settings: no args writes nothing')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
+        f.write('<?xml version="1.0"?><settings></settings>')
+        f.flush()
+        result = subprocess.run(
+            ['python3', CONFIGURE_MAVEN_SETTINGS, f.name],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(f.name)
+        root = tree.getroot()
+        assert root.find('mirrors') is None
+        assert root.find('profiles') is None
+        os.unlink(f.name)
+
+
 # ── Phase batching tests ─────────────────────────────────────────
 
 @test('update-progress: finish works without phase-file reads')
