@@ -1,0 +1,8 @@
+name = "maven-cache"
+main = "src/index.js"
+compatibility_date = "2026-11-26"
+
+# R2 bucket binding — create with: npx wrangler r2 bucket create maven-cache
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "maven-cache"
