@@ -4675,7 +4675,7 @@ def _():
     assert config.get('OVERUNITY_MAVEN_PROXY') == '', \
         f'expected empty maven-proxy, got: {config.get("OVERUNITY_MAVEN_PROXY")}'
 
-@test('read-config: maven-mirror defaults to shared URL')
+@test('read-config: maven-mirror defaults to Google mirror')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
         yaml.dump({'org': 'test'}, f)
@@ -4687,7 +4687,7 @@ def _():
         os.unlink(f.name)
     assert result.returncode == 0
     config = json.loads(result.stdout)
-    assert config['OVERUNITY_MAVEN_MIRROR'] == 'https://maven-cache.overunity.workers.dev/'
+    assert config['OVERUNITY_MAVEN_MIRROR'] == 'https://maven-central.storage.googleapis.com/maven2'
 
 @test('read-config: maven-mirror override')
 def _():
@@ -4729,7 +4729,7 @@ def _():
     config = json.loads(result.stdout)
     assert config['OVERUNITY_MAVEN_MIRROR'] == ''
 
-@test('read-config: mirror-prime defaults to empty')
+@test('read-config: mirror-seed defaults to empty')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
         yaml.dump({'org': 'test'}, f)
@@ -4741,14 +4741,14 @@ def _():
         os.unlink(f.name)
     assert result.returncode == 0
     config = json.loads(result.stdout)
-    assert config['OVERUNITY_MIRROR_PRIME'] == ''
+    assert config['OVERUNITY_MIRROR_SEED'] == ''
 
-@test('read-config: mirror-prime parses artifact list')
+@test('read-config: mirror-seed parses artifact list')
 def _():
     cfg = {
         'org': 'test',
         'build': {
-            'mirror-prime': [
+            'mirror-seed': [
                 'org/apache/maven/surefire/surefire-junit-platform/3.5.6',
                 'org/apache/maven/surefire/surefire-api/3.5.6',
             ]
@@ -4764,7 +4764,7 @@ def _():
         os.unlink(f.name)
     assert result.returncode == 0
     config = json.loads(result.stdout)
-    parts = config['OVERUNITY_MIRROR_PRIME'].split()
+    parts = config['OVERUNITY_MIRROR_SEED'].split()
     assert len(parts) == 2
     assert 'org/apache/maven/surefire/surefire-junit-platform/3.5.6' in parts
 
