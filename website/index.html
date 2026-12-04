@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Overunity — Build multi-repo reliably at scale</title>
-  <meta name="description" content="Build multi-repo reliably at scale on unreliable infrastructure. Self-healing CI orchestrator for GitHub Actions. Zero infrastructure cost.">
-  <meta property="og:title" content="Overunity — Build multi-repo reliably at scale">
-  <meta property="og:description" content="Build multi-repo reliably at scale on unreliable infrastructure. Self-healing CI orchestrator for GitHub Actions. Zero infrastructure cost.">
+  <title>Overunity — Reliable CI for GitHub Actions</title>
+  <meta name="description" content="Self-healing CI for GitHub Actions. Works for 1 repo or 100. Free dashboards, build metrics, auto-repair. Zero infrastructure cost.">
+  <meta property="og:title" content="Overunity — Reliable CI for GitHub Actions">
+  <meta property="og:description" content="Self-healing CI for GitHub Actions. Works for 1 repo or 100. Free dashboards, build metrics, auto-repair. Zero infrastructure cost.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mdproctor.github.io/overunity/">
   <link rel="stylesheet" href="style.css">
@@ -28,9 +28,9 @@
 <!-- HERO -->
 <section class="hero">
   <img src="logo.svg" alt="Overunity" class="hero-logo">
-  <h1 class="hero-tagline">Build multi-repo <span class="highlight">reliably</span> at scale on unreliable infrastructure.</h1>
+  <h1 class="hero-tagline">Build <span class="highlight">reliably</span> on unreliable infrastructure. One repo or a hundred.</h1>
   <p class="hero-subtitle">
-    Free dashboards, build metrics, and self-healing CI. Zero infrastructure cost.
+    Self-healing CI, free dashboards, build metrics, and health scoring. Zero infrastructure cost.
   </p>
   <div class="hero-ctas">
     <a href="docs/" class="btn btn-primary">Get Started</a>
@@ -67,7 +67,7 @@
         </div>
         <div class="hero-card">
           <div class="hero-card-header"><span class="hero-card-icon">&#9881;</span><h3 class="hero-card-title">Fast Builds<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Parallel Pipelines</span></h3></div>
-          <p>Dependency-aware levels. Repos at the same depth build simultaneously. Topological sort into optimal parallel execution.</p>
+          <p>Single repo? One level, full features. Multiple repos? Dependency-aware levels build in parallel. Scales from simple to complex.</p>
         </div>
         <div class="hero-card">
           <div class="hero-card-header"><span class="hero-card-icon">&#128268;</span><h3 class="hero-card-title">Your Stack<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Plugin Architecture</span></h3></div>
@@ -102,29 +102,32 @@
   <h2><span class="accent">//</span> Live Dashboard</h2>
   <p class="section-subtitle" style="max-width: none;">Real-time pipeline visualization — per-repo status, test counts, timing, LOC. Trends and build history at a glance.</p>
   <div style="border: 1px solid #30363d; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,0.4);">
-    <img src="screenshots/dashboard-full.png" alt="Overunity CI Dashboard — parallel pipeline with multiple repos" style="width: 100%; display: block;">
+    <img src="screenshots/dashboard-full.png" alt="Overunity CI Dashboard — real-time pipeline visualization with build history and health scoring" style="width: 100%; display: block;">
   </div>
 </section>
 
 <!-- HOW IT WORKS -->
 <section id="how-it-works">
   <h2><span class="accent">//</span> How it works</h2>
-  <p class="section-subtitle">Three files. Push. Done.</p>
+  <p class="section-subtitle">Two files. Push. Done.</p>
   <div class="steps">
     <div class="step">
       <div class="step-number">01 &mdash; CONFIGURE</div>
       <h3>overunity.yaml</h3>
-      <p>Describe your build: provider, dashboard, publish strategy. Everything else is auto-discovered.</p>
+      <p>Describe your build: provider, language version. Everything else is auto-discovered.</p>
       <pre><code><span style="color:#f0883e">build:</span>
   <span style="color:#f0883e">provider:</span> maven
-  <span style="color:#f0883e">java-version:</span> '22'
-  <span style="color:#f0883e">base-modules:</span> [parent, platform]
-  <span style="color:#f0883e">artifact-group:</span> io/myorg</code></pre>
+  <span style="color:#f0883e">java-version:</span> '22'</code></pre>
     </div>
     <div class="step">
-      <div class="step-number">02 &mdash; DEFINE TOPOLOGY</div>
-      <h3>pipeline.yaml</h3>
-      <p>Declare your dependency levels. Repos at the same level build in parallel.</p>
+      <div class="step-number">02 &mdash; PUSH</div>
+      <h3>Overunity runs</h3>
+      <p>Self-healing builds, live dashboard, health scoring, PR annotations. All from a single config file.</p>
+    </div>
+    <div class="step">
+      <div class="step-number">03 &mdash; SCALE</div>
+      <h3>Add more repos</h3>
+      <p>When you outgrow one repo, add a pipeline.yaml to define dependency levels. Repos at the same level build in parallel.</p>
       <pre><code><span style="color:#f0883e">levels:</span>
   - <span style="color:#f0883e">id:</span> L0
     <span style="color:#f0883e">stacks:</span> [[platform]]
@@ -132,11 +135,6 @@
     <span style="color:#f0883e">stacks:</span>
       - [ledger, eidos]
       - [connectors]</code></pre>
-    </div>
-    <div class="step">
-      <div class="step-number">03 &mdash; PUSH</div>
-      <h3>Overunity runs</h3>
-      <p>Parallel builds across levels. Self-healing on infrastructure failures. Resume from where it failed. Live dashboard.</p>
     </div>
   </div>
 </section>

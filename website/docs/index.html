@@ -42,29 +42,14 @@
   <main class="docs-content">
 
     <h1 id="getting-started">Getting Started</h1>
-<p>Overunity orchestrates CI builds across multiple repos with dependency-aware parallelism, self-healing, resume from failure, and live dashboards. It runs on free GitHub Actions runners. You define the topology in YAML; overunity handles everything else.</p>
+<p>Overunity gives any GitHub Actions project self-healing builds, live dashboards, health scoring, and PR annotations. It works for a single repo or scales to orchestrate hundreds with dependency-aware parallelism. Runs on free GitHub Actions runners. Zero infrastructure cost.</p>
 <h2 id="prerequisites">Prerequisites</h2>
 <ul>
-  <li>A GitHub org with multiple repos organized as git submodules in a parent repo</li>
-  <li>Repos with a build tool (Maven, npm, Gradle, Rust/Cargo, .NET, or custom)</li>
-  <li>GitHub Actions enabled on the parent repo</li>
+  <li>A GitHub repo with a build tool (Maven, npm, Gradle, Rust/Cargo, .NET, or custom)</li>
+  <li>GitHub Actions enabled</li>
 </ul>
-<h2 id="how-it-works">How It Works</h2>
-<p>You configure three things, each in its own file:</p>
-<ol>
-  <li><strong>Workflow</strong> (<code>.github/workflows/ci.yml</code>) — the one-liner that calls</li>
-</ol>
-<p>overunity. You write this once and never touch it again.</p>
-<ol>
-  <li><strong>Config</strong> (<code>overunity.yaml</code>) — which build tool, which language</li>
-</ol>
-<p>version, which optional features. Provider-agnostic settings.</p>
-<ol>
-  <li><strong>Topology</strong> (<code>pipeline.yaml</code>) — which repos depend on which, how to</li>
-</ol>
-<p>parallelize them. Build-tool-agnostic structure.</p>
-<p>Overunity handles everything else: dependency ordering, parallel runners, artifact flow between levels, caching, self-healing, and retry.</p>
-<h2 id="setup-3-files">Setup — 3 Files</h2>
+<h2 id="quick-start">Quick Start — Single Repo</h2>
+<p>Two files. Push. Done.</p>
 <h3 id="1-the-workflow-file">1. The workflow file</h3>
 <pre><code># .github/workflows/ci.yml
 name: CI
@@ -74,6 +59,7 @@ permissions:
   contents: write
   packages: read
   actions: write
+  pull-requests: write
   checks: write
 
 jobs:
@@ -82,17 +68,15 @@ jobs:
     with:
       config_path: overunity.yaml
     secrets: inherit</code></pre>
-<p>The <code>permissions</code> block is required — the reactor needs write access for submodule pointer advancement and artifact publishing. If your dashboard/publish secrets have different names than <code>DASHBOARD_TOKEN</code> and <code>GH_PAT</code>, map them explicitly instead of using <code>secrets: inherit</code> (see <a href="#secrets">configuration.md</a>).</p>
+<p>The <code>permissions</code> block is required — the reactor needs write access for artifact publishing and PR annotations. If your dashboard/publish secrets have different names than <code>DASHBOARD_TOKEN</code> and <code>GH_PAT</code>, map them explicitly instead of using <code>secrets: inherit</code> (see <a href="#secrets">configuration.md</a>).</p>
 <h3 id="2-the-config-file">2. The config file</h3>
 <pre><code># overunity.yaml
-org: myorg
 build:
   provider: maven
-  java-version: &#x27;22&#x27;
-  base-modules: [parent, platform]
-  artifact-group: io/myorg
-pipeline: pipeline.yaml</code></pre>
-<h3 id="3-the-topology-file">3. The topology file</h3>
+  java-version: &#x27;22&#x27;</code></pre>
+<p>That's it. Push these two files and you get self-healing builds, auto-repair of infrastructure failures, and resume from failure. Add optional features as you need them — dashboard, health scoring, caching mirror — each is one line in the config.</p>
+<h2 id="scaling-up">Scaling Up — Multiple Repos</h2>
+<p>When your project spans multiple repos, add a <code>pipeline.yaml</code> to define dependency levels:</p>
 <pre><code># pipeline.yaml
 levels:
   - id: L0
@@ -108,7 +92,16 @@ levels:
   - id: L2
     stacks:
       - [app-x, app-y]</code></pre>
-<p>Push these three files. Overunity runs the build: L0 first, then L1 (service-a+b and service-c in parallel), then L2 after L1 succeeds.</p>
+<p>Point your config at it:</p>
+<pre><code># overunity.yaml
+org: myorg
+build:
+  provider: maven
+  java-version: &#x27;22&#x27;
+  base-modules: [parent, platform]
+  artifact-group: io/myorg
+pipeline: pipeline.yaml</code></pre>
+<p>Overunity runs the build: L0 first, then L1 (service-a+b and service-c in parallel), then L2 after L1 succeeds.</p>
 <h2 id="examples-by-language">Examples by Language</h2>
 <h3 id="mavenjava">Maven/Java</h3>
 <pre><code># overunity.yaml

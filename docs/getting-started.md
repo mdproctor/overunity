@@ -1,31 +1,18 @@
 # Getting Started
 
-Overunity orchestrates CI builds across multiple repos with dependency-aware
-parallelism, self-healing, resume from failure, and live dashboards. It runs
-on free GitHub Actions runners. You define the topology in YAML; overunity
-handles everything else.
+Overunity gives any GitHub Actions project self-healing builds, live
+dashboards, health scoring, and PR annotations. It works for a single
+repo or scales to orchestrate hundreds with dependency-aware parallelism.
+Runs on free GitHub Actions runners. Zero infrastructure cost.
 
 ## Prerequisites
 
-- A GitHub org with multiple repos organized as git submodules in a parent repo
-- Repos with a build tool (Maven, npm, Gradle, Rust/Cargo, .NET, or custom)
-- GitHub Actions enabled on the parent repo
+- A GitHub repo with a build tool (Maven, npm, Gradle, Rust/Cargo, .NET, or custom)
+- GitHub Actions enabled
 
-## How It Works
+## Quick Start — Single Repo
 
-You configure three things, each in its own file:
-
-1. **Workflow** (`.github/workflows/ci.yml`) — the one-liner that calls
-   overunity. You write this once and never touch it again.
-2. **Config** (`overunity.yaml`) — which build tool, which language
-   version, which optional features. Provider-agnostic settings.
-3. **Topology** (`pipeline.yaml`) — which repos depend on which, how to
-   parallelize them. Build-tool-agnostic structure.
-
-Overunity handles everything else: dependency ordering, parallel runners,
-artifact flow between levels, caching, self-healing, and retry.
-
-## Setup — 3 Files
+Two files. Push. Done.
 
 ### 1. The workflow file
 
@@ -50,25 +37,29 @@ jobs:
 ```
 
 The `permissions` block is required — the reactor needs write access
-for submodule pointer advancement and artifact publishing. If your
-dashboard/publish secrets have different names than `DASHBOARD_TOKEN`
-and `GH_PAT`, map them explicitly instead of using `secrets: inherit`
+for artifact publishing and PR annotations. If your dashboard/publish
+secrets have different names than `DASHBOARD_TOKEN` and `GH_PAT`, map
+them explicitly instead of using `secrets: inherit`
 (see [configuration.md](configuration.md#secrets)).
 
 ### 2. The config file
 
 ```yaml
 # overunity.yaml
-org: myorg
 build:
   provider: maven
   java-version: '22'
-  base-modules: [parent, platform]
-  artifact-group: io/myorg
-pipeline: pipeline.yaml
 ```
 
-### 3. The topology file
+That's it. Push these two files and you get self-healing builds,
+auto-repair of infrastructure failures, and resume from failure.
+Add optional features as you need them — dashboard, health scoring,
+caching mirror — each is one line in the config.
+
+## Scaling Up — Multiple Repos
+
+When your project spans multiple repos, add a `pipeline.yaml` to
+define dependency levels:
 
 ```yaml
 # pipeline.yaml
@@ -88,8 +79,21 @@ levels:
       - [app-x, app-y]
 ```
 
-Push these three files. Overunity runs the build: L0 first, then L1
-(service-a+b and service-c in parallel), then L2 after L1 succeeds.
+Point your config at it:
+
+```yaml
+# overunity.yaml
+org: myorg
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: [parent, platform]
+  artifact-group: io/myorg
+pipeline: pipeline.yaml
+```
+
+Overunity runs the build: L0 first, then L1 (service-a+b and service-c
+in parallel), then L2 after L1 succeeds.
 
 ## Examples by Language
 
