@@ -11,6 +11,8 @@
 #
 # Optional env:
 #   OVERUNITY_STORAGE_BACKEND — if 'none' or empty, skip historical sections
+#   OVERUNITY_STORAGE_URL     — storage backend URL (for queries)
+#   OVERUNITY_STORAGE_TOKEN   — storage backend auth token
 #   CI_DASHBOARD_URL          — include dashboard link if set
 #   RENDER_ONLY               — if '1', print markdown to stdout and exit
 #   CHECK_RUN_PAYLOAD_ONLY    — if '1', print check run JSON to stdout and exit
@@ -28,6 +30,33 @@ if [ ! -f "$PAYLOAD_FILE" ]; then
 fi
 
 MARKER="<!-- overunity-build:${GITHUB_RUN_ID} -->"
+
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STORAGE_BACKEND="${OVERUNITY_STORAGE_BACKEND:-none}"
+HAS_STORAGE="false"
+LAST_GREEN_JSON=""
+FLAKY_TESTS_JSON=""
+if [ "$STORAGE_BACKEND" != "none" ] && [ -n "$STORAGE_BACKEND" ]; then
+  STORAGE_SH="$SCRIPTS_DIR/backends/storage/$STORAGE_BACKEND/backend.sh"
+  if [ -f "$STORAGE_SH" ]; then
+    source "$STORAGE_SH"
+    SINCE=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-30d +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "2026-01-01T00:00:00Z")
+    LAST_GREEN_JSON=$(storage_query_builds "$SINCE" 50 2>/dev/null | python3 -c "
+import json, sys
+builds = json.loads(sys.stdin.read())
+for b in builds:
+    if b.get('conclusion') == 'success' and b.get('branch', '') in ('main', 'master'):
+        print(json.dumps(b))
+        break
+else:
+    print('')
+" 2>/dev/null) || true
+    FLAKY_TESTS_JSON=$(storage_query_flaky_tests 30 2>/dev/null) || FLAKY_TESTS_JSON="[]"
+    if [ -n "$LAST_GREEN_JSON" ]; then
+      HAS_STORAGE="true"
+    fi
+  fi
+fi
 
 format_duration() {
   local secs=$1
@@ -66,6 +95,36 @@ render_comment() {
     status_text="Failed"
   fi
 
+  local health_delta="" duration_delta=""
+  if [ "$HAS_STORAGE" = "true" ]; then
+    health_delta=$(python3 -c "
+import json
+last = json.loads('$LAST_GREEN_JSON')
+cur_score = $health_score
+last_score = last.get('health_score', 0)
+diff = cur_score - last_score
+if abs(diff) < 0.001:
+    print('')
+elif diff > 0:
+    print(f' (↑{diff:.3f} vs main)')
+else:
+    print(f' (↓{abs(diff):.3f} vs main)')
+" 2>/dev/null) || true
+    duration_delta=$(python3 -c "
+import json
+last = json.loads('$LAST_GREEN_JSON')
+cur_dur = $duration_s
+last_dur = last.get('duration_s', 0)
+diff = cur_dur - last_dur
+if abs(diff) < 2:
+    print('')
+elif diff > 0:
+    print(f' (↑{diff}s vs last green)')
+else:
+    print(f' (↓{abs(diff)}s vs last green)')
+" 2>/dev/null) || true
+  fi
+
   echo "$MARKER"
   echo "## Overunity Build — ${status_icon} ${status_text}"
   echo ""
@@ -86,7 +145,7 @@ render_comment() {
   fi
 
   echo "${test_line}${heal_part}"
-  echo "**Health:** ${health_score} | **Duration:** ${duration_fmt}"
+  echo "**Health:** ${health_score}${health_delta} | **Duration:** ${duration_fmt}${duration_delta}"
 
   if [ -n "${CI_DASHBOARD_URL:-}" ]; then
     echo ""
@@ -131,6 +190,84 @@ for h in data.get('heal_events', []):
 "
     echo ""
     echo "</details>"
+  fi
+
+  if [ "$total_flaky" -gt 0 ] && [ "$HAS_STORAGE" = "true" ]; then
+    local flaky_section
+    flaky_section=$(python3 -c "
+import json, sys
+flaky = json.loads('''$FLAKY_TESTS_JSON''')
+data = json.load(open('$PAYLOAD_FILE'))
+current_flaky = set()
+for phase in data.get('phases', []):
+    current_flaky.update(phase.get('flaky_tests', []))
+relevant = [f for f in flaky if f.get('test_name', '') in current_flaky]
+if not relevant:
+    sys.exit(0)
+print('<details>')
+word = 'test' if len(relevant) == 1 else 'tests'
+print(f'<summary>🔁 {len(relevant)} flaky {word} (historical)</summary>')
+print()
+print('| Test | Flake rate (30d) | Last 5 runs |')
+print('|------|------------------|-------------|')
+for f in relevant:
+    rate = f.get('flake_rate', 0)
+    pct = f'{rate * 100:.0f}%' if rate else '—'
+    history = f.get('recent_results', [])[:5]
+    runs = ''.join('✅' if r == 'passed' else '❌' for r in history) if history else '—'
+    print(f'| {f[\"test_name\"]} | {pct} | {runs} |')
+print()
+print('</details>')
+" 2>/dev/null) || true
+    if [ -n "$flaky_section" ]; then
+      echo ""
+      echo "$flaky_section"
+    fi
+  fi
+
+  if [ "$HAS_STORAGE" = "true" ]; then
+    local timing_section
+    timing_section=$(python3 -c "
+import json, sys
+
+def fmt(s):
+    m, r = divmod(int(s), 60)
+    return f'{m}m {r}s' if m > 0 else f'{r}s'
+
+def delta(cur, prev):
+    d = cur - prev
+    if abs(d) < 2: return '—'
+    arrow = '↑' if d > 0 else '↓'
+    return f'{arrow}{fmt(abs(d))}'
+
+last = json.loads('$LAST_GREEN_JSON')
+data = json.load(open('$PAYLOAD_FILE'))
+rows = []
+for label, key in [('Total', 'duration_s'), ('Build', 'build_time'), ('Test', 'test_time')]:
+    cur_val = data.get(key)
+    last_val = last.get(key)
+    if cur_val is None:
+        continue
+    if last_val is None:
+        rows.append(f'| {label} | {fmt(cur_val)} | — | — |')
+    else:
+        rows.append(f'| {label} | {fmt(cur_val)} | {fmt(last_val)} | {delta(cur_val, last_val)} |')
+if not rows:
+    sys.exit(0)
+print('<details>')
+print('<summary>⏱️ Timing breakdown</summary>')
+print()
+print('| Metric | This build | Last green | Delta |')
+print('|--------|-----------|------------|-------|')
+for r in rows:
+    print(r)
+print()
+print('</details>')
+" 2>/dev/null) || true
+    if [ -n "$timing_section" ]; then
+      echo ""
+      echo "$timing_section"
+    fi
   fi
 }
 

@@ -4155,6 +4155,173 @@ def _():
     assert 'OVERUNITY_EVENT_SUBSCRIBERS' in job_env, 'finalize job must have OVERUNITY_EVENT_SUBSCRIBERS env'
 
 
+# ── PR annotation historical comparison tests ─────────────────────
+
+ANNOTATE_PR = os.path.join(REPO_ROOT, 'scripts', 'annotate-pr.sh')
+SAMPLE_PAYLOAD_SUCCESS = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-storage-payload-success.json')
+SAMPLE_PAYLOAD_FAILURE = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-storage-payload-failure.json')
+
+@test('annotate-pr: renders header without storage')
+def _():
+    env = dict(os.environ)
+    env['PR_NUMBER'] = '1'
+    env['STORAGE_PAYLOAD'] = SAMPLE_PAYLOAD_SUCCESS
+    env['GITHUB_RUN_ID'] = '12345'
+    env['GITHUB_SHA'] = 'abc123'
+    env['GITHUB_REPOSITORY'] = 'test/repo'
+    env['RENDER_ONLY'] = '1'
+    env.pop('OVERUNITY_STORAGE_BACKEND', None)
+    result = subprocess.run(['bash', ANNOTATE_PR], capture_output=True, text=True, env=env)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    output = result.stdout
+    assert '## Overunity Build' in output, 'missing header'
+    assert '✅ Passed' in output, 'missing status icon'
+    assert '42 passed' in output, 'missing test count'
+    assert '↑' not in output and '↓' not in output, 'should not have deltas without storage'
+
+@test('annotate-pr: renders health delta with storage')
+def _():
+    mock_dir = os.path.join(REPO_ROOT, 'scripts', 'backends', 'storage', 'test-mock')
+    os.makedirs(mock_dir, exist_ok=True)
+    try:
+        with open(os.path.join(mock_dir, 'backend.sh'), 'w') as f:
+            f.write('storage_query_builds() { echo \'[{"conclusion":"success","branch":"main","duration_s":240,"build_time":120,"test_time":120,"health_score":1.0}]\'; }\n')
+            f.write('storage_query_flaky_tests() { echo \'[]\'; }\n')
+        env = dict(os.environ)
+        env['PR_NUMBER'] = '1'
+        env['STORAGE_PAYLOAD'] = SAMPLE_PAYLOAD_FAILURE
+        env['GITHUB_RUN_ID'] = '12345'
+        env['GITHUB_SHA'] = 'abc123'
+        env['GITHUB_REPOSITORY'] = 'test/repo'
+        env['OVERUNITY_STORAGE_BACKEND'] = 'test-mock'
+        env['RENDER_ONLY'] = '1'
+        result = subprocess.run(['bash', ANNOTATE_PR], capture_output=True, text=True, env=env)
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        output = result.stdout
+        assert '↓0.080 vs main' in output, f'missing health delta in: {output}'
+        assert '↑32s vs last green' in output, f'missing duration delta in: {output}'
+    finally:
+        import shutil
+        shutil.rmtree(mock_dir, ignore_errors=True)
+
+@test('annotate-pr: renders timing breakdown with storage')
+def _():
+    mock_dir = os.path.join(REPO_ROOT, 'scripts', 'backends', 'storage', 'test-mock')
+    os.makedirs(mock_dir, exist_ok=True)
+    try:
+        with open(os.path.join(mock_dir, 'backend.sh'), 'w') as f:
+            f.write('storage_query_builds() { echo \'[{"conclusion":"success","branch":"main","duration_s":240,"build_time":120,"test_time":120,"health_score":1.0}]\'; }\n')
+            f.write('storage_query_flaky_tests() { echo \'[]\'; }\n')
+        env = dict(os.environ)
+        env['PR_NUMBER'] = '1'
+        env['STORAGE_PAYLOAD'] = SAMPLE_PAYLOAD_FAILURE
+        env['GITHUB_RUN_ID'] = '12345'
+        env['GITHUB_SHA'] = 'abc123'
+        env['GITHUB_REPOSITORY'] = 'test/repo'
+        env['OVERUNITY_STORAGE_BACKEND'] = 'test-mock'
+        env['RENDER_ONLY'] = '1'
+        result = subprocess.run(['bash', ANNOTATE_PR], capture_output=True, text=True, env=env)
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        output = result.stdout
+        assert '⏱️ Timing breakdown' in output, f'missing timing section in: {output}'
+        assert 'This build' in output, 'missing timing table header'
+        assert 'Last green' in output, 'missing timing table header'
+    finally:
+        import shutil
+        shutil.rmtree(mock_dir, ignore_errors=True)
+
+@test('annotate-pr: renders flaky test history with storage')
+def _():
+    mock_dir = os.path.join(REPO_ROOT, 'scripts', 'backends', 'storage', 'test-mock')
+    os.makedirs(mock_dir, exist_ok=True)
+    try:
+        with open(os.path.join(mock_dir, 'backend.sh'), 'w') as f:
+            f.write('storage_query_builds() { echo \'[{"conclusion":"success","branch":"main","duration_s":240,"build_time":120,"test_time":120,"health_score":1.0}]\'; }\n')
+            f.write('storage_query_flaky_tests() { echo \'[{"test_name":"com.example.FooTest#testBar","flake_count":5,"flake_rate":0.23,"last_seen":"2026-12-01","recent_results":["passed","failed","passed","failed","passed"]}]\'; }\n')
+        env = dict(os.environ)
+        env['PR_NUMBER'] = '1'
+        env['STORAGE_PAYLOAD'] = SAMPLE_PAYLOAD_FAILURE
+        env['GITHUB_RUN_ID'] = '12345'
+        env['GITHUB_SHA'] = 'abc123'
+        env['GITHUB_REPOSITORY'] = 'test/repo'
+        env['OVERUNITY_STORAGE_BACKEND'] = 'test-mock'
+        env['RENDER_ONLY'] = '1'
+        result = subprocess.run(['bash', ANNOTATE_PR], capture_output=True, text=True, env=env)
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        output = result.stdout
+        assert '🔁 1 flaky test (historical)' in output, f'missing flaky section in: {output}'
+        assert '23%' in output, 'missing flake rate'
+        assert '✅❌✅❌✅' in output, 'missing run history indicators'
+    finally:
+        import shutil
+        shutil.rmtree(mock_dir, ignore_errors=True)
+
+@test('annotate-pr: skips historical sections when no last green build')
+def _():
+    mock_dir = os.path.join(REPO_ROOT, 'scripts', 'backends', 'storage', 'test-mock')
+    os.makedirs(mock_dir, exist_ok=True)
+    try:
+        with open(os.path.join(mock_dir, 'backend.sh'), 'w') as f:
+            f.write('storage_query_builds() { echo \'[]\'; }\n')
+            f.write('storage_query_flaky_tests() { echo \'[]\'; }\n')
+        env = dict(os.environ)
+        env['PR_NUMBER'] = '1'
+        env['STORAGE_PAYLOAD'] = SAMPLE_PAYLOAD_FAILURE
+        env['GITHUB_RUN_ID'] = '12345'
+        env['GITHUB_SHA'] = 'abc123'
+        env['GITHUB_REPOSITORY'] = 'test/repo'
+        env['OVERUNITY_STORAGE_BACKEND'] = 'test-mock'
+        env['RENDER_ONLY'] = '1'
+        result = subprocess.run(['bash', ANNOTATE_PR], capture_output=True, text=True, env=env)
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        output = result.stdout
+        assert '↑' not in output.split('**Health:**')[1].split('\n')[0] if '**Health:**' in output else True, \
+            'should not have health delta without last green build'
+        assert '⏱️ Timing' not in output, 'should not have timing section without last green build'
+    finally:
+        import shutil
+        shutil.rmtree(mock_dir, ignore_errors=True)
+
+@test('annotate-pr: clean success skips flaky and timing sections')
+def _():
+    mock_dir = os.path.join(REPO_ROOT, 'scripts', 'backends', 'storage', 'test-mock')
+    os.makedirs(mock_dir, exist_ok=True)
+    try:
+        with open(os.path.join(mock_dir, 'backend.sh'), 'w') as f:
+            f.write('storage_query_builds() { echo \'[{"conclusion":"success","branch":"main","duration_s":240,"build_time":120,"test_time":120,"health_score":1.0}]\'; }\n')
+            f.write('storage_query_flaky_tests() { echo \'[]\'; }\n')
+        env = dict(os.environ)
+        env['PR_NUMBER'] = '1'
+        env['STORAGE_PAYLOAD'] = SAMPLE_PAYLOAD_SUCCESS
+        env['GITHUB_RUN_ID'] = '12345'
+        env['GITHUB_SHA'] = 'abc123'
+        env['GITHUB_REPOSITORY'] = 'test/repo'
+        env['OVERUNITY_STORAGE_BACKEND'] = 'test-mock'
+        env['RENDER_ONLY'] = '1'
+        result = subprocess.run(['bash', ANNOTATE_PR], capture_output=True, text=True, env=env)
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        output = result.stdout
+        assert '✅ Passed' in output, 'missing success status'
+        assert '🔁' not in output, 'should not have flaky section on clean green build'
+        assert '❌' not in output.split('##')[1] if '##' in output else True, \
+            'should not have failure section on clean green build'
+    finally:
+        import shutil
+        shutil.rmtree(mock_dir, ignore_errors=True)
+
+@test('workflow: annotate-pr step has storage env vars')
+def _():
+    """The annotate-pr step needs OVERUNITY_STORAGE_URL and
+    OVERUNITY_STORAGE_TOKEN to query historical data."""
+    fin = workflow['jobs']['finalize']
+    annotate_step = next((s for s in fin['steps'] if 'annotate' in s.get('name', '').lower()), None)
+    assert annotate_step, 'finalize must have an annotate PR step'
+    env = annotate_step.get('env', {})
+    assert 'OVERUNITY_STORAGE_URL' in env, 'annotate-pr must have OVERUNITY_STORAGE_URL'
+    assert 'OVERUNITY_STORAGE_TOKEN' in env, 'annotate-pr must have OVERUNITY_STORAGE_TOKEN'
+    assert 'OVERUNITY_STORAGE_BACKEND' in env, 'annotate-pr must have OVERUNITY_STORAGE_BACKEND'
+
+
 # ── Cache policy tests ────────────────────────────────────────────
 
 @test('cache-policy: doc exists')

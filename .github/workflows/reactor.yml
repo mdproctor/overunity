@@ -1598,6 +1598,8 @@ jobs:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           STORAGE_PAYLOAD: /tmp/storage-payload.json
           OVERUNITY_STORAGE_BACKEND: ${{ needs.read-config.outputs.storage-backend }}
+          OVERUNITY_STORAGE_URL: ${{ needs.read-config.outputs.storage-url }}
+          OVERUNITY_STORAGE_TOKEN: ${{ secrets[needs.read-config.outputs.storage-token-secret] }}
           CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
         run: bash .overunity/scripts/annotate-pr.sh
         continue-on-error: true
