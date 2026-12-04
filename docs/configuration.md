@@ -303,3 +303,61 @@ available:
 | `if_running` | choice | `abort` | `abort` / `cancel_existing` |
 | `source_run_id` | string | `""` | Run ID of a compile build to test against (`build_mode=test`) |
 | `retry_count` | number | `0` | Auto-retry counter (internal) |
+
+## OTel Semantic Conventions
+
+Overunity automatically enriches all events, dashboard payloads, and
+storage payloads with [OpenTelemetry CI/CD semantic convention](https://opentelemetry.io/docs/specs/semconv/cicd/)
+attributes (v1.27+). No configuration needed — this is always on.
+
+### Attributes added
+
+Events and dashboard data include OTel-compatible attributes as flat
+dotted keys alongside existing fields. Existing fields are unchanged.
+
+**Resource attributes** (every event and payload):
+- `cicd.pipeline.name` — from `GITHUB_WORKFLOW`
+- `cicd.pipeline.run.id` — from `GITHUB_RUN_ID`
+- `vcs.repository.url.full` — from `GITHUB_SERVER_URL/GITHUB_REPOSITORY`
+- `vcs.ref.head.revision` — from `GITHUB_SHA`
+- `vcs.ref.head.name` — from `GITHUB_REF_NAME`
+
+**Task-level attributes** (phase events):
+- `cicd.pipeline.task.run.result` — `success`, `failure`, `error`, or `timeout`
+- `cicd.pipeline.task.type` — `build` or `test`
+- `cicd.pipeline.task.name` — phase name
+- `overunity.failure.class` — Overunity-specific classification (failures only)
+
+**Build-level attributes** (build events and storage):
+- `cicd.pipeline.result` — `success`, `failure`, or `cancellation`
+- `cicd.pipeline.run.url.full` — full GitHub Actions run URL
+
+### Mapping
+
+| Overunity failure_class | `cicd.pipeline.task.run.result` |
+|---|---|
+| `code_failure` | `failure` |
+| `test_failure` | `failure` |
+| `infra_failure` | `error` |
+| `infra_healed` | `error` |
+| `stale_cache` | `error` |
+| `timeout` | `timeout` |
+| `unknown` | `failure` |
+
+### Consuming OTel attributes
+
+Use any OTel-compatible backend (Grafana, Datadog, Elastic) to query
+events by standard CI/CD attributes. Example webhook payload:
+
+```json
+{
+  "type": "phase.failure",
+  "phase": "engine",
+  "run_id": 123,
+  "cicd.pipeline.task.run.result": "failure",
+  "cicd.pipeline.task.type": "test",
+  "overunity.failure.class": "test_failure",
+  "cicd.pipeline.name": "CI",
+  "vcs.repository.url.full": "https://github.com/myorg/myrepo"
+}
+```

@@ -26,6 +26,37 @@ source "scripts/backends/events/${OVERUNITY_EVENTS_BACKEND}/backend.sh"
 | `phase.success` | Phase status → success | phase, run_id, duration_s, tests_run, tests_failed |
 | `phase.failure` | Phase status → failure | phase, run_id, duration_s, tests_run, tests_failed |
 
+### OTel Semantic Convention Attributes
+
+All events include OpenTelemetry CI/CD semantic convention attributes
+(v1.27+, RC stability) as flat dotted keys alongside existing fields.
+
+#### Resource attributes (all events)
+
+| Attribute | Source | Description |
+|-----------|--------|-------------|
+| `cicd.pipeline.name` | `$GITHUB_WORKFLOW` | Pipeline name |
+| `cicd.pipeline.run.id` | `$GITHUB_RUN_ID` | Pipeline run ID (string) |
+| `cicd.pipeline.task.name` | Phase name | Task name |
+| `vcs.repository.url.full` | `$GITHUB_SERVER_URL/$GITHUB_REPOSITORY` | Repository URL |
+| `vcs.ref.head.revision` | `$GITHUB_SHA` | Commit SHA |
+| `vcs.ref.head.name` | `$GITHUB_REF_NAME` | Branch/tag name |
+
+#### Task-level attributes (phase events)
+
+| Attribute | Values | Description |
+|-----------|--------|-------------|
+| `cicd.pipeline.task.run.result` | `success`, `failure`, `error`, `timeout` | OTel result mapping |
+| `cicd.pipeline.task.type` | `build`, `test` | Heuristic: `test` when test failures or flaky tests detected |
+| `overunity.failure.class` | `code_failure`, `test_failure`, `infra_failure`, `infra_healed`, `stale_cache`, `timeout`, `unknown` | Overunity-specific classification (failures only) |
+
+#### Build-level attributes (build.success, build.failure events)
+
+| Attribute | Values | Description |
+|-----------|--------|-------------|
+| `cicd.pipeline.result` | `success`, `failure`, `cancellation` | OTel build result |
+| `cicd.pipeline.run.url.full` | URL | Full run URL |
+
 ### Extended fields (cascade)
 
 When the events backend is `webhook` and cascade classification is
