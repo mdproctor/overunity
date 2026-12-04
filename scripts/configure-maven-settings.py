@@ -20,8 +20,8 @@ from pathlib import Path
 
 MIRROR_TEMPLATE = """\
     <mirror>
-      <id>overunity-mirror</id>
-      <mirrorOf>central</mirrorOf>
+      <id>{id}</id>
+      <mirrorOf>{mirror_of}</mirrorOf>
       <url>{url}</url>
     </mirror>"""
 
@@ -59,10 +59,10 @@ def _insert_into_section(content, section, fragment, settings_tag='</settings>')
     return content.replace(settings_tag, f'  <{section}>\n{fragment}\n  </{section}>\n{settings_tag}', 1)
 
 
-def add_mirror(content, mirror_url):
-    if 'overunity-mirror' in content:
+def add_mirror(content, mirror_url, mirror_id='overunity-mirror', mirror_of='central'):
+    if mirror_id in content:
         return content
-    fragment = MIRROR_TEMPLATE.format(url=mirror_url)
+    fragment = MIRROR_TEMPLATE.format(url=mirror_url, id=mirror_id, mirror_of=mirror_of)
     return _insert_into_section(content, 'mirrors', fragment)
 
 
@@ -75,11 +75,12 @@ def add_artifact_store(content, store_url):
     return content
 
 
-def configure(settings_path, mirror_url=None, proxy_url=None):
+def configure(settings_path, mirror_url=None, mirror_id='overunity-mirror',
+              mirror_of='central', proxy_url=None):
     path = Path(settings_path)
     content = path.read_text()
     if mirror_url:
-        content = add_mirror(content, mirror_url)
+        content = add_mirror(content, mirror_url, mirror_id, mirror_of)
     if proxy_url:
         content = add_artifact_store(content, proxy_url)
     path.write_text(content)
@@ -88,7 +89,10 @@ def configure(settings_path, mirror_url=None, proxy_url=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Configure Maven settings.xml')
     parser.add_argument('settings', help='Path to settings.xml')
-    parser.add_argument('--mirror-url', default='', help='Maven mirror URL (Google Maven Central)')
+    parser.add_argument('--mirror-url', default='', help='Maven mirror URL')
+    parser.add_argument('--mirror-id', default='overunity-mirror', help='Mirror ID')
+    parser.add_argument('--mirror-of', default='central', help='mirrorOf value')
     parser.add_argument('--proxy-url', default='', help='Worker artifact store URL')
     args = parser.parse_args()
-    configure(args.settings, args.mirror_url or None, args.proxy_url or None)
+    configure(args.settings, args.mirror_url or None, args.mirror_id,
+              args.mirror_of, args.proxy_url or None)
