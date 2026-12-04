@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Overunity — Reliable CI for GitHub Actions</title>
-  <meta name="description" content="Self-healing CI for GitHub Actions. Works for 1 repo or 100. Free dashboards, build metrics, auto-repair. Zero infrastructure cost.">
+  <meta name="description" content="Self-healing CI for GitHub Actions. Free dashboards, health scoring, auto-repair. Zero infrastructure cost.">
   <meta property="og:title" content="Overunity — Reliable CI for GitHub Actions">
-  <meta property="og:description" content="Self-healing CI for GitHub Actions. Works for 1 repo or 100. Free dashboards, build metrics, auto-repair. Zero infrastructure cost.">
+  <meta property="og:description" content="Self-healing CI for GitHub Actions. Free dashboards, health scoring, auto-repair. Zero infrastructure cost.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mdproctor.github.io/overunity/">
   <link rel="stylesheet" href="style.css">
@@ -30,7 +30,7 @@
   <img src="logo.svg" alt="Overunity" class="hero-logo">
   <h1 class="hero-tagline">Build <span class="highlight">reliably</span> on unreliable infrastructure.</h1>
   <p class="hero-subtitle">
-    Single repo or multi-repo. Self-healing CI, free dashboards, and health scoring. Zero infrastructure cost.
+    Self-healing CI, free dashboards, and health scoring. Zero infrastructure cost.
   </p>
   <div class="hero-ctas">
     <a href="docs/" class="btn btn-primary">Get Started</a>
@@ -63,7 +63,7 @@
       <div class="hero-card-grid">
         <div class="hero-card">
           <div class="hero-card-header"><span class="hero-card-icon">&#128200;</span><h3 class="hero-card-title">Full Visibility<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Free Live Dashboard</span></h3></div>
-          <p>Real-time pipeline viz &mdash; per-repo status, test counts, timing, LOC. Cloudflare, Turso, or GitHub Pages, zero cost.</p>
+          <p>Your own CI dashboard &mdash; build health, test counts, timing, trends. One repo gets the same dashboard as a 30-repo pipeline. Zero cost.</p>
         </div>
         <div class="hero-card">
           <div class="hero-card-header"><span class="hero-card-icon">&#9881;</span><h3 class="hero-card-title">Fast Builds<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Parallel Pipelines</span></h3></div>
@@ -89,8 +89,8 @@
           <p>GitHub Actions free runners + Cloudflare and Turso free tier. No servers, no subscriptions, no per-seat pricing.</p>
         </div>
         <div class="hero-card">
-          <div class="hero-card-header"><span class="hero-card-icon">&#128221;</span><h3 class="hero-card-title">Instant Setup<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Three Lines</span></h3></div>
-          <p>One workflow file, one config file, push. No agents, no plugins to install, no infrastructure to provision.</p>
+          <div class="hero-card-header"><span class="hero-card-icon">&#128221;</span><h3 class="hero-card-title">Instant Setup<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Two Files</span></h3></div>
+          <p>One workflow file, one config file, push. Full CI platform for a single repo. Add a pipeline file when you need multiple.</p>
         </div>
       </div>
     </div>
@@ -100,7 +100,7 @@
 <!-- DASHBOARD SCREENSHOT -->
 <section id="dashboard-preview">
   <h2><span class="accent">//</span> Live Dashboard</h2>
-  <p class="section-subtitle" style="max-width: none;">Real-time pipeline visualization — per-repo status, test counts, timing, LOC. Trends and build history at a glance.</p>
+  <p class="section-subtitle" style="max-width: none;">Real-time build visualization for any project &mdash; health scoring, test counts, timing, self-healing stats. Same dashboard whether you have one repo or thirty.</p>
   <div style="border: 1px solid #30363d; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,0.4);">
     <img src="screenshots/dashboard-full.png" alt="Overunity CI Dashboard — real-time pipeline visualization with build history and health scoring" style="width: 100%; display: block;">
   </div>
@@ -127,7 +127,7 @@
     <div class="step">
       <div class="step-number">03 &mdash; SCALE</div>
       <h3>Add more repos</h3>
-      <p>When you outgrow one repo, add a pipeline.yaml to define dependency levels. Repos at the same level build in parallel.</p>
+      <p>When you outgrow one repo, add a pipeline.yaml to define dependency levels. Repos at the same level build in parallel. Same dashboard, same self-healing &mdash; more repos.</p>
       <pre><code><span style="color:#f0883e">levels:</span>
   - <span style="color:#f0883e">id:</span> L0
     <span style="color:#f0883e">stacks:</span> [[platform]]
