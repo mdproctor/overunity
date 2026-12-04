@@ -306,11 +306,27 @@ for phase in json.loads(sys.argv[1]):
     RUN_ID=$(python3 -c "import json; print(json.load(open('$TMPDIR/progress.json')).get('current',{}).get('run_id',''))" 2>/dev/null || echo "")
 
     python3 -c "
-import json
+import json, os
 from datetime import datetime, timedelta, timezone
 
 data = json.load(open('$TMPDIR/progress.json'))
 cur = data.get('current')
+
+otel_conclusion_map = {'success': 'success', 'failure': 'failure', 'cancelled': 'cancellation'}
+run_id = int(os.environ.get('GITHUB_RUN_ID', '0') or '0')
+event = {
+    'run_id': run_id,
+    'repo': os.environ.get('GITHUB_REPOSITORY', ''),
+    'sha': os.environ.get('GITHUB_SHA', ''),
+    'cicd.pipeline.result': otel_conclusion_map.get('$CONCLUSION', '$CONCLUSION'),
+    'cicd.pipeline.name': os.environ.get('GITHUB_WORKFLOW', ''),
+    'cicd.pipeline.run.id': str(run_id),
+    'cicd.pipeline.run.url.full': os.environ.get('GITHUB_SERVER_URL', '') + '/' + os.environ.get('GITHUB_REPOSITORY', '') + '/actions/runs/' + str(run_id),
+    'vcs.repository.url.full': os.environ.get('GITHUB_SERVER_URL', '') + '/' + os.environ.get('GITHUB_REPOSITORY', ''),
+    'vcs.ref.head.revision': os.environ.get('GITHUB_SHA', ''),
+    'vcs.ref.head.name': os.environ.get('GITHUB_REF_NAME', ''),
+}
+
 if cur:
     started = cur.get('started', '$NOW')
     s = datetime.fromisoformat(started.replace('Z','+00:00'))
@@ -363,8 +379,6 @@ if cur:
         entry['failure_classes'] = failure_classes
     if self_healing:
         entry['self_healing'] = self_healing
-    import os
-    otel_conclusion_map = {'success': 'success', 'failure': 'failure', 'cancelled': 'cancellation'}
     entry['cicd.pipeline.result'] = otel_conclusion_map.get(conclusion, conclusion)
     entry['cicd.pipeline.name'] = os.environ.get('GITHUB_WORKFLOW', '')
     entry['cicd.pipeline.run.id'] = str(cur.get('run_id', ''))
@@ -379,17 +393,29 @@ if cur:
     cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
     data['history'] = [h for h in history if h.get('started', '') > cutoff][:30]
     data['current'] = None
+    event['duration_s'] = entry.get('duration_s', 0)
+    event['total_tests'] = entry.get('total_tests', 0)
+
+cascade_env = os.environ.get('OVERUNITY_CASCADE', '')
+if cascade_env:
+    try:
+        event['cascade'] = json.loads(cascade_env)
+    except: pass
 
 json.dump(data, open('$TMPDIR/result.json', 'w'))
+json.dump(event, open('$TMPDIR/event.json', 'w'))
 "
     # Force ownership on finalize — the build is done (current=null),
     # so stale run_id ownership must not block archival to history.
     update_progress_init "$(cat "$TMPDIR/result.json")" "$CONCLUSION"
 
-    # Phase files are keyed by ${RUN_ID}-${phase_name} so they don't
-    # collide across builds. No need to delete — they self-expire via
-    # KV TTL (set server-side). Deleting them burned through the free-tier
-    # 1,000 delete/day limit during retry-heavy builds.
+    if [ -f "$TMPDIR/event.json" ]; then
+      BUILD_EVENT_TYPE="build.failure"
+      if [ "$CONCLUSION" = "success" ]; then BUILD_EVENT_TYPE="build.success"; fi
+      if [ "$CONCLUSION" = "cancelled" ]; then BUILD_EVENT_TYPE="build.cancelled"; fi
+      events_emit "$BUILD_EVENT_TYPE" "$(cat "$TMPDIR/event.json")" 2>/dev/null || true
+    fi
+
     rm -rf "$TMPDIR"
 
     echo "::notice::Dashboard archived run as $CONCLUSION"

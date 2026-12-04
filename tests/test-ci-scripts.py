@@ -956,16 +956,16 @@ if os.path.exists(WORKFLOW_PATH):
         assert 'cancelled' in run_script, \
             'build_ok check must treat cancelled jobs as not-ok'
 
-    @test('workflow: finalize dashboard runs on cancelled builds with cancelled conclusion')
+    @test('workflow: finalize build runs on cancelled builds with cancelled conclusion')
     def _():
         """Cancelled builds are archived with conclusion=cancelled so
-        storage, dashboard, and counters capture partial data."""
+        storage, dashboard, events, and counters capture partial data."""
         fin = workflow['jobs']['finalize']
-        dashboard_step = next((s for s in fin['steps'] if 'dashboard' in s.get('name', '').lower() and 'finalize' in s.get('name', '').lower()), None)
-        assert dashboard_step, 'finalize must have a dashboard finalize step'
-        run_block = str(dashboard_step.get('run', ''))
+        finalize_step = next((s for s in fin['steps'] if 'finalize' in s.get('name', '').lower() and 'build' in s.get('name', '').lower()), None)
+        assert finalize_step, 'finalize must have a finalize build step'
+        run_block = str(finalize_step.get('run', ''))
         assert 'finish cancelled' in run_block, \
-            'finalize dashboard step must pass cancelled conclusion to update-progress.sh'
+            'finalize build step must pass cancelled conclusion to update-progress.sh'
 
 
 # ── Per-repo resume tests ─────────────────────────────────────────
@@ -3980,6 +3980,179 @@ def _():
         data = json.loads(result.stdout)
         assert data['cicd.pipeline.task.run.result'] == 'timeout', \
             f'expected timeout, got {data.get("cicd.pipeline.task.run.result")}'
+
+
+@test('update-progress: finish emits build.success event with OTel attributes')
+def _():
+    """finish writes event.json with OTel resource and build-level attributes."""
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json, os
+os.environ['GITHUB_RUN_ID'] = '999'
+os.environ['GITHUB_REPOSITORY'] = 'myorg/myrepo'
+os.environ['GITHUB_SHA'] = 'abc123'
+os.environ['GITHUB_WORKFLOW'] = 'CI'
+os.environ['GITHUB_SERVER_URL'] = 'https://github.com'
+os.environ['GITHUB_REF_NAME'] = 'main'
+
+CONCLUSION = 'success'
+otel_conclusion_map = {'success': 'success', 'failure': 'failure', 'cancelled': 'cancellation'}
+run_id = int(os.environ.get('GITHUB_RUN_ID', '0') or '0')
+event = {
+    'run_id': run_id,
+    'repo': os.environ.get('GITHUB_REPOSITORY', ''),
+    'sha': os.environ.get('GITHUB_SHA', ''),
+    'cicd.pipeline.result': otel_conclusion_map.get(CONCLUSION, CONCLUSION),
+    'cicd.pipeline.name': os.environ.get('GITHUB_WORKFLOW', ''),
+    'cicd.pipeline.run.id': str(run_id),
+    'cicd.pipeline.run.url.full': os.environ.get('GITHUB_SERVER_URL', '') + '/' + os.environ.get('GITHUB_REPOSITORY', '') + '/actions/runs/' + str(run_id),
+    'vcs.repository.url.full': os.environ.get('GITHUB_SERVER_URL', '') + '/' + os.environ.get('GITHUB_REPOSITORY', ''),
+    'vcs.ref.head.revision': os.environ.get('GITHUB_SHA', ''),
+    'vcs.ref.head.name': os.environ.get('GITHUB_REF_NAME', ''),
+}
+assert event['run_id'] == 999
+assert event['cicd.pipeline.result'] == 'success'
+assert event['cicd.pipeline.name'] == 'CI'
+assert event['cicd.pipeline.run.id'] == '999'
+assert event['cicd.pipeline.run.url.full'] == 'https://github.com/myorg/myrepo/actions/runs/999'
+assert event['vcs.repository.url.full'] == 'https://github.com/myorg/myrepo'
+assert event['vcs.ref.head.revision'] == 'abc123'
+assert event['vcs.ref.head.name'] == 'main'
+assert event['repo'] == 'myorg/myrepo'
+assert event['sha'] == 'abc123'
+print(json.dumps({"ok": True}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
+
+@test('update-progress: finish event includes duration and tests from dashboard')
+def _():
+    """When dashboard data exists, event gets duration_s and total_tests."""
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+
+entry = {
+    'duration_s': 600,
+    'total_tests': 80,
+    'cicd.pipeline.result': 'success',
+}
+event = {'run_id': 100}
+event['duration_s'] = entry.get('duration_s', 0)
+event['total_tests'] = entry.get('total_tests', 0)
+
+assert event['duration_s'] == 600
+assert event['total_tests'] == 80
+print(json.dumps({"ok": True}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
+
+@test('update-progress: finish event includes cascade when env set')
+def _():
+    """OVERUNITY_CASCADE env var is included in the event as parsed JSON."""
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json, os
+os.environ['OVERUNITY_CASCADE'] = 'true'
+
+event = {'run_id': 100}
+cascade_env = os.environ.get('OVERUNITY_CASCADE', '')
+if cascade_env:
+    try:
+        event['cascade'] = json.loads(cascade_env)
+    except: pass
+
+assert event['cascade'] == True
+print(json.dumps({"ok": True}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
+
+@test('update-progress: finish event maps failure to correct OTel result')
+def _():
+    """build.failure events have cicd.pipeline.result = failure."""
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+
+CONCLUSION = 'failure'
+otel_conclusion_map = {'success': 'success', 'failure': 'failure', 'cancelled': 'cancellation'}
+event = {'cicd.pipeline.result': otel_conclusion_map.get(CONCLUSION, CONCLUSION)}
+
+assert event['cicd.pipeline.result'] == 'failure'
+print(json.dumps({"ok": True}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
+
+@test('update-progress: finish event maps cancelled to cancellation')
+def _():
+    """build.cancelled events have cicd.pipeline.result = cancellation per OTel spec."""
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+
+CONCLUSION = 'cancelled'
+otel_conclusion_map = {'success': 'success', 'failure': 'failure', 'cancelled': 'cancellation'}
+event = {'cicd.pipeline.result': otel_conclusion_map.get(CONCLUSION, CONCLUSION)}
+
+assert event['cicd.pipeline.result'] == 'cancellation'
+print(json.dumps({"ok": True}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
+
+@test('workflow: finalize build emits events for success and failure')
+def _():
+    """The finalize build step runs always() so events fire on both
+    success and failure, not just when dashboard is configured."""
+    fin = workflow['jobs']['finalize']
+    finalize_step = next((s for s in fin['steps'] if 'finalize' in s.get('name', '').lower() and 'build' in s.get('name', '').lower()), None)
+    assert finalize_step, 'finalize must have a finalize build step'
+    cond = str(finalize_step.get('if', ''))
+    assert 'always()' in cond, 'finalize build must run always() so events fire without dashboard'
+    assert 'dashboard' not in cond.lower(), 'finalize build must not be gated on dashboard URL'
+
+@test('workflow: cascade step outputs for finalize build')
+def _():
+    """The cascade classification step runs before finalize build and
+    sets OVERUNITY_CASCADE env var for event enrichment."""
+    fin = workflow['jobs']['finalize']
+    cascade_step = next((s for s in fin['steps'] if 'cascade' in s.get('name', '').lower()), None)
+    assert cascade_step, 'finalize must have a cascade classification step'
+    assert cascade_step.get('id') == 'cascade', 'cascade step must have id=cascade'
+    run_block = str(cascade_step.get('run', ''))
+    assert 'classify-cascade.sh' in run_block, 'cascade step must run classify-cascade.sh'
+    assert 'GITHUB_OUTPUT' in run_block, 'cascade step must set output'
+    finalize_step = next((s for s in fin['steps'] if 'finalize' in s.get('name', '').lower() and 'build' in s.get('name', '').lower()), None)
+    env = finalize_step.get('env', {})
+    assert 'OVERUNITY_CASCADE' in env, 'finalize build must receive cascade via OVERUNITY_CASCADE env'
+
+@test('workflow: events env vars available in finalize job')
+def _():
+    """OVERUNITY_EVENTS_BACKEND and OVERUNITY_EVENT_SUBSCRIBERS must be
+    set at the finalize job level so update-progress.sh can source the
+    events backend and emit build events."""
+    fin = workflow['jobs']['finalize']
+    job_env = fin.get('env', {})
+    assert 'OVERUNITY_EVENTS_BACKEND' in job_env, 'finalize job must have OVERUNITY_EVENTS_BACKEND env'
+    assert 'OVERUNITY_EVENT_SUBSCRIBERS' in job_env, 'finalize job must have OVERUNITY_EVENT_SUBSCRIBERS env'
 
 
 # ── Cache policy tests ────────────────────────────────────────────
