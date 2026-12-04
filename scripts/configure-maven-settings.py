@@ -6,67 +6,83 @@ Writes elements based on arguments:
   --mirror-url: adds a <mirror> intercepting Central (Google Maven Central)
   --proxy-url: adds a repository + pluginRepository profile (Worker artifact store)
 
+Uses string insertion (not XML parsing) to avoid corrupting namespaces
+when setup-java@v4 creates namespaced settings.xml files.
+
 Usage:
   python3 configure-maven-settings.py <settings.xml> [--mirror-url URL] [--proxy-url URL]
 """
 
 import argparse
-import sys
-import xml.etree.ElementTree as ET
+import re
+from pathlib import Path
 
 
-def add_mirror(root, ns, mirror_url):
-    mirrors = root.find(f'{ns}mirrors')
-    if mirrors is None:
-        mirrors = ET.SubElement(root, 'mirrors')
-    mirror = ET.SubElement(mirrors, 'mirror')
-    ET.SubElement(mirror, 'id').text = 'overunity-mirror'
-    ET.SubElement(mirror, 'mirrorOf').text = 'central'
-    ET.SubElement(mirror, 'url').text = mirror_url
+MIRROR_TEMPLATE = """\
+    <mirror>
+      <id>overunity-mirror</id>
+      <mirrorOf>central</mirrorOf>
+      <url>{url}</url>
+    </mirror>"""
+
+PROFILE_TEMPLATE = """\
+    <profile>
+      <id>overunity-artifact-store</id>
+      <repositories>
+        <repository>
+          <id>overunity-artifact-store</id>
+          <url>{url}</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>overunity-artifact-store-plugins</id>
+          <url>{url}</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>"""
+
+ACTIVE_PROFILE = '    <activeProfile>overunity-artifact-store</activeProfile>'
 
 
-def add_artifact_store(root, ns, store_url):
-    profiles = root.find(f'{ns}profiles')
-    if profiles is None:
-        profiles = ET.SubElement(root, 'profiles')
-    profile = ET.SubElement(profiles, 'profile')
-    ET.SubElement(profile, 'id').text = 'overunity-artifact-store'
+def _insert_into_section(content, section, fragment, settings_tag='</settings>'):
+    close_tag = f'</{section}>'
+    self_close = re.compile(rf'<{section}\s*/>')
+    if close_tag in content:
+        return content.replace(close_tag, f'{fragment}\n  {close_tag}', 1)
+    if self_close.search(content):
+        return self_close.sub(f'<{section}>\n{fragment}\n  </{section}>', content, count=1)
+    return content.replace(settings_tag, f'  <{section}>\n{fragment}\n  </{section}>\n{settings_tag}', 1)
 
-    repos = ET.SubElement(profile, 'repositories')
-    repo = ET.SubElement(repos, 'repository')
-    ET.SubElement(repo, 'id').text = 'overunity-artifact-store'
-    ET.SubElement(repo, 'url').text = store_url
-    releases = ET.SubElement(repo, 'releases')
-    ET.SubElement(releases, 'enabled').text = 'true'
-    snapshots = ET.SubElement(repo, 'snapshots')
-    ET.SubElement(snapshots, 'enabled').text = 'false'
 
-    plugin_repos = ET.SubElement(profile, 'pluginRepositories')
-    plugin_repo = ET.SubElement(plugin_repos, 'pluginRepository')
-    ET.SubElement(plugin_repo, 'id').text = 'overunity-artifact-store-plugins'
-    ET.SubElement(plugin_repo, 'url').text = store_url
-    plugin_releases = ET.SubElement(plugin_repo, 'releases')
-    ET.SubElement(plugin_releases, 'enabled').text = 'true'
-    plugin_snapshots = ET.SubElement(plugin_repo, 'snapshots')
-    ET.SubElement(plugin_snapshots, 'enabled').text = 'false'
+def add_mirror(content, mirror_url):
+    if 'overunity-mirror' in content:
+        return content
+    fragment = MIRROR_TEMPLATE.format(url=mirror_url)
+    return _insert_into_section(content, 'mirrors', fragment)
 
-    active = root.find(f'{ns}activeProfiles')
-    if active is None:
-        active = ET.SubElement(root, 'activeProfiles')
-    ET.SubElement(active, 'activeProfile').text = 'overunity-artifact-store'
+
+def add_artifact_store(content, store_url):
+    if 'overunity-artifact-store' in content:
+        return content
+    profile = PROFILE_TEMPLATE.format(url=store_url)
+    content = _insert_into_section(content, 'profiles', profile)
+    content = _insert_into_section(content, 'activeProfiles', ACTIVE_PROFILE)
+    return content
 
 
 def configure(settings_path, mirror_url=None, proxy_url=None):
-    tree = ET.parse(settings_path)
-    root = tree.getroot()
-    ns = root.tag.replace('settings', '') if '}' in root.tag else ''
-
+    path = Path(settings_path)
+    content = path.read_text()
     if mirror_url:
-        add_mirror(root, ns, mirror_url)
+        content = add_mirror(content, mirror_url)
     if proxy_url:
-        add_artifact_store(root, ns, proxy_url)
-
-    tree.write(settings_path, xml_declaration=True)
+        content = add_artifact_store(content, proxy_url)
+    path.write_text(content)
 
 
 if __name__ == '__main__':

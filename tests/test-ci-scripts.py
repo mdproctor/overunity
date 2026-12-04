@@ -4813,58 +4813,102 @@ def _():
 
 CONFIGURE_MAVEN_SETTINGS = os.path.join(REPO_ROOT, 'scripts', 'configure-maven-settings.py')
 
-@test('configure-maven-settings: mirror-only writes mirror element')
+@test('configure-maven-settings: mirror into namespaced settings with existing mirrors')
+def _():
+    import textwrap
+    settings = textwrap.dedent('''\
+        <?xml version="1.0" encoding="UTF-8"?>
+        <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+          <mirrors>
+          </mirrors>
+          <servers>
+            <server>
+              <id>github</id>
+              <username>${env.GITHUB_ACTOR}</username>
+              <password>${env.GITHUB_TOKEN}</password>
+            </server>
+          </servers>
+        </settings>''')
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
+        f.write(settings)
+        f.flush()
+        result = subprocess.run(
+            ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
+             '--mirror-url', 'https://maven-central.storage.googleapis.com/maven2'],
+            capture_output=True, text=True
+        )
+        content = open(f.name).read()
+        os.unlink(f.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    assert 'ns0:' not in content, f'Namespace corruption: ns0: prefix found in output'
+    assert '<mirrorOf>central</mirrorOf>' in content
+    assert '<url>https://maven-central.storage.googleapis.com/maven2</url>' in content
+    assert '${env.GITHUB_TOKEN}' in content, 'Server credentials lost'
+    assert content.count('<mirrors>') == 1, 'Duplicate mirrors section'
+
+@test('configure-maven-settings: mirror into bare settings creates mirrors section')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
-        f.write('<?xml version="1.0"?><settings></settings>')
+        f.write('<?xml version="1.0"?>\n<settings></settings>')
         f.flush()
         result = subprocess.run(
             ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
              '--mirror-url', 'https://mirror.example.com'],
             capture_output=True, text=True
         )
-        assert result.returncode == 0, f'Failed: {result.stderr}'
-        import xml.etree.ElementTree as ET
-        tree = ET.parse(f.name)
-        root = tree.getroot()
-        mirrors = root.find('mirrors')
-        assert mirrors is not None, 'mirrors element missing'
-        mirror = mirrors.find('mirror')
-        assert mirror is not None, 'mirror element missing'
-        assert mirror.find('mirrorOf').text == 'central'
-        assert mirror.find('url').text == 'https://mirror.example.com'
-        profiles = root.find('profiles')
-        assert profiles is None, 'profiles should not be written for mirror-only'
+        content = open(f.name).read()
         os.unlink(f.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    assert '<mirrors>' in content
+    assert '<mirrorOf>central</mirrorOf>' in content
+    assert '<url>https://mirror.example.com</url>' in content
 
-@test('configure-maven-settings: proxy-only writes repository and pluginRepository profile')
+@test('configure-maven-settings: proxy into namespaced settings without corruption')
 def _():
+    import textwrap
+    settings = textwrap.dedent('''\
+        <?xml version="1.0" encoding="UTF-8"?>
+        <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+          <servers>
+            <server>
+              <id>github</id>
+              <username>${env.GITHUB_ACTOR}</username>
+              <password>${env.GITHUB_TOKEN}</password>
+            </server>
+          </servers>
+        </settings>''')
     with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
-        f.write('<?xml version="1.0"?><settings></settings>')
+        f.write(settings)
         f.flush()
         result = subprocess.run(
             ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
              '--proxy-url', 'https://proxy.example.com'],
             capture_output=True, text=True
         )
-        assert result.returncode == 0, f'Failed: {result.stderr}'
-        import xml.etree.ElementTree as ET
-        tree = ET.parse(f.name)
-        root = tree.getroot()
-        mirrors = root.find('mirrors')
-        assert mirrors is None, 'mirrors should not be written for proxy-only'
-        profiles = root.find('profiles')
-        assert profiles is not None, 'profiles element missing'
-        profile = profiles.find('profile')
-        assert profile is not None, 'profile missing'
-        plugin_repos = profile.find('pluginRepositories')
-        assert plugin_repos is not None, 'pluginRepositories missing'
+        content = open(f.name).read()
         os.unlink(f.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    assert 'ns0:' not in content, f'Namespace corruption: ns0: prefix found'
+    assert '<id>overunity-artifact-store</id>' in content
+    assert '<url>https://proxy.example.com</url>' in content
+    assert '<pluginRepository>' in content
+    assert '<activeProfile>overunity-artifact-store</activeProfile>' in content
+    assert '${env.GITHUB_TOKEN}' in content, 'Server credentials lost'
 
 @test('configure-maven-settings: both mirror and proxy written')
 def _():
+    import textwrap
+    settings = textwrap.dedent('''\
+        <?xml version="1.0" encoding="UTF-8"?>
+        <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+          <mirrors>
+          </mirrors>
+          <servers>
+            <server><id>github</id></server>
+          </servers>
+        </settings>''')
     with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
-        f.write('<?xml version="1.0"?><settings></settings>')
+        f.write(settings)
         f.flush()
         result = subprocess.run(
             ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
@@ -4872,30 +4916,94 @@ def _():
              '--proxy-url', 'https://proxy.example.com'],
             capture_output=True, text=True
         )
-        assert result.returncode == 0, f'Failed: {result.stderr}'
-        import xml.etree.ElementTree as ET
-        tree = ET.parse(f.name)
-        root = tree.getroot()
-        assert root.find('mirrors') is not None
-        assert root.find('profiles') is not None
+        content = open(f.name).read()
         os.unlink(f.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    assert 'ns0:' not in content
+    assert '<mirrorOf>central</mirrorOf>' in content
+    assert '<id>overunity-artifact-store</id>' in content
 
-@test('configure-maven-settings: no args writes nothing')
+@test('configure-maven-settings: no args preserves file exactly')
 def _():
+    original = '<?xml version="1.0" encoding="UTF-8"?>\n<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">\n  <servers/>\n</settings>'
     with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
-        f.write('<?xml version="1.0"?><settings></settings>')
+        f.write(original)
         f.flush()
         result = subprocess.run(
             ['python3', CONFIGURE_MAVEN_SETTINGS, f.name],
             capture_output=True, text=True
         )
-        assert result.returncode == 0, f'Failed: {result.stderr}'
-        import xml.etree.ElementTree as ET
-        tree = ET.parse(f.name)
-        root = tree.getroot()
-        assert root.find('mirrors') is None
-        assert root.find('profiles') is None
+        content = open(f.name).read()
         os.unlink(f.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    assert content == original, f'File modified when no args given'
+
+@test('configure-maven-settings: idempotent — running twice does not duplicate')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
+        f.write('<?xml version="1.0"?>\n<settings></settings>')
+        f.flush()
+        for _ in range(2):
+            result = subprocess.run(
+                ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
+                 '--mirror-url', 'https://mirror.example.com',
+                 '--proxy-url', 'https://proxy.example.com'],
+                capture_output=True, text=True
+            )
+            assert result.returncode == 0, f'Failed: {result.stderr}'
+        content = open(f.name).read()
+        os.unlink(f.name)
+    assert content.count('overunity-mirror') == 1, f'Mirror duplicated: {content.count("overunity-mirror")} occurrences'
+    assert content.count('<id>overunity-artifact-store</id>\n      <repositories>') == 1, f'Profile duplicated'
+
+@test('configure-maven-settings: self-closing mirrors tag expanded')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
+        f.write('<?xml version="1.0"?>\n<settings><mirrors/></settings>')
+        f.flush()
+        result = subprocess.run(
+            ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
+             '--mirror-url', 'https://mirror.example.com'],
+            capture_output=True, text=True
+        )
+        content = open(f.name).read()
+        os.unlink(f.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    assert '<mirrors/>' not in content, 'Self-closing tag not expanded'
+    assert '<mirrorOf>central</mirrorOf>' in content
+
+@test('configure-maven-settings: setup-java server credentials survive modification')
+def _():
+    import textwrap
+    settings = textwrap.dedent('''\
+        <?xml version="1.0" encoding="UTF-8"?>
+        <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+          <servers>
+            <server>
+              <id>github</id>
+              <username>${env.GITHUB_ACTOR}</username>
+              <password>${env.GITHUB_TOKEN}</password>
+            </server>
+          </servers>
+        </settings>''')
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False) as f:
+        f.write(settings)
+        f.flush()
+        result = subprocess.run(
+            ['python3', CONFIGURE_MAVEN_SETTINGS, f.name,
+             '--mirror-url', 'https://mirror.example.com',
+             '--proxy-url', 'https://proxy.example.com'],
+            capture_output=True, text=True
+        )
+        content = open(f.name).read()
+        os.unlink(f.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    assert 'ns0:' not in content
+    assert '${env.GITHUB_ACTOR}' in content
+    assert '${env.GITHUB_TOKEN}' in content
+    assert 'xsi:schemaLocation' in content, 'Schema location attribute lost'
 
 
 # ── Phase batching tests ─────────────────────────────────────────
