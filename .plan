@@ -13,3 +13,9 @@ flyway-next-v: none
 
 ## Queue
 - [ ] mdproctor/overunity#90 — Maven mirror pre-seed from GitHub Actions
+- [ ] mdproctor/overunity#89 — Wire prime-cache.sh into reactor.yml warm-cache job (XS/Low)
+- [ ] mdproctor/overunity#7 — casehub names in package.json files (XS/Low)
+- [ ] mdproctor/overunity#86 — Maven mirror edge-cache default + R2 upgrade path (S/Med)
+- [ ] mdproctor/overunity#29 — Event log upgrade filtering grouping color-coding (S/Low)
+- [ ] mdproctor/overunity#88 — Website position as single-repo best practice (S/Med)
+- [ ] mdproctor/overunity#84 — Evaluate casehub pages-viz for dashboard charting (S/Med)
