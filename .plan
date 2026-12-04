@@ -1,14 +1,15 @@
 # Work Plan — overunity
 
 ## State
-branch:
+branch: issue-090-maven-mirror-preseed-google-fallback
 state: idle
-project-sha:
-date:
+project-sha: 
+date: 
 issue-repo: mdproctor/overunity
-covers:
-design-repo:
-design-section-hashes:
+covers: 
+design-repo: 
+design-section-hashes: 
 flyway-next-v: none
 
 ## Queue
+- [ ] mdproctor/overunity#90 — Maven mirror pre-seed from GitHub Actions
