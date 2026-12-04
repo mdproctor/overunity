@@ -63,11 +63,11 @@
       <div class="hero-card-grid">
         <div class="hero-card">
           <div class="hero-card-header"><span class="hero-card-icon">&#128200;</span><h3 class="hero-card-title">Full Visibility<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Free Live Dashboard</span></h3></div>
-          <p>Your own CI dashboard &mdash; build health, test counts, timing, trends. One repo gets the same dashboard as a 30-repo pipeline. Zero cost.</p>
+          <p>Your own CI dashboard &mdash; build health, test counts, timing, trends. Same dashboard for a single repo or a complex multi-level pipeline. Zero cost.</p>
         </div>
         <div class="hero-card">
           <div class="hero-card-header"><span class="hero-card-icon">&#9881;</span><h3 class="hero-card-title">Fast Builds<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Parallel Pipelines</span></h3></div>
-          <p>Single repo? One level, full features. Multiple repos? Dependency-aware levels build in parallel. Scales from simple to complex.</p>
+          <p>One repo builds in a single level with full features. Add repos and overunity orders them into dependency-aware levels &mdash; parallel execution across runners, artifact flow between stages.</p>
         </div>
         <div class="hero-card">
           <div class="hero-card-header"><span class="hero-card-icon">&#128268;</span><h3 class="hero-card-title">Your Stack<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Plugin Architecture</span></h3></div>
@@ -90,7 +90,7 @@
         </div>
         <div class="hero-card">
           <div class="hero-card-header"><span class="hero-card-icon">&#128221;</span><h3 class="hero-card-title">Instant Setup<span class="hero-card-sep">:</span><span class="hero-card-subtitle">Two Files</span></h3></div>
-          <p>One workflow file, one config file, push. Full CI platform for a single repo. Add a pipeline file when you need multiple.</p>
+          <p>One workflow file, one config file, push. Full CI platform for a single repo. Add a pipeline file to orchestrate complex dependency graphs.</p>
         </div>
       </div>
     </div>
@@ -100,7 +100,7 @@
 <!-- DASHBOARD SCREENSHOT -->
 <section id="dashboard-preview">
   <h2><span class="accent">//</span> Live Dashboard</h2>
-  <p class="section-subtitle" style="max-width: none;">Real-time build visualization for any project &mdash; health scoring, test counts, timing, self-healing stats. Same dashboard whether you have one repo or thirty.</p>
+  <p class="section-subtitle" style="max-width: none;">Real-time build visualization &mdash; health scoring, test counts, timing, self-healing stats. From a single repo to a 30-repo, 8-level pipeline.</p>
   <div style="border: 1px solid #30363d; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,0.4);">
     <img src="screenshots/dashboard-full.png" alt="Overunity CI Dashboard — real-time pipeline visualization with build history and health scoring" style="width: 100%; display: block;">
   </div>
@@ -127,7 +127,7 @@
     <div class="step">
       <div class="step-number">03 &mdash; SCALE</div>
       <h3>Add more repos</h3>
-      <p>When you outgrow one repo, add a pipeline.yaml to define dependency levels. Repos at the same level build in parallel. Same dashboard, same self-healing &mdash; more repos.</p>
+      <p>When you need a pipeline, add a pipeline.yaml. Define dependency levels, parallel execution groups, resume points. Overunity handles topological ordering, artifact flow, and cross-level coordination.</p>
       <pre><code><span style="color:#f0883e">levels:</span>
   - <span style="color:#f0883e">id:</span> L0
     <span style="color:#f0883e">stacks:</span> [[platform]]
