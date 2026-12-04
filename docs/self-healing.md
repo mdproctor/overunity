@@ -62,8 +62,9 @@ framework diagnoses the specific class and applies a targeted repair.
 
 ## Universal Healing Rules
 
-These rules apply to all build providers. They're implemented in
-`scripts/run-with-progress.sh`:
+These rules apply to all build providers. They are defined declaratively
+in `universal_healing_rules()` in `scripts/run-with-progress.sh`
+(see [Declarative Healing Rules](#declarative-healing-rules) below):
 
 ### Corrupt Archives
 
@@ -155,31 +156,150 @@ locked by another process
 
 **Repair:** Delete lock files from the cache directory.
 
-## Provider-Specific Healing
+### TLS / Certificate
 
-Providers contribute healing rules via the optional `provider_heal()`
-function. The orchestration layer calls it after universal healing
-classification:
+**Cause:** Expired or unreachable certificate authority, stale CA bundle.
 
-```bash
-if type -t provider_heal >/dev/null 2>&1; then
-    EXTRA=$(provider_heal "$HEAL_CLASSES" "$LOGFILE" "$CACHE_PATH" "$ARTIFACT_GROUP")
-fi
+**Detect:**
+```
+PKIX path
+SSLHandshakeException
+SSLException
+certificate verify failed
+unable to find valid certification
 ```
 
-`provider_heal` receives the universal heal classes and the build log,
-and returns extra classes on stdout. Diagnostic messages go to stderr.
+**Repair:** Clear cached SSL sessions (keytool if available).
 
-### Maven: Corrupt Jandex Indexes
+### Rate Limiting
 
-**Cause:** Parallel Maven builds (`-T 1C`) can write partial Jandex
-index files. Quarkus reads the truncated index and fails.
+**Cause:** Maven Central, npm registry, or other dependency source
+returns HTTP 429.
 
-**Detect:** `Corrupt Jandex` or `IllegalArgumentException.*jandex`
+**Detect:**
+```
+status code: 429
+Too Many Requests
+rate limit exceeded
+```
 
-**Repair:** Delete all `jandex.idx` files from the artifact cache.
+**Repair:** Clear resolution cache so the build tool retries.
 
-Handled by `scripts/providers/maven/provider.sh:provider_heal()`.
+### GitHub API Throttling
+
+**Cause:** Too many GitHub API calls from the workflow.
+
+**Detect:**
+```
+API rate limit exceeded
+GraphQL rate limit
+```
+
+**Repair:** None -- retry only.
+
+### Docker / Container
+
+**Cause:** Docker daemon issues, stale containers, image pull failures.
+
+**Detect:**
+```
+docker: Error
+OCI runtime
+Cannot connect to the Docker daemon
+error pulling image
+```
+
+**Repair:** Prune stopped containers and dangling images.
+
+### Runner Preemption
+
+**Cause:** GitHub Actions runner receives a shutdown signal mid-build.
+
+**Detect:**
+```
+The runner has received a shutdown signal
+Runner is shutting down
+```
+
+**Repair:** None -- detected and logged for telemetry only. GitHub
+re-queues automatically.
+
+### Git Corruption
+
+**Cause:** Partial checkout, interrupted clone, or corrupted pack files.
+
+**Detect:**
+```
+fatal: bad object
+index file corrupt
+broken link from
+unable to read tree
+```
+
+**Repair:** Delete `.git/index`, re-run `git checkout`.
+
+## Declarative Healing Rules
+
+Self-healing rules are declarative -- each rule is a line with four
+tab-separated fields:
+
+```
+class<TAB>pattern<TAB>remedy<TAB>description
+```
+
+- **class**: error classification (e.g., `corrupt_jar`, `network`)
+- **pattern**: extended grep pattern to match in build output (empty = class-reactive)
+- **remedy**: shell function name to call for repair (empty = detect-only)
+- **description**: human-readable description
+
+**Universal rules** are defined in `universal_healing_rules()` in
+`run-with-progress.sh`. **Provider-specific rules** are defined in
+`provider_healing_rules()` in the provider's `provider.sh`.
+
+### Two-Phase Evaluation
+
+The healing engine uses a two-phase evaluation loop:
+
+1. **Pattern matching**: scan all rules, match patterns against the
+   build log, accumulate activated classes
+2. **Remedy collection**: sweep all rules for class-reactive remedies
+   (rules with empty patterns that contribute repair functions when
+   their class is activated), execute each unique remedy once
+
+This allows provider-specific rules to contribute additional remedies
+when a universal rule activates their class. For example, the Maven
+provider adds a class-reactive rule for `cdn_resolution` that clears
+`.lastUpdated` marker files -- this fires whenever the universal
+`cdn_resolution` pattern matches.
+
+### Provider Healing Rules
+
+Providers contribute rules via the optional `provider_healing_rules()`
+function. Each line follows the same tab-separated format.
+
+```bash
+# Example: Maven provider adds Jandex corruption detection
+provider_healing_rules() {
+  printf 'corrupt_jandex\tCorrupt Jandex|IllegalArgumentException.*jandex\tdelete_jandex_indexes\tDelete corrupt Jandex index files\n'
+  printf 'cdn_resolution\t\tclear_last_updated\tClear .lastUpdated markers (class-reactive)\n'
+}
+```
+
+Empty pattern = class-reactive rule. It contributes its remedy whenever
+the class is activated by another rule (universal or provider).
+
+## Heal Telemetry
+
+Every healing attempt emits structured log markers for downstream
+analytics:
+
+- `[HEAL_EVENT]` -- per-class record with error class, pattern matched,
+  remedy function, detection/repair timing
+- `[HEAL_ATTEMPT]` -- retry outcome record with classes and result
+
+These markers are parsed by `assemble-storage-payload.py` and stored
+via the storage backend. The dashboard's self-healing effectiveness
+panel displays success rates per error class.
 
 ## Self-Healing Resume
 
@@ -232,13 +352,16 @@ prevent infinite loops.
 
 ## Adding Healing Rules
 
-**Universal rules:** edit `scripts/run-with-progress.sh`:
+**Universal rules:** Add a new entry to `universal_healing_rules()` in
+`scripts/run-with-progress.sh`:
 
-1. Add a grep pattern to the infrastructure detection section
-2. Add the targeted repair (delete only what's broken)
-3. Document it in the self-healing registry comment at the top of the file
+```bash
+printf 'my_class\tmy_pattern\tmy_remedy_fn\tDescription of the rule\n'
+```
 
-**Provider-specific rules:** implement `provider_heal()` in your
-provider's `provider.sh`. The function receives the universal heal
-classes and the build log, and returns extra heal classes on stdout.
-See `scripts/providers/INTERFACE.md` for the contract.
+Then define the remedy function in the same file with signature
+`my_remedy_fn logfile cache_path artifact_group`.
+
+**Provider-specific rules:** Implement `provider_healing_rules()` in
+your provider's `provider.sh`. Return tab-separated rule lines on
+stdout. See `scripts/providers/INTERFACE.md` for the contract.

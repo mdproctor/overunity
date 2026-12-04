@@ -17,10 +17,13 @@ code. Caching them causes cross-repo contamination: repo A's CI-built
 SNAPSHOT leaks into repo B's dependency cache, producing builds that
 pass in CI but fail locally (or vice versa).
 
-### 3. Never cache metadata files
+### 3. Short-TTL metadata caching only
 
-`maven-metadata.xml` changes on every publish. Caching it means Maven
-doesn't discover new versions. Always resolve metadata from upstream.
+`maven-metadata.xml` changes on every publish. Long-lived caching means
+Maven doesn't discover new versions. The Maven mirror caches metadata
+for 5 minutes (`max-age=300`) — a compromise between freshness and
+rate-limit protection. CI-local caching (directory caching in
+`~/.m2/repository`) does not apply special metadata handling.
 
 ### 4. Verify after resolve
 
@@ -37,13 +40,13 @@ cache with its own lifecycle).
 
 ## Enforcement per layer
 
-| Rule | L1 (CI / reactor.yml) | L2 (Org proxy / R2) | L3 (Local / build-all.sh) |
+| Rule | L1 (CI / reactor.yml) | L2 (Maven mirror / R2) | L3 (Local / build-all.sh) |
 |------|---|---|---|
-| Releases permanent | actions/cache with POM-hash key | R2 stores permanently | ~/.m2 persists naturally |
-| No SNAPSHOTs | warm-cache strips project artifacts | Passthrough — no R2 store | -nsu prevents network resolution |
-| No metadata | N/A (directory caching) | Passthrough — no R2 store | N/A |
-| Verify after resolve | provider_validate_artifacts | Worker validates upstream response | validate-cache.sh --heal |
-| Strip own artifacts | warm-cache job step | Cache rules prevent entry | Not applicable — local uses own |
+| Releases permanent | actions/cache with POM-hash key | Edge cache 7d, R2 permanent (if enabled) | ~/.m2 persists naturally |
+| No SNAPSHOTs | warm-cache strips project artifacts | Passthrough — never cached (x-cache: PASS) | -nsu prevents network resolution |
+| Short-TTL metadata | N/A (directory caching) | maven-metadata.xml cached 5 minutes | N/A |
+| Verify after resolve | provider_validate_artifacts | Worker proxies upstream response code | validate-cache.sh --heal |
+| Strip own artifacts | warm-cache job step | N/A — mirror caches upstream Central only | Not applicable — local uses own |
 
 ## L1 Audit Findings
 
@@ -63,12 +66,12 @@ never evicted until POMs change.
 project's artifact group from the dependency cache before saving.
 Third-party SNAPSHOTs are not expected (all dependencies are releases).
 
-### Rule 3: Never cache metadata files — N/A
+### Rule 3: Short-TTL metadata caching — PASS
 
-Directory caching stores entire `~/.m2/repository`. Metadata files are
-cached but Maven re-resolves them on each warm run. Not a problem in
-practice because the warm-cache job runs `provider_warm_cache_repo`
-which forces fresh resolution.
+The Maven mirror caches `maven-metadata.xml` for 5 minutes. CI
+directory caching stores the entire `~/.m2/repository` including
+metadata files, but Maven re-resolves them on each warm run via
+`provider_warm_cache_repo`.
 
 ### Rule 4: Verify after resolve — PARTIAL
 
@@ -78,17 +81,14 @@ detects `corrupt_jar` failures and repairs. However, warm-cache itself
 does not validate after download — corrupt artifacts enter the cache
 and are caught only at build time.
 
-**Gap: Partial-save.** Finalize snapshot cache (line 1309) only saves
-when `build_ok == 'true'`. If 7/8 levels succeed, their artifacts are
-lost. Fix: save-snapshot-cache.sh with `should_save_snapshot()` allowing
-partial-success saves. (Task 2)
+**Gap (resolved):** Finalize snapshot cache previously only saved when
+`build_ok == 'true'`. Now `save-snapshot-cache.sh` implements
+`should_save_snapshot()` allowing partial-success saves.
 
 ### Rule 5: Strip own artifacts — PASS (with gap)
 
 Warm-cache strips project artifacts (line 303). Finalize merges
 per-level artifacts into snapshot cache (line 1284-1290).
 
-**Gap: Regression guard.** Artifact count is computed (line 1292) but
-never compared against a baseline. A save could overwrite a richer
-cache with fewer artifacts. Fix: save-snapshot-cache.sh compares
-before/after counts and skips save on decrease. (Task 2)
+**Gap (resolved):** `save-snapshot-cache.sh` now compares artifact count
+before/after and skips save on decrease (regression guard).

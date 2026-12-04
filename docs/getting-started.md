@@ -38,6 +38,8 @@ permissions:
   contents: write
   packages: read
   actions: write
+  pull-requests: write
+  checks: write
 
 jobs:
   build:
@@ -307,6 +309,25 @@ events:
     - name: failure-alert
       url: https://my-webhook.example.com
       filter: "*.failure"
+
+# Build history and analytics
+storage:
+  backend: turso
+  url: https://my-storage.workers.dev
+  token-secret: STORAGE_TOKEN
+
+# Counter — sparkline metrics for dashboard
+counter:
+  backend: upstash
+  url: https://my-counter.workers.dev
+  token-secret: COUNTER_TOKEN
+
+# CI health score — composite metric (uses storage data)
+health:
+  window: 7
+  thresholds:
+    green: 80
+    yellow: 60
 ```
 
 See [configuration.md](configuration.md) for the full reference.
@@ -322,6 +343,10 @@ See [configuration.md](configuration.md) for the full reference.
 | Live dashboard | Real-time build visualization with per-repo status, test counts, timing |
 | Artifact publishing | Verified-green snapshots to GitHub Pages or R2 |
 | Event system | Subscribe to build/phase events — webhook push or poll-based |
+| Build history | Turso or no-op — structured build data, flaky test tracking, healing stats |
+| Health score | Composite CI health metric from pass rate, healing, stability, flakiness |
+| PR annotations | Build results posted as PR comments with historical comparison |
+| Maven mirror | Caching proxy eliminates Maven Central 429 rate-limit errors |
 
 ## Build Modes
 
@@ -394,3 +419,4 @@ run against the same code that was compiled:
 - [Backends](backends.md) — dashboard, publish, and events
 - [Self-Healing](self-healing.md) — how automatic repair works
 - [Architecture](architecture.md) — how the system is built
+- [Cache Policy](cache-policy.md) — caching rules across all layers

@@ -74,6 +74,7 @@ permissions:
   contents: write
   packages: read
   actions: write
+  checks: write
 
 jobs:
   build:
@@ -251,7 +252,26 @@ events:
   subscribers:
     - name: failure-alert
       url: https://my-webhook.example.com
-      filter: &quot;*.failure&quot;</code></pre>
+      filter: &quot;*.failure&quot;
+
+# Build history and analytics
+storage:
+  backend: turso
+  url: https://my-storage.workers.dev
+  token-secret: STORAGE_TOKEN
+
+# CI health score (requires storage)
+health:
+  window: 7
+  thresholds:
+    green: 80
+    yellow: 60
+
+# Counter — sparkline metrics on the dashboard
+counter:
+  backend: upstash
+  url: https://my-counter.workers.dev
+  token-secret: COUNTER_TOKEN</code></pre>
 <p>See <a href="#configuration">configuration.md</a> for the full reference.</p>
 <h2 id="what-you-get">What You Get</h2>
 <table>
@@ -263,6 +283,12 @@ events:
   <tr><td>Live dashboard</td><td>Real-time build visualization with per-repo status, test counts, timing</td></tr>
   <tr><td>Artifact publishing</td><td>Verified-green snapshots to GitHub Pages or R2</td></tr>
   <tr><td>Event system</td><td>Subscribe to build/phase events — webhook push or poll-based</td></tr>
+  <tr><td>Build health score</td><td>Composite CI health metric from test pass rate, healing effectiveness, build stability</td></tr>
+  <tr><td>PR annotations</td><td>Enriched PR comments and GitHub Check Runs with test results, healing, and timing</td></tr>
+  <tr><td>Maven mirror</td><td>Caching proxy for Maven Central that eliminates 429 rate limiting in parallel builds</td></tr>
+  <tr><td>Test slicing</td><td>Auto-distribute slow repo tests across parallel runners for faster feedback</td></tr>
+  <tr><td>Build history</td><td>Full build analytics via Turso storage — flaky tests, healing stats, timing trends</td></tr>
+  <tr><td>Dashboard sparklines</td><td>Time-series metrics (build duration, test pass rate, flaky rate, health score) via counter backend</td></tr>
 </table>
 <h2 id="build-modes">Build Modes</h2>
 <table>
@@ -348,6 +374,16 @@ build:
   # Other providers: used for cache directory naming
   artifact-group: io/myorg
 
+  # Maven Central caching mirror URL.
+  # Configured as a &lt;mirror&gt; in settings.xml — intercepts all Central traffic.
+  # Default: https://maven-cache.overunity.workers.dev/
+  # Set to &quot;&quot; to disable.
+  maven-mirror: https://maven-cache.overunity.workers.dev/
+
+  # Artifacts to pre-warm in the mirror before parallel builds.
+  # Each path is relative to Maven Central (e.g. org/apache/maven/surefire/...).
+  mirror-prime: []
+
 # Path to the pipeline topology file (relative to repo root)
 pipeline: pipeline.yaml
 
@@ -401,6 +437,42 @@ events:
       url: https://slack-webhook-url
       filter: &quot;build.*&quot;
 
+# Build history and analytics
+storage:
+  # Backend implementation
+  # Options: turso | none
+  backend: turso
+
+  # Turso backend: shared Worker URL
+  url: https://my-storage.workers.dev
+
+  # Name of the GitHub Actions secret containing the write token
+  token-secret: STORAGE_TOKEN
+
+# Counter — lightweight time-series metrics
+counter:
+  # Backend implementation
+  # Options: upstash | none
+  backend: upstash
+
+  # Counter Worker URL
+  url: https://my-counter.workers.dev
+
+  # Name of the GitHub Actions secret containing the write token
+  token-secret: COUNTER_TOKEN
+
+# CI health score — composite metric
+health:
+  window: 7                  # days (default 7)
+  weights:
+    pass_rate: 0.4           # test pass rate
+    heal_effectiveness: 0.25 # self-healing success rate
+    time_stability: 0.2      # build duration consistency
+    flaky_rate: 0.15         # flaky test rate (inverted)
+  thresholds:
+    green: 80                # score &gt;= green shows green
+    yellow: 60               # score &gt;= yellow shows yellow
+
 # Per-repo overrides — exceptions to the defaults
 overrides:
   legacy-service:
@@ -423,6 +495,9 @@ overrides:
   <tr><td><code>extra-cache-path</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Additional directory to cache (e.g. native libraries)</td></tr>
   <tr><td><code>extra-cache-key</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Cache key prefix for the extra cache path</td></tr>
   <tr><td><code>extra-warm-commands</code></td><td>list</td><td><code>[]</code></td><td>Additional commands to run during warm-cache (project-specific plugin resolution)</td></tr>
+  <tr><td><code>maven-mirror</code></td><td>string</td><td><code>https://maven-cache.overunity.workers.dev/</code></td><td>URL of the Maven Central caching mirror. Configured as a <code>&lt;mirror&gt;</code> in settings.xml — intercepts all Central traffic including plugin resolution. Set to <code>&quot;&quot;</code> to disable.</td></tr>
+  <tr><td><code>maven-proxy</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>URL of the org Maven proxy (Cloudflare Worker). When set, Maven resolves through the proxy before Central. Configured as a repository, not a mirror.</td></tr>
+  <tr><td><code>mirror-prime</code></td><td>list</td><td><code>[]</code></td><td>Maven Central artifact paths to pre-warm in the mirror before parallel builds</td></tr>
 </table>
 <h3 id="pipeline"><code>pipeline</code></h3>
 <p><strong>Type:</strong> string <strong>Default:</strong> <code>pipeline.yaml</code></p>
@@ -433,6 +508,7 @@ overrides:
   <tr><td><code>backend</code></td><td>string</td><td><code>none</code></td><td>Backend: <code>cloudflare</code>, <code>github-pages</code>, <code>none</code></td></tr>
   <tr><td><code>url</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Worker URL (cloudflare backend)</td></tr>
   <tr><td><code>token-secret</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Secret name for write auth</td></tr>
+  <tr><td><code>debounce</code></td><td>integer</td><td><code>3</code></td><td>Seconds to defer <code>in_progress</code> dashboard writes. Fast phases (&lt;N seconds) skip the write entirely. Set to <code>0</code> to disable.</td></tr>
 </table>
 <h3 id="publish"><code>publish</code></h3>
 <table>
@@ -455,6 +531,31 @@ overrides:
   <tr><td><code>name</code></td><td>string</td><td>Display name for logging</td></tr>
   <tr><td><code>url</code></td><td>string</td><td>POST target URL</td></tr>
   <tr><td><code>filter</code></td><td>string</td><td>Event filter pattern (see <a href="#event-filter-patterns">backends.md</a>)</td></tr>
+</table>
+<h3 id="storage"><code>storage</code></h3>
+<table>
+  <tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr>
+  <tr><td><code>backend</code></td><td>string</td><td><code>none</code></td><td>Backend: <code>turso</code>, <code>none</code></td></tr>
+  <tr><td><code>url</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Shared Turso Worker URL</td></tr>
+  <tr><td><code>token-secret</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Secret name for write auth</td></tr>
+</table>
+<h3 id="counter"><code>counter</code></h3>
+<table>
+  <tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr>
+  <tr><td><code>backend</code></td><td>string</td><td><code>none</code></td><td>Backend: <code>upstash</code>, <code>none</code></td></tr>
+  <tr><td><code>url</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Counter Worker URL</td></tr>
+  <tr><td><code>token-secret</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Secret name for write auth</td></tr>
+</table>
+<h3 id="health"><code>health</code></h3>
+<table>
+  <tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr>
+  <tr><td><code>window</code></td><td>integer</td><td><code>7</code></td><td>Number of days for the health score window</td></tr>
+  <tr><td><code>weights.pass_rate</code></td><td>float</td><td><code>0.4</code></td><td>Weight for test pass rate component</td></tr>
+  <tr><td><code>weights.heal_effectiveness</code></td><td>float</td><td><code>0.25</code></td><td>Weight for self-healing success rate</td></tr>
+  <tr><td><code>weights.time_stability</code></td><td>float</td><td><code>0.2</code></td><td>Weight for build duration consistency</td></tr>
+  <tr><td><code>weights.flaky_rate</code></td><td>float</td><td><code>0.15</code></td><td>Weight for flaky test rate (inverted: 1 - rate)</td></tr>
+  <tr><td><code>thresholds.green</code></td><td>integer</td><td><code>80</code></td><td>Score at or above which the gauge shows green</td></tr>
+  <tr><td><code>thresholds.yellow</code></td><td>integer</td><td><code>60</code></td><td>Score at or above which the gauge shows yellow (below is red)</td></tr>
 </table>
 <h3 id="overrides"><code>overrides</code></h3>
 <p>Per-repo overrides. Keys are repo directory names. Values:</p>
@@ -487,8 +588,21 @@ overrides:
   <tr><td><code>OVERUNITY_EXTRA_CACHE_PATH</code></td><td><code>build.extra-cache-path</code></td></tr>
   <tr><td><code>OVERUNITY_EXTRA_CACHE_KEY</code></td><td><code>build.extra-cache-key</code></td></tr>
   <tr><td><code>OVERUNITY_EXTRA_WARM_COMMANDS</code></td><td><code>build.extra-warm-commands</code> (pipe-separated)</td></tr>
+  <tr><td><code>OVERUNITY_MAVEN_PROXY</code></td><td><code>build.maven-proxy</code></td></tr>
+  <tr><td><code>OVERUNITY_MAVEN_MIRROR</code></td><td><code>build.maven-mirror</code> (defaults to shared URL)</td></tr>
   <tr><td><code>OVERUNITY_EVENTS_BACKEND</code></td><td><code>events.backend</code></td></tr>
   <tr><td><code>OVERUNITY_EVENT_SUBSCRIBERS</code></td><td><code>events.subscribers</code> (JSON)</td></tr>
+  <tr><td><code>OVERUNITY_STORAGE_BACKEND</code></td><td><code>storage.backend</code></td></tr>
+  <tr><td><code>OVERUNITY_STORAGE_URL</code></td><td><code>storage.url</code></td></tr>
+  <tr><td><code>OVERUNITY_STORAGE_TOKEN_SECRET</code></td><td><code>storage.token-secret</code></td></tr>
+  <tr><td><code>OVERUNITY_COUNTER_BACKEND</code></td><td><code>counter.backend</code></td></tr>
+  <tr><td><code>OVERUNITY_COUNTER_URL</code></td><td><code>counter.url</code></td></tr>
+  <tr><td><code>OVERUNITY_COUNTER_TOKEN_SECRET</code></td><td><code>counter.token-secret</code></td></tr>
+  <tr><td><code>OVERUNITY_MIRROR_PRIME</code></td><td><code>build.mirror-prime</code> (space-separated)</td></tr>
+  <tr><td><code>OVERUNITY_PHASE_DEBOUNCE</code></td><td><code>dashboard.debounce</code></td></tr>
+  <tr><td><code>OVERUNITY_HEALTH_WINDOW</code></td><td><code>health.window</code></td></tr>
+  <tr><td><code>OVERUNITY_HEALTH_WEIGHTS</code></td><td><code>health.weights</code> (JSON)</td></tr>
+  <tr><td><code>OVERUNITY_HEALTH_THRESHOLDS</code></td><td><code>health.thresholds</code> (JSON)</td></tr>
 </table>
 <h2 id="caller-workflow-requirements">Caller Workflow Requirements</h2>
 <h3 id="permissions">Permissions</h3>
@@ -496,13 +610,18 @@ overrides:
 <pre><code>permissions:
   contents: write    # submodule pointer advance, publish
   packages: read     # package registry access
-  actions: write     # cancel/retry workflow runs</code></pre>
+  actions: write     # cancel/retry workflow runs
+  pull-requests: write  # PR annotations
+  checks: write      # check run creation</code></pre>
 <h3 id="secrets">Secrets</h3>
-<p>The reactor workflow declares two optional secrets:</p>
+<p>The reactor workflow declares these optional secrets:</p>
 <table>
   <tr><th>Secret</th><th>Purpose</th><th>Mapping</th></tr>
   <tr><td><code>DASHBOARD_TOKEN</code></td><td>Write auth for the dashboard backend</td><td>Map from your secret name: <code>DASHBOARD_TOKEN: ${{ secrets.CI_DASHBOARD_TOKEN }}</code></td></tr>
   <tr><td><code>GH_PAT</code></td><td>PAT for cross-repo operations</td><td>Map from your secret name: <code>GH_PAT: ${{ secrets.GH_PAT }}</code></td></tr>
+  <tr><td><code>STORAGE_TOKEN</code></td><td>Write auth for the storage backend</td><td>Only needed if <code>storage.backend</code> is set</td></tr>
+  <tr><td><code>COUNTER_TOKEN</code></td><td>Write auth for the counter backend</td><td>Only needed if <code>counter.backend</code> is set</td></tr>
+  <tr><td><code>MAVEN_PROXY_TOKEN</code></td><td>Auth for the org Maven proxy</td><td>Only needed if <code>build.maven-proxy</code> is set</td></tr>
 </table>
 <p>If using <code>secrets: inherit</code>, the caller&#x27;s secrets are passed through directly. The reactor reads <code>secrets.DASHBOARD_TOKEN</code> and <code>secrets.GH_PAT</code>. If your secrets have different names, map them explicitly:</p>
 <pre><code>jobs:
@@ -527,7 +646,55 @@ overrides:
   <tr><td><code>if_running</code></td><td>choice</td><td><code>abort</code></td><td><code>abort</code> / <code>cancel_existing</code></td></tr>
   <tr><td><code>source_run_id</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Run ID of a compile build to test against (<code>build_mode=test</code>)</td></tr>
   <tr><td><code>retry_count</code></td><td>number</td><td><code>0</code></td><td>Auto-retry counter (internal)</td></tr>
+  <tr><td><code>pr_number</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>PR number for annotations (auto-detected from PR triggers)</td></tr>
 </table>
+<h2 id="otel-semantic-conventions">OTel Semantic Conventions</h2>
+<p>Overunity automatically enriches all events, dashboard payloads, and storage payloads with <a href="https://opentelemetry.io/docs/specs/semconv/cicd/">OpenTelemetry CI/CD semantic convention</a> attributes (v1.27+). No configuration needed — this is always on.</p>
+<h3 id="attributes-added">Attributes added</h3>
+<p>Events and dashboard data include OTel-compatible attributes as flat dotted keys alongside existing fields. Existing fields are unchanged.</p>
+<p><strong>Resource attributes</strong> (every event and payload):</p>
+<ul>
+  <li><code>cicd.pipeline.name</code> — from <code>GITHUB_WORKFLOW</code></li>
+  <li><code>cicd.pipeline.run.id</code> — from <code>GITHUB_RUN_ID</code></li>
+  <li><code>vcs.repository.url.full</code> — from <code>GITHUB_SERVER_URL/GITHUB_REPOSITORY</code></li>
+  <li><code>vcs.ref.head.revision</code> — from <code>GITHUB_SHA</code></li>
+  <li><code>vcs.ref.head.name</code> — from <code>GITHUB_REF_NAME</code></li>
+</ul>
+<p><strong>Task-level attributes</strong> (phase events):</p>
+<ul>
+  <li><code>cicd.pipeline.task.run.result</code> — <code>success</code>, <code>failure</code>, <code>error</code>, or <code>timeout</code></li>
+  <li><code>cicd.pipeline.task.type</code> — <code>build</code> or <code>test</code></li>
+  <li><code>cicd.pipeline.task.name</code> — phase name</li>
+  <li><code>overunity.failure.class</code> — Overunity-specific classification (failures only)</li>
+</ul>
+<p><strong>Build-level attributes</strong> (build events and storage):</p>
+<ul>
+  <li><code>cicd.pipeline.result</code> — <code>success</code>, <code>failure</code>, or <code>cancellation</code></li>
+  <li><code>cicd.pipeline.run.url.full</code> — full GitHub Actions run URL</li>
+</ul>
+<h3 id="mapping">Mapping</h3>
+<table>
+  <tr><th>Overunity failure_class</th><th><code>cicd.pipeline.task.run.result</code></th></tr>
+  <tr><td><code>code_failure</code></td><td><code>failure</code></td></tr>
+  <tr><td><code>test_failure</code></td><td><code>failure</code></td></tr>
+  <tr><td><code>infra_failure</code></td><td><code>error</code></td></tr>
+  <tr><td><code>infra_healed</code></td><td><code>error</code></td></tr>
+  <tr><td><code>stale_cache</code></td><td><code>error</code></td></tr>
+  <tr><td><code>timeout</code></td><td><code>timeout</code></td></tr>
+  <tr><td><code>unknown</code></td><td><code>failure</code></td></tr>
+</table>
+<h3 id="consuming-otel-attributes">Consuming OTel attributes</h3>
+<p>Use any OTel-compatible backend (Grafana, Datadog, Elastic) to query events by standard CI/CD attributes. Example webhook payload:</p>
+<pre><code>{
+  &quot;type&quot;: &quot;phase.failure&quot;,
+  &quot;phase&quot;: &quot;engine&quot;,
+  &quot;run_id&quot;: 123,
+  &quot;cicd.pipeline.task.run.result&quot;: &quot;failure&quot;,
+  &quot;cicd.pipeline.task.type&quot;: &quot;test&quot;,
+  &quot;overunity.failure.class&quot;: &quot;test_failure&quot;,
+  &quot;cicd.pipeline.name&quot;: &quot;CI&quot;,
+  &quot;vcs.repository.url.full&quot;: &quot;https://github.com/myorg/myrepo&quot;
+}</code></pre>
 
 <h1 id="pipeline-format">Pipeline Format</h1>
 <p>The pipeline topology file (<code>pipeline.yaml</code>) is the single source of truth for your build order. It defines which repos exist, their dependency relationships, and how they parallelize.</p>
@@ -710,7 +877,7 @@ overrides:
 <pre><code>source &quot;.overunity/scripts/providers/${BUILD_PROVIDER}/provider.sh&quot;</code></pre>
 <p>The build logic for each level job is in <code>scripts/build-level.sh</code>, which sources the provider, calls its functions for setup/build/validate, and delegates to <code>run-with-progress.sh</code> for self-healing wrapping.</p>
 <h2 id="provider-interface">Provider Interface</h2>
-<p>Every provider must implement these 19 functions:</p>
+<p>Every provider must implement these 20 functions:</p>
 <table>
   <tr><th>Function</th><th>Args</th><th>Returns</th><th>Purpose</th></tr>
   <tr><td><code>provider_build_cmd</code></td><td><code>repo</code> <code>build_file</code></td><td>Command string</td><td>Build command for one repo (must use build_file)</td></tr>
@@ -733,11 +900,15 @@ overrides:
   <tr><td><code>provider_publish_artifacts</code></td><td><code>artifact_dir artifact_group</code></td><td>`key\</td><td>path` lines</td><td>List publishable files with format-appropriate keys</td></tr>
   <tr><td><code>provider_publish_metadata</code></td><td><code>artifact_dir artifact_group</code></td><td>`key\</td><td>path` lines</td><td>Generate and list format-specific metadata files</td></tr>
 </table>
-<p>Two additional functions are optional:</p>
+<p>Six additional functions are optional:</p>
 <table>
   <tr><th>Function</th><th>Args</th><th>Returns</th><th>Purpose</th></tr>
-  <tr><td><code>provider_heal</code></td><td><code>classes logfile cache_path artifact_group</code></td><td>Extra heal classes (stdout)</td><td>Provider-specific self-healing</td></tr>
+  <tr><td><code>provider_healing_rules</code></td><td>--</td><td>TSV lines (stdout)</td><td>Declarative healing rules: <code>class\tpattern\tremedy\tdescription</code></td></tr>
   <tr><td><code>provider_parse_stats</code></td><td><code>logfile</code></td><td>JSON string</td><td>Parse build log for provider-specific stats</td></tr>
+  <tr><td><code>provider_discover_modules</code></td><td><code>repo_dir</code></td><td>Module dirs (stdout, one per line)</td><td>List module directories from the repo&#x27;s root build file</td></tr>
+  <tr><td><code>provider_module_graph</code></td><td><code>repo_dir group_id</code></td><td><code>dir\tdep1,dep2</code> lines (stdout)</td><td>Intra-project dependency graph using directory names</td></tr>
+  <tr><td><code>provider_generate_slice_file</code></td><td><code>artifact_id name modules_file repo_dir group_id</code></td><td>Build file content (stdout)</td><td>Generate an aggregator build file for a test slice</td></tr>
+  <tr><td><code>provider_verify_artifacts</code></td><td><code>repo cache_path artifact_group</code></td><td>`VERIFIED\</td><td>MISSING\</td><td>CORRUPT name` lines</td><td>Verify prior-level artifacts. Exit 0=ok, 1=corrupt, 2=missing</td></tr>
 </table>
 <h2 id="provider-lifecycle">Provider Lifecycle</h2>
 <p>Each build job runs these phases, calling provider functions at each step:</p>
@@ -755,7 +926,7 @@ validate:            provider_validate_artifacts
                           │
 heal (on failure):   provider_code_failure_patterns (classify)
                      provider_test_failure_patterns (classify)
-                     provider_heal (provider-specific repair)
+                     provider_healing_rules (declarative rules)
                           │
 publish:             provider_publish_artifacts (enumerate)
                      provider_publish_metadata (generate indexes)</code></pre>
@@ -852,7 +1023,7 @@ publish:             provider_publish_artifacts (enumerate)
   <tr><td><code>OVERUNITY_CUSTOM_ARTIFACT_PATHS</code></td><td><code>{repo}/build</code></td><td>Artifact directories</td></tr>
 </table>
 <h2 id="writing-a-new-provider">Writing a New Provider</h2>
-<p>Create <code>scripts/providers/&lt;name&gt;/provider.sh</code> and implement all 19 required functions. Use an existing provider as a template. The 2 optional functions (<code>provider_heal</code>, <code>provider_parse_stats</code>) add provider-specific self-healing and build log parsing.</p>
+<p>Create <code>scripts/providers/&lt;name&gt;/provider.sh</code> and implement all required functions. Use an existing provider as a template. The 6 optional functions (<code>provider_healing_rules</code>, <code>provider_parse_stats</code>, <code>provider_discover_modules</code>, <code>provider_module_graph</code>, <code>provider_generate_slice_file</code>, <code>provider_verify_artifacts</code>) add declarative self-healing rules, build log parsing, test slicing, and artifact verification.</p>
 <p>Example — a Bazel provider:</p>
 <pre><code>#!/usr/bin/env bash
 # Bazel build provider for overunity.
@@ -921,7 +1092,7 @@ provider_warm_cache_repo() {
 <p>Then set <code>build.provider: bazel</code> in <code>overunity.yaml</code>. No changes to the orchestration layer needed.</p>
 
 <h1 id="backends">Backends</h1>
-<p>Overunity has three backend extension points beyond the build provider: dashboard, publish, and events. Each is a folder under <code>scripts/backends/</code> with a <code>backend.sh</code> implementing shell functions.</p>
+<p>Overunity has six backend extension points beyond the build provider: dashboard, publish, events, storage, counter, and cache. Each is a folder under <code>scripts/backends/</code> with a <code>backend.sh</code> implementing shell functions.</p>
 <h2 id="dashboard-backends">Dashboard Backends</h2>
 <p>The dashboard stores build progress data: which phases are running, which passed, test counts, timing, and build history.</p>
 <h3 id="what-it-stores">What It Stores</h3>
@@ -947,6 +1118,7 @@ provider_warm_cache_repo() {
   <tr><td><code>dashboard_write_progress</code></td><td><code>json_body</code></td><td>—</td><td>Update full progress JSON</td></tr>
   <tr><td><code>dashboard_read_phase</code></td><td><code>phase_key</code></td><td>JSON to stdout</td><td>Fetch a single phase file</td></tr>
   <tr><td><code>dashboard_write_phase</code></td><td><code>phase_key json_body</code></td><td>—</td><td>Update a single phase file</td></tr>
+  <tr><td><code>dashboard_write_phases</code></td><td><code>json_body</code></td><td>—</td><td>Batch update multiple phases in one request</td></tr>
   <tr><td><code>dashboard_write_init</code></td><td><code>json_body</code></td><td>—</td><td>Write init payload (establishes ownership)</td></tr>
 </table>
 <h3 id="cloudflare-backend">Cloudflare Backend</h3>
@@ -970,6 +1142,9 @@ npm install
 #   npx wrangler kv namespace create &quot;DASHBOARD&quot;
 #   Copy the ID into wrangler.toml
 
+# Create the R2 bucket for build history:
+#   npx wrangler r2 bucket create &quot;overunity-dashboard-history&quot;
+
 # Deploy
 npx wrangler deploy
 
@@ -984,35 +1159,32 @@ npx wrangler secret put GITHUB_REPO
 <h4 id="free-tier-techniques">Free-Tier Techniques</h4>
 <p>The Cloudflare free tier has strict limits. These techniques keep overunity within them, even with 10 builds per day:</p>
 <p><strong>1. No deletes</strong></p>
-<p>The DELETE endpoint was removed entirely. With write-time merge, there are no separate phase KV keys to clean up — all phase data lives in <code>current</code>. The only KV keys are <code>current</code> and <code>history</code>, both overwritten on each build.</p>
-<p><strong>2. Write-time phase merge</strong></p>
-<p>Phase updates merge directly into <code>current</code> on PUT. Each <code>phase-*</code> request reads <code>current</code>, finds the matching phase, applies the update, and writes back — a single KV operation:</p>
-<pre><code>// Write-time merge: phase updates merge into current immediately.
-if (key.startsWith(&#x27;phase-&#x27;) &amp;&amp; body) {
-    const phase = JSON.parse(body);
-    const raw = await env.KV.get(&#x27;current&#x27;);
-    const current = JSON.parse(raw);
-    const match = current.phases.find(
-      pp =&gt; pp.name.toLowerCase() === phase.name.toLowerCase()
-    );
-    if (match) {
-        Object.assign(match, { ...phase, name: match.name });
-        await env.KV.put(&#x27;current&#x27;, JSON.stringify(current));
-    }
+<p>The DELETE endpoint was removed entirely. With write-time merge, there are no separate phase KV keys to clean up — all phase data lives in <code>current</code>. The only KV key is <code>current</code>, overwritten on each build. Build history is stored in R2 (1M writes/month free vs KV&#x27;s 1,000/day).</p>
+<p><strong>2. Cache-first phase writes</strong></p>
+<p>Phase updates write to the Cache API on every transition (dashboard stays responsive) and flush to KV only at checkpoint intervals (every 5th transition). An internal cache key (<code>/_/current</code>, 1h TTL) maintains write-side consistency between checkpoints:</p>
+<pre><code>// Read from internal cache first, fall back to KV
+const current = await readCurrentState(url, env);
+const transitionCount = mergePhase(current, phase);
+
+await cacheCurrentState(url, current);                        // always
+if (shouldCheckpoint(current, transitionCount)) {
+    await env.KV.put(&#x27;current&#x27;, JSON.stringify(current));     // every 5th
 }</code></pre>
-<p>No separate phase KV keys to merge on read, no phase files to expire. Events are appended in the same write (see below).</p>
-<p><strong>3. Worker-side response caching</strong></p>
-<p>Dashboard users polling every 10 seconds would exhaust the 100,000 read/day limit. The Worker caches GET responses for 15 seconds using Cloudflare&#x27;s Cache API:</p>
+<p>If the internal cache is evicted between checkpoints, the dashboard falls back to stale KV data temporarily — an acceptable trade-off for 4x fewer KV writes.</p>
+<p><strong>3. Client-side phase batching</strong></p>
+<p>The <code>/phases</code> endpoint accepts a JSON array of phase updates and merges them in a single Worker invocation. <code>build-level.sh</code> defers completion updates to temp files and flushes them as a batch via an EXIT trap.</p>
+<p>A level with 5 repos produces 1 Worker invocation instead of 5. Checkpoint count drops from up to N to at most 1 per batch.</p>
+<p><strong>4. Worker-side response caching</strong></p>
+<p>Dashboard users polling every 10 seconds would exhaust the 100,000 read/day limit. The Worker populates the dashboard cache (<code>/progress</code>, 25s TTL) on every phase transition using the Cache API. GET requests hit the cache first; on miss they fall back to KV:</p>
 <pre><code>// GET: check cache first
 const cached = await cache.match(cacheKey);
 if (cached) return cached;
-// ... read from KV, build response ...
-await cache.put(cacheKey, response.clone());
+// ... read from KV, build response, populate cache ...
 
-// PUT: invalidate cache
-await cache.delete(new Request(progressUrl));</code></pre>
-<p>Most dashboard polls hit the cache (zero KV reads). KV is only read after a PUT — which happens once per phase transition.</p>
-<p><strong>4. Run ID ownership enforcement</strong></p>
+// PUT (phase handler): populate cache instead of invalidating
+await refreshDashboardCache(url, env, current);</code></pre>
+<p>Most dashboard polls hit the cache (zero KV reads). Cache is populated on writes, not invalidated — the dashboard sees fresh data immediately.</p>
+<p><strong>5. Run ID ownership enforcement</strong></p>
 <p>When a new build starts, the old build&#x27;s in-flight requests could corrupt the new build&#x27;s data. The Worker enforces ownership via the <code>X-Run-Id</code> header:</p>
 <pre><code>if (runId &amp;&amp; !isInit) {
     const ownerRunId = p?.current?.run_id;
@@ -1021,12 +1193,12 @@ await cache.delete(new Request(progressUrl));</code></pre>
     }
 }</code></pre>
 <p>Init writes (<code>X-Init: true</code>) always succeed and establish a new owner.</p>
-<p><strong>5. Batch init payload</strong></p>
+<p><strong>6. Batch init payload</strong></p>
 <p>Initializing 32 phases as individual writes would use 32 of the 1,000 daily write limit. Instead, <code>init-dashboard.py</code> builds the entire progress object as one JSON blob — single PUT:</p>
 <pre><code>python3 scripts/init-dashboard.py --run-id ... &gt; /tmp/init.json
 curl -X PUT &quot;$WORKER_URL/progress&quot; -d @/tmp/init.json</code></pre>
 <p>One write instead of 32. History archival, phase creation, and old-build cleanup all happen in this single PUT.</p>
-<p><strong>6. Embedded event log</strong></p>
+<p><strong>7. Embedded event log</strong></p>
 <p>Events are embedded directly in the <code>current</code> progress object as <code>current.events[]</code> — not stored in a separate KV key. When a phase transition is written, the Worker appends an event to the array in the same KV write:</p>
 <pre><code>// Write-time merge: phase update + event in one KV PUT
 if (phase.status &amp;&amp; phase.status !== prevStatus) {
@@ -1043,16 +1215,16 @@ if (phase.status &amp;&amp; phase.status !== prevStatus) {
 }</code></pre>
 <p>Zero extra KV writes for events. The <code>/events</code> endpoint reads from <code>current.events</code> with filter matching. Capped at 200 entries.</p>
 <h4 id="daily-budget">Daily Budget</h4>
-<p>With write-time merge, events are embedded in phase writes — zero extra KV operations for events.</p>
+<p>With cache-first writes, phase transitions write to the Cache API on every update and flush to KV only every 5th transition. Events are embedded in the same write — zero extra KV operations. Client-side phase batching further reduces checkpoint count — N completions in one batch produce at most 1 checkpoint instead of N.</p>
 <table>
   <tr><th>Operation</th><th>Per build</th><th>Builds/day</th><th>Daily total</th></tr>
-  <tr><td>Init PUT (current + history)</td><td>2</td><td>10</td><td>20 writes</td></tr>
-  <tr><td>Phase updates (merged into current)</td><td>~72</td><td>10</td><td>720 writes</td></tr>
-  <tr><td>Finalize (build completion event)</td><td>2</td><td>10</td><td>20 writes</td></tr>
-  <tr><td><strong>Total writes</strong></td><td><strong>~76</strong></td><td></td><td><strong>~760 (76% of limit)</strong></td></tr>
+  <tr><td>Init PUT (current)</td><td>1</td><td>10</td><td>10 writes</td></tr>
+  <tr><td>Phase checkpoints (every 5th transition)</td><td>~7</td><td>10</td><td>70 writes</td></tr>
+  <tr><td>Finalize (current to KV + history to R2)</td><td>1</td><td>10</td><td>10 writes</td></tr>
+  <tr><td><strong>Total KV writes</strong></td><td><strong>~9</strong></td><td></td><td><strong>~90 (9% of limit)</strong></td></tr>
   <tr><td>Cache-hit GETs</td><td>—</td><td>—</td><td>~0 KV reads</td></tr>
-  <tr><td>Cache-miss GETs</td><td>~76</td><td>10</td><td>~760 reads</td></tr>
-  <tr><td><strong>Total reads</strong></td><td></td><td></td><td><strong>~760 (0.76% of limit)</strong></td></tr>
+  <tr><td>Cache-miss GETs (after eviction)</td><td>~10</td><td>10</td><td>~100 reads</td></tr>
+  <tr><td><strong>Total reads</strong></td><td></td><td></td><td><strong>~100 (0.1% of limit)</strong></td></tr>
   <tr><td><strong>Deletes</strong></td><td></td><td></td><td><strong>0</strong></td></tr>
 </table>
 <h3 id="github-pages-backend">GitHub Pages Backend</h3>
@@ -1183,6 +1355,7 @@ build.success,*.failure    — green builds OR any failure</code></pre>
   &quot;tests_run&quot;: 7084,
   &quot;tests_failed&quot;: 2
 }</code></pre>
+<p>Webhooks are signed with HMAC-SHA256 when a signing secret is configured. The signature is sent in the <code>X-Webhook-Signature: sha256=&lt;hex&gt;</code> header. Subscribers can verify the payload authenticity by computing the HMAC of the request body with the shared secret.</p>
 <h3 id="github-artifacts-backend">GitHub Artifacts Backend</h3>
 <p><strong>Location:</strong> <code>scripts/backends/events/github-artifacts/</code></p>
 <p>Zero-infrastructure alternative. Events are appended to a JSON file (<code>/tmp/overunity-events.json</code>) during the build, uploaded as a GitHub Actions artifact. Watchers download and parse it.</p>
@@ -1214,19 +1387,173 @@ bash scripts/watch-events.sh &quot;*.failure&quot; --poll=15</code></pre>
   <li>Set <code>events.backend: &lt;name&gt;</code> in overunity.yaml</li>
 </ol>
 <p>A backend can implement both emit and query (like <code>github-artifacts</code>), only emit (like <code>webhook</code>), or only query (like <code>cloudflare-kv</code> where emission happens server-side).</p>
+<h2 id="storage-backends">Storage Backends</h2>
+<p>Storage persists build intelligence for historical analytics: build history, failed/flaky test tracking, and healing effectiveness. While the dashboard stores current state (what&#x27;s happening now), storage stores history (what happened over time).</p>
+<p>Storage is independent of the dashboard — you can use Turso storage with any dashboard backend (or none at all).</p>
+<h3 id="what-it-stores">What It Stores</h3>
+<p>The storage backend receives a complete build payload at finalize:</p>
+<pre><code>{
+  &quot;run_id&quot;: 12345,
+  &quot;repo&quot;: &quot;myorg/myrepo&quot;,
+  &quot;commit&quot;: &quot;abc1234&quot;,
+  &quot;conclusion&quot;: &quot;success&quot;,
+  &quot;phases&quot;: [
+    {&quot;name&quot;: &quot;platform&quot;, &quot;status&quot;: &quot;success&quot;, &quot;tests_run&quot;: 500,
+     &quot;failed_tests&quot;: [], &quot;flaky_tests&quot;: []}
+  ],
+  &quot;heal_events&quot;: [
+    {&quot;phase&quot;: &quot;engine&quot;, &quot;class&quot;: &quot;corrupt_jar&quot;, &quot;result&quot;: &quot;repaired&quot;}
+  ]
+}</code></pre>
+<h3 id="interface">Interface</h3>
+<table>
+  <tr><th>Function</th><th>Args</th><th>Returns</th><th>Purpose</th></tr>
+  <tr><td><code>storage_flush</code></td><td><code>build_data_json</code></td><td>—</td><td>Persist complete build payload</td></tr>
+  <tr><td><code>storage_query_builds</code></td><td><code>since limit</code></td><td>JSON array to stdout</td><td>Historical build list</td></tr>
+  <tr><td><code>storage_query_flaky_tests</code></td><td><code>window_days</code></td><td>JSON array to stdout</td><td>Flaky test rankings</td></tr>
+  <tr><td><code>storage_query_heal_stats</code></td><td><code>window_days</code></td><td>JSON array to stdout</td><td>Healing effectiveness</td></tr>
+  <tr><td><code>storage_query_health_score</code></td><td><code>window_days [weights_json]</code></td><td>JSON to stdout</td><td>Composite health score with components</td></tr>
+</table>
+<h3 id="turso-backend">Turso Backend</h3>
+<p><strong>Location:</strong> <code>scripts/backends/storage/turso/</code> <strong>Infrastructure:</strong> Shared Cloudflare Worker in <code>scripts/backends/turso/worker/</code></p>
+<p>The Turso backend stores build data in a Turso SQLite database via a Cloudflare Worker proxy. The Worker handles schema creation, batch inserts, and query execution. Shell functions are curl wrappers (~5 lines each).</p>
+<p>The Worker lives at <code>backends/turso/worker/</code> (not inside <code>storage/turso/</code>) because it&#x27;s shared infrastructure — a future Turso dashboard backend will add routes to the same Worker.</p>
+<h4 id="deploying-the-turso-worker">Deploying the Turso Worker</h4>
+<pre><code>cd scripts/backends/turso/worker
+
+npm install
+
+# Create Turso database
+turso db create overunity-storage
+# Get the URL: turso db show overunity-storage --url
+
+# Edit wrangler.toml — set TURSO_URL
+
+npx wrangler deploy
+
+# Set secrets
+npx wrangler secret put TURSO_AUTH_TOKEN
+# Paste token from: turso db tokens create overunity-storage
+npx wrangler secret put WRITE_TOKEN
+# Paste your chosen write token</code></pre>
+<p>Then set <code>storage.url</code> and <code>storage.token-secret</code> in overunity.yaml and add the write token as a GitHub Actions secret.</p>
+<h3 id="writing-a-new-storage-backend">Writing a New Storage Backend</h3>
+<ol>
+  <li>Create <code>scripts/backends/storage/&lt;name&gt;/backend.sh</code></li>
+  <li>Implement all 4 functions from the interface table</li>
+  <li>Set <code>storage.backend: &lt;name&gt;</code> in overunity.yaml</li>
+</ol>
+<h2 id="counter-backends">Counter Backends</h2>
+<p>Counters provide lightweight time-series metrics: sparkline data for dashboards, rate calculations, and trend comparisons. While storage handles full build payloads with SQL queries, counters handle high-frequency numeric aggregations via Redis-compatible operations.</p>
+<p>Counters are independent of storage -- you can use counters without storage, or both together.</p>
+<h3 id="interface">Interface</h3>
+<table>
+  <tr><th>Function</th><th>Args</th><th>Returns</th><th>Purpose</th></tr>
+  <tr><td><code>counter_record_build</code></td><td><code>build_data_json</code></td><td>--</td><td>Record build duration and outcome</td></tr>
+  <tr><td><code>counter_record_heal</code></td><td><code>heal_data_json</code></td><td>--</td><td>Record healing events</td></tr>
+  <tr><td><code>counter_record_tests</code></td><td><code>test_data_json</code></td><td>--</td><td>Record test pass/flaky rates</td></tr>
+  <tr><td><code>counter_query_sparkline</code></td><td><code>metric [window_days]</code></td><td>JSON array to stdout</td><td>Time-series data for sparkline charts</td></tr>
+  <tr><td><code>counter_query_rates</code></td><td><code>metric [window_days]</code></td><td>JSON to stdout</td><td>Rate calculations and comparisons</td></tr>
+</table>
+<p>Sparkline metrics: <code>build_duration</code>, <code>test_pass_rate</code>, <code>flaky_rate</code>, <code>health_score</code>, <code>queue_time</code>, <code>heal_rate</code>.</p>
+<h3 id="upstash-backend">Upstash Backend</h3>
+<p><strong>Location:</strong> <code>scripts/backends/counter/upstash/</code> <strong>Infrastructure:</strong> Cloudflare Worker + Upstash Redis (free tier)</p>
+<p>The Upstash backend stores time-series data in Redis sorted sets via a Cloudflare Worker proxy. Shell functions are curl wrappers.</p>
+<h4 id="deploying-the-upstash-worker">Deploying the Upstash Worker</h4>
+<pre><code>cd scripts/backends/counter/upstash/worker
+
+npm install
+
+# Create Upstash Redis database at console.upstash.com
+# Get REST URL and token
+
+npx wrangler deploy
+
+# Set secrets
+npx wrangler secret put UPSTASH_REDIS_REST_URL
+npx wrangler secret put UPSTASH_REDIS_REST_TOKEN
+npx wrangler secret put WRITE_TOKEN</code></pre>
+<p>Then set <code>counter.url</code> and <code>counter.token-secret</code> in overunity.yaml and add the write token as a GitHub Actions secret.</p>
+<h3 id="writing-a-new-counter-backend">Writing a New Counter Backend</h3>
+<ol>
+  <li>Create <code>scripts/backends/counter/&lt;name&gt;/backend.sh</code></li>
+  <li>Implement all 5 functions from the interface table</li>
+  <li>Set <code>counter.backend: &lt;name&gt;</code> in overunity.yaml</li>
+</ol>
+<h2 id="cache-backends">Cache Backends</h2>
+<p>The cache backend provides a Maven Central caching mirror that eliminates 429 (Too Many Requests) errors during parallel builds. When multiple repos resolve the same artifact simultaneously, Maven Central rate-limits the requests. The cache mirror serializes these into single upstream requests and serves cached responses.</p>
+<h3 id="interface">Interface</h3>
+<table>
+  <tr><th>Function</th><th>Args</th><th>Returns</th><th>Purpose</th></tr>
+  <tr><td><code>cache_check</code></td><td>--</td><td>exit code</td><td>Verify backend is reachable</td></tr>
+  <tr><td><code>cache_url</code></td><td>--</td><td>stdout</td><td>Return the mirror URL for settings.xml generation</td></tr>
+</table>
+<h3 id="r2-mirror-backend">R2 Mirror Backend</h3>
+<p><strong>Location:</strong> <code>scripts/backends/cache/r2-mirror/</code> <strong>Infrastructure:</strong> Cloudflare Worker (free tier, no credit card for edge-only mode)</p>
+<p>The Worker supports dual-mode storage:</p>
+<table>
+  <tr><th>Mode</th><th>Storage</th><th>Setup</th><th>Persistence</th></tr>
+  <tr><td><strong>Edge cache</strong> (default)</td><td>Cloudflare Cache API</td><td>Deploy Worker only</td><td>Ephemeral (Cloudflare manages eviction)</td></tr>
+  <tr><td><strong>R2</strong> (opt-in)</td><td>Cloudflare R2 bucket</td><td>Uncomment binding in <code>wrangler.toml</code></td><td>Persistent (until deleted)</td></tr>
+</table>
+<p>Edge cache is the default -- no R2 bucket, no credit card needed. The Worker detects which storage is available at runtime.</p>
+<p><strong>Cache behavior:</strong></p>
+<table>
+  <tr><th>Artifact type</th><th>Cache-Control</th><th>Behavior</th></tr>
+  <tr><td>Release JARs/POMs</td><td><code>public, max-age=604800, immutable</code></td><td>Cached 7 days</td></tr>
+  <tr><td><code>maven-metadata.xml</code></td><td><code>public, max-age=300</code></td><td>Cached 5 minutes</td></tr>
+  <tr><td>SNAPSHOTs</td><td>--</td><td>Pass-through (never cached)</td></tr>
+</table>
+<p><strong>Response headers:</strong></p>
+<table>
+  <tr><th>Header</th><th>Values</th><th>Purpose</th></tr>
+  <tr><td><code>x-cache</code></td><td><code>HIT</code>, <code>MISS</code>, <code>PASS</code></td><td>Cache hit status</td></tr>
+  <tr><td><code>x-cache-storage</code></td><td><code>edge</code>, <code>r2</code></td><td>Which storage layer served the response</td></tr>
+</table>
+<p><strong>Health endpoint:</strong> <code>GET /health</code> returns <code>{&quot;status&quot;:&quot;ok&quot;,&quot;storage&quot;:&quot;edge|r2&quot;,&quot;timestamp&quot;:&quot;...&quot;}</code>.</p>
+<p><strong>Files:</strong></p>
+<ul>
+  <li><code>backend.sh</code> -- shell functions (cache_check, cache_url)</li>
+  <li><code>worker/src/index.js</code> -- the Worker code</li>
+  <li><code>worker/wrangler.toml</code> -- deployment config (R2 commented out by default)</li>
+  <li><code>prime-cache.sh</code> -- pre-warm script for 429-prone artifacts</li>
+</ul>
+<h4 id="deploying-the-maven-mirror-worker">Deploying the Maven Mirror Worker</h4>
+<pre><code>cd scripts/backends/cache/r2-mirror/worker
+
+npm install
+npx wrangler deploy</code></pre>
+<p>No secrets needed for edge-only mode.</p>
+<p>To enable R2 persistent storage:</p>
+<ol>
+  <li>Enable R2 in Cloudflare Dashboard (requires CC on file -- free tier)</li>
+  <li>Create bucket: <code>npx wrangler r2 bucket create maven-cache</code></li>
+  <li>Uncomment the <code>[[r2_buckets]]</code> binding in <code>wrangler.toml</code></li>
+  <li>Re-deploy: <code>npx wrangler deploy</code></li>
+</ol>
+<h4 id="priming-the-cache">Priming the Cache</h4>
+<p>Before parallel builds, prime the mirror with known 429-prone artifacts:</p>
+<pre><code>bash scripts/backends/cache/r2-mirror/prime-cache.sh [mirror-url] [artifact-paths...]</code></pre>
+<p>Without arguments, primes default surefire artifacts. The <code>build.mirror-prime</code> config key passes custom artifact paths from <code>overunity.yaml</code>.</p>
+<h3 id="writing-a-new-cache-backend">Writing a New Cache Backend</h3>
+<ol>
+  <li>Create <code>scripts/backends/cache/&lt;name&gt;/backend.sh</code></li>
+  <li>Implement <code>cache_check</code> and <code>cache_url</code></li>
+  <li>Set <code>build.cache-backend: &lt;name&gt;</code> in overunity.yaml (or users configure <code>build.maven-mirror</code> URL directly)</li>
+</ol>
 
 <h1 id="events">Events</h1>
 <p>The event system notifies external consumers when build state changes. Events fire on phase transitions and build lifecycle milestones.</p>
 <h2 id="event-types">Event Types</h2>
 <table>
   <tr><th>Event</th><th>Fires when</th><th>Data</th></tr>
-  <tr><td><code>build.started</code></td><td>Init payload written</td><td>run_id, commit</td></tr>
-  <tr><td><code>build.success</code></td><td>Build archived as success</td><td>run_id</td></tr>
-  <tr><td><code>build.failure</code></td><td>Build archived as failure</td><td>run_id</td></tr>
+  <tr><td><code>build.started</code></td><td>Init payload written</td><td>run_id, commit, resume_from, build_mode</td></tr>
+  <tr><td><code>build.success</code></td><td>Build archived as success</td><td>run_id, duration_s, total_tests, build_mode</td></tr>
+  <tr><td><code>build.failure</code></td><td>Build archived as failure</td><td>run_id, duration_s, total_tests, build_mode</td></tr>
   <tr><td><code>build.cancelled</code></td><td>Build archived as cancelled</td><td>run_id</td></tr>
   <tr><td><code>phase.started</code></td><td>Phase → in_progress</td><td>phase, run_id</td></tr>
-  <tr><td><code>phase.success</code></td><td>Phase → success</td><td>phase, run_id</td></tr>
-  <tr><td><code>phase.failure</code></td><td>Phase → failure</td><td>phase, run_id</td></tr>
+  <tr><td><code>phase.success</code></td><td>Phase → success</td><td>phase, run_id, duration_s, tests_run, tests_failed</td></tr>
+  <tr><td><code>phase.failure</code></td><td>Phase → failure</td><td>phase, run_id, duration_s, tests_run, tests_failed</td></tr>
 </table>
 <h2 id="how-events-are-stored">How Events Are Stored</h2>
 <p>Events are embedded in <code>current.events[]</code> within the Cloudflare KV progress object. When a phase transition is written, the Worker appends the event in the same KV PUT — zero extra writes:</p>
@@ -1287,8 +1614,13 @@ build.success,*.failure    — green builds OR any failure</code></pre>
   &quot;type&quot;: &quot;phase.failure&quot;,
   &quot;ts&quot;: 1732712345678,
   &quot;phase&quot;: &quot;agency&quot;,
-  &quot;run_id&quot;: 46052245803
+  &quot;run_id&quot;: 46052245803,
+  &quot;duration_s&quot;: 131,
+  &quot;tests_run&quot;: 7084,
+  &quot;tests_failed&quot;: 2
 }</code></pre>
+<p>When a subscriber has <code>secret-name</code> in its config, the webhook backend computes HMAC-SHA256 over the JSON payload and adds it as <code>X-Webhook-Signature: sha256=&lt;hex&gt;</code>.</p>
+<p>When cascade classification is enabled, <code>build.success</code> events include additional fields: <code>repo</code> (full repo name), <code>sha</code> (commit SHA), and <code>cascade</code> (boolean — whether this build should trigger downstream builds).</p>
 <h3 id="github-artifacts">GitHub Artifacts</h3>
 <p>Zero-infrastructure alternative. Events are appended to a JSON file (<code>/tmp/overunity-events.json</code>) during the build, uploaded as a GitHub Actions artifact. Watchers download and parse it.</p>
 <p>Higher latency (~30s) but no external services needed. Supports both <code>events_emit</code> and <code>events_query</code>.</p>
@@ -1306,6 +1638,29 @@ build.success,*.failure    — green builds OR any failure</code></pre>
   <tr><td>Full observability</td><td><code>phase.*</code></td><td>10s</td><td>Every phase transition</td></tr>
   <tr><td>Failure alerting</td><td><code>*.failure</code></td><td>30s</td><td>Wake only on problems</td></tr>
 </table>
+<h2 id="otel-semantic-convention-attributes">OTel Semantic Convention Attributes</h2>
+<p>All events include OpenTelemetry CI/CD semantic convention attributes (v1.27+) as flat dotted keys alongside existing fields. No configuration needed — always on.</p>
+<p><strong>Resource attributes</strong> (every event):</p>
+<ul>
+  <li><code>cicd.pipeline.name</code> — from <code>GITHUB_WORKFLOW</code></li>
+  <li><code>cicd.pipeline.run.id</code> — from <code>GITHUB_RUN_ID</code></li>
+  <li><code>vcs.repository.url.full</code> — from <code>GITHUB_SERVER_URL/GITHUB_REPOSITORY</code></li>
+  <li><code>vcs.ref.head.revision</code> — from <code>GITHUB_SHA</code></li>
+  <li><code>vcs.ref.head.name</code> — from <code>GITHUB_REF_NAME</code></li>
+</ul>
+<p><strong>Task-level attributes</strong> (phase events):</p>
+<ul>
+  <li><code>cicd.pipeline.task.run.result</code> — <code>success</code>, <code>failure</code>, <code>error</code>, or <code>timeout</code></li>
+  <li><code>cicd.pipeline.task.type</code> — <code>build</code> or <code>test</code></li>
+  <li><code>cicd.pipeline.task.name</code> — phase name</li>
+  <li><code>overunity.failure.class</code> — Overunity-specific classification (failures only)</li>
+</ul>
+<p><strong>Build-level attributes</strong> (build.success, build.failure):</p>
+<ul>
+  <li><code>cicd.pipeline.result</code> — <code>success</code>, <code>failure</code>, or <code>cancellation</code></li>
+  <li><code>cicd.pipeline.run.url.full</code> — full GitHub Actions run URL</li>
+</ul>
+<p>See <a href="#otel-semantic-conventions">configuration.md</a> for the full attribute mapping and example payloads.</p>
 <h2 id="shell-interface">Shell Interface</h2>
 <p>Each events backend implements two functions:</p>
 <table>
@@ -1359,7 +1714,7 @@ Still fails? ──→ FAIL (report both attempts)</code></pre>
 <h3 id="layer-2-infrastructure-failures-diagnose-repair-retry">Layer 2: Infrastructure Failures (diagnose, repair, retry)</h3>
 <p>If no code failure is detected, the error is infrastructure. The framework diagnoses the specific class and applies a targeted repair.</p>
 <h2 id="universal-healing-rules">Universal Healing Rules</h2>
-<p>These rules apply to all build providers. They&#x27;re implemented in <code>scripts/run-with-progress.sh</code>:</p>
+<p>These rules apply to all build providers. They are defined declaratively in <code>universal_healing_rules()</code> in <code>scripts/run-with-progress.sh</code> (see <a href="#declarative-healing-rules">Declarative Healing Rules</a> below):</p>
 <h3 id="corrupt-archives">Corrupt Archives</h3>
 <p><strong>Cause:</strong> Artifact transfer between GitHub Actions jobs truncates files (upload-artifact/download-artifact race, or network interruption).</p>
 <p><strong>Detect:</strong></p>
@@ -1406,17 +1761,89 @@ Disk quota exceeded</code></pre>
 Could not acquire lock
 locked by another process</code></pre>
 <p><strong>Repair:</strong> Delete lock files from the cache directory.</p>
-<h2 id="provider-specific-healing">Provider-Specific Healing</h2>
-<p>Providers contribute healing rules via the optional <code>provider_heal()</code> function. The orchestration layer calls it after universal healing classification:</p>
-<pre><code>if type -t provider_heal &gt;/dev/null 2&gt;&amp;1; then
-    EXTRA=$(provider_heal &quot;$HEAL_CLASSES&quot; &quot;$LOGFILE&quot; &quot;$CACHE_PATH&quot; &quot;$ARTIFACT_GROUP&quot;)
-fi</code></pre>
-<p><code>provider_heal</code> receives the universal heal classes and the build log, and returns extra classes on stdout. Diagnostic messages go to stderr.</p>
-<h3 id="maven-corrupt-jandex-indexes">Maven: Corrupt Jandex Indexes</h3>
-<p><strong>Cause:</strong> Parallel Maven builds (<code>-T 1C</code>) can write partial Jandex index files. Quarkus reads the truncated index and fails.</p>
-<p><strong>Detect:</strong> <code>Corrupt Jandex</code> or <code>IllegalArgumentException.*jandex</code></p>
-<p><strong>Repair:</strong> Delete all <code>jandex.idx</code> files from the artifact cache.</p>
-<p>Handled by <code>scripts/providers/maven/provider.sh:provider_heal()</code>.</p>
+<h3 id="tls-certificate">TLS / Certificate</h3>
+<p><strong>Cause:</strong> Expired or unreachable certificate authority, stale CA bundle.</p>
+<p><strong>Detect:</strong></p>
+<pre><code>PKIX path
+SSLHandshakeException
+SSLException
+certificate verify failed
+unable to find valid certification</code></pre>
+<p><strong>Repair:</strong> Clear cached SSL sessions (keytool if available).</p>
+<h3 id="rate-limiting">Rate Limiting</h3>
+<p><strong>Cause:</strong> Maven Central, npm registry, or other dependency source returns HTTP 429.</p>
+<p><strong>Detect:</strong></p>
+<pre><code>status code: 429
+Too Many Requests
+rate limit exceeded</code></pre>
+<p><strong>Repair:</strong> Clear resolution cache so the build tool retries.</p>
+<h3 id="github-api-throttling">GitHub API Throttling</h3>
+<p><strong>Cause:</strong> Too many GitHub API calls from the workflow.</p>
+<p><strong>Detect:</strong></p>
+<pre><code>API rate limit exceeded
+GraphQL rate limit</code></pre>
+<p><strong>Repair:</strong> None -- retry only.</p>
+<h3 id="docker-container">Docker / Container</h3>
+<p><strong>Cause:</strong> Docker daemon issues, stale containers, image pull failures.</p>
+<p><strong>Detect:</strong></p>
+<pre><code>docker: Error
+OCI runtime
+Cannot connect to the Docker daemon
+error pulling image</code></pre>
+<p><strong>Repair:</strong> Prune stopped containers and dangling images.</p>
+<h3 id="runner-preemption">Runner Preemption</h3>
+<p><strong>Cause:</strong> GitHub Actions runner receives a shutdown signal mid-build.</p>
+<p><strong>Detect:</strong></p>
+<pre><code>The runner has received a shutdown signal
+Runner is shutting down</code></pre>
+<p><strong>Repair:</strong> None -- detected and logged for telemetry only. GitHub re-queues automatically.</p>
+<h3 id="git-corruption">Git Corruption</h3>
+<p><strong>Cause:</strong> Partial checkout, interrupted clone, or corrupted pack files.</p>
+<p><strong>Detect:</strong></p>
+<pre><code>fatal: bad object
+index file corrupt
+broken link from
+unable to read tree</code></pre>
+<p><strong>Repair:</strong> Delete <code>.git/index</code>, re-run <code>git checkout</code>.</p>
+<h2 id="declarative-healing-rules">Declarative Healing Rules</h2>
+<p>Self-healing rules are declarative -- each rule is a line with four tab-separated fields:</p>
+<pre><code>class&lt;TAB&gt;pattern&lt;TAB&gt;remedy&lt;TAB&gt;description</code></pre>
+<ul>
+  <li><strong>class</strong>: error classification (e.g., <code>corrupt_jar</code>, <code>network</code>)</li>
+  <li><strong>pattern</strong>: extended grep pattern to match in build output (empty = class-reactive)</li>
+  <li><strong>remedy</strong>: shell function name to call for repair (empty = detect-only)</li>
+  <li><strong>description</strong>: human-readable description</li>
+</ul>
+<p><strong>Universal rules</strong> are defined in <code>universal_healing_rules()</code> in <code>run-with-progress.sh</code>. <strong>Provider-specific rules</strong> are defined in <code>provider_healing_rules()</code> in the provider&#x27;s <code>provider.sh</code>.</p>
+<h3 id="two-phase-evaluation">Two-Phase Evaluation</h3>
+<p>The healing engine uses a two-phase evaluation loop:</p>
+<ol>
+  <li><strong>Pattern matching</strong>: scan all rules, match patterns against the</li>
+</ol>
+<p>build log, accumulate activated classes</p>
+<ol>
+  <li><strong>Remedy collection</strong>: sweep all rules for class-reactive remedies</li>
+</ol>
+<p>(rules with empty patterns that contribute repair functions when their class is activated), execute each unique remedy once</p>
+<p>This allows provider-specific rules to contribute additional remedies when a universal rule activates their class. For example, the Maven provider adds a class-reactive rule for <code>cdn_resolution</code> that clears <code>.lastUpdated</code> marker files -- this fires whenever the universal <code>cdn_resolution</code> pattern matches.</p>
+<h3 id="provider-healing-rules">Provider Healing Rules</h3>
+<p>Providers contribute rules via the optional <code>provider_healing_rules()</code> function. Each line follows the same tab-separated format.</p>
+<pre><code># Example: Maven provider adds Jandex corruption detection
+provider_healing_rules() {
+  printf &#x27;corrupt_jandex\tCorrupt Jandex|IllegalArgumentException.*jandex\tdelete_jandex_indexes\tDelete corrupt Jandex index files\n&#x27;
+  printf &#x27;cdn_resolution\t\tclear_last_updated\tClear .lastUpdated markers (class-reactive)\n&#x27;
+}</code></pre>
+<p>Empty pattern = class-reactive rule. It contributes its remedy whenever the class is activated by another rule (universal or provider).</p>
+<h2 id="heal-telemetry">Heal Telemetry</h2>
+<p>Every healing attempt emits structured log markers for downstream analytics:</p>
+<ul>
+  <li><code>[HEAL_EVENT]</code> -- per-class record with error class, pattern matched,</li>
+</ul>
+<p>remedy function, detection/repair timing</p>
+<ul>
+  <li><code>[HEAL_ATTEMPT]</code> -- retry outcome record with classes and result</li>
+</ul>
+<p>These markers are parsed by <code>assemble-storage-payload.py</code> and stored via the storage backend. The dashboard&#x27;s self-healing effectiveness panel displays success rates per error class.</p>
 <h2 id="self-healing-resume">Self-Healing Resume</h2>
 <p>When a build fails despite self-healing, <code>auto-retry.sh</code> dispatches a resume build. The resume level is determined by error analysis:</p>
 <h3 id="standard-resume">Standard Resume</h3>
@@ -1441,36 +1868,36 @@ io.myorg.platform. → platform</code></pre>
 </ol>
 <p>Maximum 2 retries per build. The retry count is passed through to prevent infinite loops.</p>
 <h2 id="adding-healing-rules">Adding Healing Rules</h2>
-<p><strong>Universal rules:</strong> edit <code>scripts/run-with-progress.sh</code>:</p>
-<ol>
-  <li>Add a grep pattern to the infrastructure detection section</li>
-  <li>Add the targeted repair (delete only what&#x27;s broken)</li>
-  <li>Document it in the self-healing registry comment at the top of the file</li>
-</ol>
-<p><strong>Provider-specific rules:</strong> implement <code>provider_heal()</code> in your provider&#x27;s <code>provider.sh</code>. The function receives the universal heal classes and the build log, and returns extra heal classes on stdout. See <code>scripts/providers/INTERFACE.md</code> for the contract.</p>
+<p><strong>Universal rules:</strong> Add a new entry to <code>universal_healing_rules()</code> in <code>scripts/run-with-progress.sh</code>:</p>
+<pre><code>printf &#x27;my_class\tmy_pattern\tmy_remedy_fn\tDescription of the rule\n&#x27;</code></pre>
+<p>Then define the remedy function in the same file with signature <code>my_remedy_fn logfile cache_path artifact_group</code>.</p>
+<p><strong>Provider-specific rules:</strong> Implement <code>provider_healing_rules()</code> in your provider&#x27;s <code>provider.sh</code>. Return tab-separated rule lines on stdout. See <code>scripts/providers/INTERFACE.md</code> for the contract.</p>
 
 <h1 id="architecture">Architecture</h1>
 <p>Overunity is a build-tool-agnostic CI orchestration engine for multi-repo projects. It runs on GitHub Actions and is consumed as a reusable workflow.</p>
 <h2 id="layers">Layers</h2>
-<pre><code>┌──────────────────────────────────────────────────────────┐
-│  Orchestration Layer                                      │
-│  ─ topology engine (pipeline.yaml → GitHub Actions jobs)  │
-│  ─ level runner (parallel jobs with dependencies)         │
-│  ─ self-healing (detect → repair → retry)                 │
-│  ─ resume from failure / auto-retry                       │
-│  ─ artifact flow between levels                           │
-│  ─ concurrency gate                                       │
-├──────────────┬──────────────┬────────────┬───────────────┤
-│ Build        │ Dashboard    │ Publish    │ Events        │
-│ Provider     │ Backend      │ Backend    │ Backend       │
-├──────────────┼──────────────┼────────────┼───────────────┤
-│ maven        │ cloudflare   │ github-pgs │ cloudflare-kv │
-│ npm          │ github-pages │ r2         │ webhook       │
-│ gradle       │ none         │ none       │ github-arts   │
-│ rust         │              │            │ none          │
-│ dotnet       │              │            │               │
-│ custom       │              │            │               │
-└──────────────┴──────────────┴────────────┴───────────────┘</code></pre>
+<pre><code>┌──────────────────────────────────────────────────────────────────────────┐
+│  Orchestration Layer                                                      │
+│  ─ topology engine (pipeline.yaml → GitHub Actions jobs)                  │
+│  ─ level runner (parallel jobs with dependencies)                         │
+│  ─ self-healing (detect → repair → retry)                                 │
+│  ─ resume from failure / auto-retry                                       │
+│  ─ artifact flow between levels                                           │
+│  ─ concurrency gate                                                       │
+│  ─ PR annotations                                                         │
+├──────────────┬──────────────┬────────────┬───────────────┬───────────────┤
+│ Build        │ Dashboard    │ Publish    │ Events        │ Storage       │
+│ Provider     │ Backend      │ Backend    │ Backend       │ Backend       │
+├──────────────┼──────────────┼────────────┼───────────────┼───────────────┤
+│ maven        │ cloudflare   │ github-pgs │ cloudflare-kv │ turso         │
+│ npm          │ github-pages │ r2         │ webhook       │ none          │
+│ gradle       │ none         │ none       │ github-arts   │               │
+│ rust         │              │            │ none          │               │
+│ dotnet       │              │            │               │               │
+│ custom       │              │            │               │               │
+├──────────────┴──────────────┴────────────┴───────────────┴───────────────┤
+│ Counter: upstash | none    Cache: r2-mirror | none                       │
+└──────────────────────────────────────────────────────────────────────────┘</code></pre>
 <p>Each extension point is a folder with a documented interface. Adding a new provider or backend: create a folder, implement shell functions, set it in <code>overunity.yaml</code>.</p>
 <h2 id="build-flow">Build Flow</h2>
 <p>A build proceeds through these jobs, each running on its own GitHub Actions runner:</p>
@@ -1498,7 +1925,7 @@ io.myorg.platform. → platform</code></pre>
   <tr><td><code>config</code></td><td>Compute build matrices from <code>pipeline.yaml</code></td></tr>
   <tr><td><code>prepare</code></td><td>Checkout, cycle check, install base modules, build L0</td></tr>
   <tr><td><code>level1</code>..<code>level7</code></td><td>Build repos at each dependency level (parallel matrix)</td></tr>
-  <tr><td><code>finalize</code></td><td>Archive dashboard, publish artifacts, auto-retry on failure</td></tr>
+  <tr><td><code>finalize</code></td><td>Finalize dashboard, flush storage + counters, save snapshot cache, classify cascade, publish artifacts, annotate PR, auto-retry on failure</td></tr>
 </table>
 <h3 id="artifact-flow-between-levels">Artifact Flow Between Levels</h3>
 <p>Each level uploads its build outputs as GitHub Actions artifacts. The next level downloads all prior artifacts before building. This creates a dependency chain without requiring a shared filesystem:</p>
@@ -1541,7 +1968,7 @@ build:
 pipeline: pipeline.yaml</code></pre>
 <p>The pipeline.yaml file defines the build topology — which repos exist, their dependencies, and how to parallelize them.</p>
 <h2 id="extension-points">Extension Points</h2>
-<p>All four extension points follow the same pattern:</p>
+<p>All seven extension points follow the same pattern:</p>
 <ol>
   <li>Each implementation lives in its own folder</li>
   <li>The folder contains a <code>backend.sh</code> (or <code>provider.sh</code>) exporting</li>
@@ -1556,7 +1983,10 @@ pipeline: pipeline.yaml</code></pre>
 <pre><code>scripts/providers/&lt;name&gt;/provider.sh          # source&#x27;d by build-level.sh
 scripts/backends/dashboard/&lt;name&gt;/backend.sh  # source&#x27;d by update-progress.sh
 scripts/backends/publish/&lt;name&gt;/backend.sh    # source&#x27;d by publish-packages.sh
-scripts/backends/events/&lt;name&gt;/backend.sh     # source&#x27;d by watch-events.sh + update-progress.sh</code></pre>
+scripts/backends/events/&lt;name&gt;/backend.sh     # source&#x27;d by watch-events.sh + update-progress.sh
+scripts/backends/storage/&lt;name&gt;/backend.sh    # source&#x27;d by finalize (reactor.yml)
+scripts/backends/counter/&lt;name&gt;/backend.sh    # source&#x27;d by finalize (reactor.yml)
+scripts/backends/cache/&lt;name&gt;/backend.sh      # source&#x27;d by configure-maven-settings.py</code></pre>
 <p>See <a href="#providers">providers.md</a> and <a href="#backends">backends.md</a> for the full interface specifications.</p>
 <h2 id="cloudflare-kv-architecture">Cloudflare KV Architecture</h2>
 <p>The Cloudflare dashboard backend uses two KV keys:</p>
@@ -1565,11 +1995,11 @@ scripts/backends/events/&lt;name&gt;/backend.sh     # source&#x27;d by watch-eve
 </ul>
 <p>an embedded <code>events[]</code> array</p>
 <ul>
-  <li><strong><code>history</code></strong> — an array of past builds with summary data</li>
+  <li><strong><code>history</code></strong> — stored in R2 (not KV). An array of past builds with summary data</li>
 </ul>
 <p><strong>Write-time merge:</strong> phase updates do not use separate KV keys. Each phase PUT reads <code>current</code>, merges the phase data, appends any state- transition event to <code>current.events[]</code>, and writes back — a single KV operation per phase transition.</p>
 <p><strong>Run-ID ownership:</strong> Init writes (<code>X-Init: true</code>) establish a new owner. All subsequent writes must include the matching <code>X-Run-Id</code> header or get rejected with 409. This prevents cancelled builds from corrupting the current build&#x27;s data.</p>
-<p><strong>Budget:</strong> ~76 KV writes per build (2 init + ~72 phase updates + 2 finalize). With 10 builds/day, this uses ~760 of the 1,000 free-tier write limit. See <a href="#daily-budget">backends.md</a> for the full budget table.</p>
+<p><strong>Budget:</strong> ~9 KV writes per build (1 init + ~7 phase checkpoints + 1 finalize). Phase updates write to the Cache API on every transition (dashboard stays responsive) and flush to KV only every 5th transition. With 10 builds/day, this uses ~90 of the 1,000 free-tier write limit. See <a href="#daily-budget">backends.md</a> for the full budget table.</p>
 <h2 id="cross-org-reusable-workflow-limitations">Cross-Org Reusable Workflow Limitations</h2>
 <p>GitHub Actions has specific limitations when a reusable workflow is called from a different org/repo. These were discovered during casehub-all integration and are baked into the architecture:</p>
 <p><strong>1. No cross-repo composite action references.</strong> A reusable workflow cannot <code>uses: ./.github/actions/build-level</code> — the <code>./ </code> path resolves relative to the CALLER&#x27;s repo, not the workflow&#x27;s repo. And <code>uses: owner/repo/.github/actions/name@ref</code> is blocked entirely for composite actions in reusable workflows. All build logic is inlined into <code>scripts/build-level.sh</code> instead.</p>
@@ -1584,33 +2014,47 @@ scripts/backends/events/&lt;name&gt;/backend.sh     # source&#x27;d by watch-eve
     workflows/
       reactor.yml                             The reusable workflow (the product)
       ci-tests.yml                            Infrastructure regression tests
+      deploy-pages.yml                        Deploys website to GitHub Pages
     actions/
       build-level/action.yml                  Composite action (local testing only)
-      build-sliced-level/action.yml           Composite action (local testing only)
+      build-sliced-level/                     Composite action (local testing only)
   scripts/
     build-level.sh                            Build steps for each level job
     read-config.py                            Parse overunity.yaml
-    run-with-progress.sh                      Self-healing build wrapper
-    update-progress.sh                        Dashboard + event reporter
+    run-with-progress.sh                      Self-healing build wrapper (declarative rule engine)
+    update-progress.sh                        Dashboard + event reporter (OTel attributes)
     auto-retry.sh                             Resume on failure
+    annotate-pr.sh                            PR annotation with build results
+    assemble-storage-payload.py               Storage/counter flush payload builder
+    configure-maven-settings.py               Maven settings.xml with mirror/proxy config
     init-dashboard.py                         Dashboard init payload builder
     init-dashboard.sh                         Simple init wrapper
     compute-matrices.py                       pipeline.yaml → GitHub Actions matrices
     generate-slices.py                        Auto test slice generation
-    check-cycles.py                           Dependency cycle detection
+    check-cycles.py                           Dependency cycle detection (CSV + POM scan)
     check-pipeline-consistency.py             Topology validation
+    classify-cascade.sh                       Cascade classification for downstream dispatch
+    save-snapshot-cache.sh                    Partial-save and regression guard for snapshot cache
     validate-cache.sh                         Cache integrity checker
     verify-artifacts.sh                       Pre-build artifact verification
     publish-packages.sh                       Artifact publishing orchestrator
     update-submodules.sh                      Submodule management
     watch-events.sh                           Event watcher (blocks until match)
     providers/                                Build providers (see providers.md)
-    backends/                                 Backends (see backends.md)
+    backends/
+      dashboard/                              Dashboard backends (see backends.md)
+      publish/                                Publish backends
+      events/                                 Events backends
+      storage/                                Storage backends (Turso)
+      counter/                                Counter backends (Upstash)
+      cache/                                  Cache backends (Maven mirror)
+      turso/worker/                           Shared Turso Worker (storage routes)
   tests/
     test-ci-scripts.py                        Regression tests
     test-auto-retry.py                        Self-healing resume tests
     fixtures/                                 Test config fixtures
-  docs/                                       Documentation</code></pre>
+  docs/                                       Documentation
+  website/                                    GitHub Pages site</code></pre>
 
   </main>
 

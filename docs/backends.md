@@ -1,7 +1,7 @@
 # Backends
 
-Overunity has four backend extension points beyond the build provider:
-dashboard, publish, events, and storage. Each is a folder under
+Overunity has six backend extension points beyond the build provider:
+dashboard, publish, events, storage, counter, and cache. Each is a folder under
 `scripts/backends/` with a `backend.sh` implementing shell functions.
 
 ---
@@ -43,6 +43,7 @@ phase transition.
 | `dashboard_write_progress` | `json_body` | — | Update full progress JSON |
 | `dashboard_read_phase` | `phase_key` | JSON to stdout | Fetch a single phase file |
 | `dashboard_write_phase` | `phase_key json_body` | — | Update a single phase file |
+| `dashboard_write_phases` | `json_body` | — | Batch update multiple phases in one request |
 | `dashboard_write_init` | `json_body` | — | Write init payload (establishes ownership) |
 
 ### Cloudflare Backend
@@ -429,6 +430,11 @@ with a JSON body:
 }
 ```
 
+Webhooks are signed with HMAC-SHA256 when a signing secret is configured.
+The signature is sent in the `X-Webhook-Signature: sha256=<hex>` header.
+Subscribers can verify the payload authenticity by computing the HMAC of
+the request body with the shared secret.
+
 ### GitHub Artifacts Backend
 
 **Location:** `scripts/backends/events/github-artifacts/`
@@ -518,6 +524,7 @@ The storage backend receives a complete build payload at finalize:
 | `storage_query_builds` | `since limit` | JSON array to stdout | Historical build list |
 | `storage_query_flaky_tests` | `window_days` | JSON array to stdout | Flaky test rankings |
 | `storage_query_heal_stats` | `window_days` | JSON array to stdout | Healing effectiveness |
+| `storage_query_health_score` | `window_days [weights_json]` | JSON to stdout | Composite health score with components |
 
 ### Turso Backend
 
@@ -563,3 +570,152 @@ add the write token as a GitHub Actions secret.
 1. Create `scripts/backends/storage/<name>/backend.sh`
 2. Implement all 4 functions from the interface table
 3. Set `storage.backend: <name>` in overunity.yaml
+
+---
+
+## Counter Backends
+
+Counters provide lightweight time-series metrics: sparkline data for
+dashboards, rate calculations, and trend comparisons. While storage
+handles full build payloads with SQL queries, counters handle
+high-frequency numeric aggregations via Redis-compatible operations.
+
+Counters are independent of storage -- you can use counters without
+storage, or both together.
+
+### Interface
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `counter_record_build` | `build_data_json` | -- | Record build duration and outcome |
+| `counter_record_heal` | `heal_data_json` | -- | Record healing events |
+| `counter_record_tests` | `test_data_json` | -- | Record test pass/flaky rates |
+| `counter_query_sparkline` | `metric [window_days]` | JSON array to stdout | Time-series data for sparkline charts |
+| `counter_query_rates` | `metric [window_days]` | JSON to stdout | Rate calculations and comparisons |
+
+Sparkline metrics: `build_duration`, `test_pass_rate`, `flaky_rate`, `health_score`, `queue_time`, `heal_rate`.
+
+### Upstash Backend
+
+**Location:** `scripts/backends/counter/upstash/`
+**Infrastructure:** Cloudflare Worker + Upstash Redis (free tier)
+
+The Upstash backend stores time-series data in Redis sorted sets via a
+Cloudflare Worker proxy. Shell functions are curl wrappers.
+
+#### Deploying the Upstash Worker
+
+```bash
+cd scripts/backends/counter/upstash/worker
+
+npm install
+
+# Create Upstash Redis database at console.upstash.com
+# Get REST URL and token
+
+npx wrangler deploy
+
+# Set secrets
+npx wrangler secret put UPSTASH_REDIS_REST_URL
+npx wrangler secret put UPSTASH_REDIS_REST_TOKEN
+npx wrangler secret put WRITE_TOKEN
+```
+
+Then set `counter.url` and `counter.token-secret` in overunity.yaml and
+add the write token as a GitHub Actions secret.
+
+### Writing a New Counter Backend
+
+1. Create `scripts/backends/counter/<name>/backend.sh`
+2. Implement all 5 functions from the interface table
+3. Set `counter.backend: <name>` in overunity.yaml
+
+---
+
+## Cache Backends
+
+The cache backend provides a Maven Central caching mirror that
+eliminates 429 (Too Many Requests) errors during parallel builds.
+When multiple repos resolve the same artifact simultaneously, Maven
+Central rate-limits the requests. The cache mirror serializes these
+into single upstream requests and serves cached responses.
+
+### Interface
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `cache_check` | -- | exit code | Verify backend is reachable |
+| `cache_url` | -- | stdout | Return the mirror URL for settings.xml generation |
+
+### R2 Mirror Backend
+
+**Location:** `scripts/backends/cache/r2-mirror/`
+**Infrastructure:** Cloudflare Worker (free tier, no credit card for edge-only mode)
+
+The Worker supports dual-mode storage:
+
+| Mode | Storage | Setup | Persistence |
+|------|---------|-------|-------------|
+| **Edge cache** (default) | Cloudflare Cache API | Deploy Worker only | Ephemeral (Cloudflare manages eviction) |
+| **R2** (opt-in) | Cloudflare R2 bucket | Uncomment binding in `wrangler.toml` | Persistent (until deleted) |
+
+Edge cache is the default -- no R2 bucket, no credit card needed. The
+Worker detects which storage is available at runtime.
+
+**Cache behavior:**
+
+| Artifact type | Cache-Control | Behavior |
+|---------------|---------------|----------|
+| Release JARs/POMs | `public, max-age=604800, immutable` | Cached 7 days |
+| `maven-metadata.xml` | `public, max-age=300` | Cached 5 minutes |
+| SNAPSHOTs | -- | Pass-through (never cached) |
+
+**Response headers:**
+
+| Header | Values | Purpose |
+|--------|--------|---------|
+| `x-cache` | `HIT`, `MISS`, `PASS` | Cache hit status |
+| `x-cache-storage` | `edge`, `r2` | Which storage layer served the response |
+
+**Health endpoint:** `GET /health` returns `{"status":"ok","storage":"edge|r2","timestamp":"..."}`.
+
+**Files:**
+- `backend.sh` -- shell functions (cache_check, cache_url)
+- `worker/src/index.js` -- the Worker code
+- `worker/wrangler.toml` -- deployment config (R2 commented out by default)
+- `prime-cache.sh` -- pre-warm script for 429-prone artifacts
+
+#### Deploying the Maven Mirror Worker
+
+```bash
+cd scripts/backends/cache/r2-mirror/worker
+
+npm install
+npx wrangler deploy
+```
+
+No secrets needed for edge-only mode.
+
+To enable R2 persistent storage:
+1. Enable R2 in Cloudflare Dashboard (requires CC on file -- free tier)
+2. Create bucket: `npx wrangler r2 bucket create maven-cache`
+3. Uncomment the `[[r2_buckets]]` binding in `wrangler.toml`
+4. Re-deploy: `npx wrangler deploy`
+
+#### Priming the Cache
+
+Before parallel builds, prime the mirror with known 429-prone artifacts:
+
+```bash
+bash scripts/backends/cache/r2-mirror/prime-cache.sh [mirror-url] [artifact-paths...]
+```
+
+Without arguments, primes default surefire artifacts. The
+`build.mirror-prime` config key passes custom artifact paths from
+`overunity.yaml`.
+
+### Writing a New Cache Backend
+
+1. Create `scripts/backends/cache/<name>/backend.sh`
+2. Implement `cache_check` and `cache_url`
+3. Set `build.cache-backend: <name>` in overunity.yaml (or users configure `build.maven-mirror` URL directly)

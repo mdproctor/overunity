@@ -34,6 +34,16 @@ build:
   # Other providers: used for cache directory naming
   artifact-group: io/myorg
 
+  # Maven Central caching mirror URL.
+  # Configured as a <mirror> in settings.xml — intercepts all Central traffic.
+  # Default: https://maven-cache.overunity.workers.dev/
+  # Set to "" to disable.
+  maven-mirror: https://maven-cache.overunity.workers.dev/
+
+  # Artifacts to pre-warm in the mirror before parallel builds.
+  # Each path is relative to Maven Central (e.g. org/apache/maven/surefire/...).
+  mirror-prime: []
+
 # Path to the pipeline topology file (relative to repo root)
 pipeline: pipeline.yaml
 
@@ -99,6 +109,18 @@ storage:
   # Name of the GitHub Actions secret containing the write token
   token-secret: STORAGE_TOKEN
 
+# Counter — lightweight time-series metrics
+counter:
+  # Backend implementation
+  # Options: upstash | none
+  backend: upstash
+
+  # Counter Worker URL
+  url: https://my-counter.workers.dev
+
+  # Name of the GitHub Actions secret containing the write token
+  token-secret: COUNTER_TOKEN
+
 # CI health score — composite metric
 health:
   window: 7                  # days (default 7)
@@ -144,6 +166,7 @@ default project key for cache naming.
 | `extra-warm-commands` | list | `[]` | Additional commands to run during warm-cache (project-specific plugin resolution) |
 | `maven-mirror` | string | `https://maven-cache.overunity.workers.dev/` | URL of the Maven Central caching mirror. Configured as a `<mirror>` in settings.xml — intercepts all Central traffic including plugin resolution. Set to `""` to disable. |
 | `maven-proxy` | string | `""` | URL of the org Maven proxy (Cloudflare Worker). When set, Maven resolves through the proxy before Central. Configured as a repository, not a mirror. |
+| `mirror-prime` | list | `[]` | Maven Central artifact paths to pre-warm in the mirror before parallel builds |
 
 ### `pipeline`
 
@@ -193,6 +216,14 @@ Each subscriber:
 |-----|------|---------|-------------|
 | `backend` | string | `none` | Backend: `turso`, `none` |
 | `url` | string | `""` | Shared Turso Worker URL |
+| `token-secret` | string | `""` | Secret name for write auth |
+
+### `counter`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `backend` | string | `none` | Backend: `upstash`, `none` |
+| `url` | string | `""` | Counter Worker URL |
 | `token-secret` | string | `""` | Secret name for write auth |
 
 ### `health`
@@ -249,6 +280,14 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `OVERUNITY_STORAGE_BACKEND` | `storage.backend` |
 | `OVERUNITY_STORAGE_URL` | `storage.url` |
 | `OVERUNITY_STORAGE_TOKEN_SECRET` | `storage.token-secret` |
+| `OVERUNITY_COUNTER_BACKEND` | `counter.backend` |
+| `OVERUNITY_COUNTER_URL` | `counter.url` |
+| `OVERUNITY_COUNTER_TOKEN_SECRET` | `counter.token-secret` |
+| `OVERUNITY_MIRROR_PRIME` | `build.mirror-prime` (space-separated) |
+| `OVERUNITY_PHASE_DEBOUNCE` | `dashboard.debounce` |
+| `OVERUNITY_HEALTH_WINDOW` | `health.window` |
+| `OVERUNITY_HEALTH_WEIGHTS` | `health.weights` (JSON) |
+| `OVERUNITY_HEALTH_THRESHOLDS` | `health.thresholds` (JSON) |
 
 ## Caller Workflow Requirements
 
@@ -262,16 +301,21 @@ permissions:
   contents: write    # submodule pointer advance, publish
   packages: read     # package registry access
   actions: write     # cancel/retry workflow runs
+  pull-requests: write  # PR annotations
+  checks: write      # check run creation
 ```
 
 ### Secrets
 
-The reactor workflow declares two optional secrets:
+The reactor workflow declares these optional secrets:
 
 | Secret | Purpose | Mapping |
 |--------|---------|---------|
 | `DASHBOARD_TOKEN` | Write auth for the dashboard backend | Map from your secret name: `DASHBOARD_TOKEN: ${{ secrets.CI_DASHBOARD_TOKEN }}` |
 | `GH_PAT` | PAT for cross-repo operations | Map from your secret name: `GH_PAT: ${{ secrets.GH_PAT }}` |
+| `STORAGE_TOKEN` | Write auth for the storage backend | Only needed if `storage.backend` is set |
+| `COUNTER_TOKEN` | Write auth for the counter backend | Only needed if `counter.backend` is set |
+| `MAVEN_PROXY_TOKEN` | Auth for the org Maven proxy | Only needed if `build.maven-proxy` is set |
 
 If using `secrets: inherit`, the caller's secrets are passed through
 directly. The reactor reads `secrets.DASHBOARD_TOKEN` and `secrets.GH_PAT`.
@@ -305,6 +349,7 @@ available:
 | `if_running` | choice | `abort` | `abort` / `cancel_existing` |
 | `source_run_id` | string | `""` | Run ID of a compile build to test against (`build_mode=test`) |
 | `retry_count` | number | `0` | Auto-retry counter (internal) |
+| `pr_number` | string | `""` | PR number for annotations (auto-detected from PR triggers) |
 
 ## OTel Semantic Conventions
 

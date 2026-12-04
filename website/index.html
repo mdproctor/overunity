@@ -144,7 +144,7 @@
 <!-- PLUGINS -->
 <section id="plugins">
   <h2><span class="accent">//</span> Plugin Architecture</h2>
-  <p class="section-subtitle">Four extension points. Each is a drop-in folder.</p>
+  <p class="section-subtitle">Seven extension points. Each is a drop-in folder.</p>
   <div class="plugin-grid">
     <div class="plugin-card">
       <h4>Build Providers</h4>
@@ -182,11 +182,32 @@
         <span class="plugin-tag">none</span>
       </div>
     </div>
+    <div class="plugin-card">
+      <h4>Storage</h4>
+      <div class="plugin-tags">
+        <span class="plugin-tag">turso</span>
+        <span class="plugin-tag">none</span>
+      </div>
+    </div>
+    <div class="plugin-card">
+      <h4>Counter</h4>
+      <div class="plugin-tags">
+        <span class="plugin-tag">upstash</span>
+        <span class="plugin-tag">none</span>
+      </div>
+    </div>
+    <div class="plugin-card">
+      <h4>Cache</h4>
+      <div class="plugin-tags">
+        <span class="plugin-tag">r2-mirror</span>
+        <span class="plugin-tag">none</span>
+      </div>
+    </div>
   </div>
 
   <div class="callout">
     <h3>&#128176; Zero infrastructure cost</h3>
-    <p>Runs entirely on GitHub Actions free runners and Cloudflare's free tier. No servers, no subscriptions, no per-seat pricing.</p>
+    <p>Runs entirely on GitHub Actions free runners plus Cloudflare, Turso, and Upstash free tiers. No servers, no subscriptions, no per-seat pricing.</p>
   </div>
 </section>
 

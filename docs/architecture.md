@@ -6,25 +6,28 @@ projects. It runs on GitHub Actions and is consumed as a reusable workflow.
 ## Layers
 
 ```
-┌──────────────────────────────────────────────────────────┐
-│  Orchestration Layer                                      │
-│  ─ topology engine (pipeline.yaml → GitHub Actions jobs)  │
-│  ─ level runner (parallel jobs with dependencies)         │
-│  ─ self-healing (detect → repair → retry)                 │
-│  ─ resume from failure / auto-retry                       │
-│  ─ artifact flow between levels                           │
-│  ─ concurrency gate                                       │
-├──────────────┬──────────────┬────────────┬───────────────┤
-│ Build        │ Dashboard    │ Publish    │ Events        │
-│ Provider     │ Backend      │ Backend    │ Backend       │
-├──────────────┼──────────────┼────────────┼───────────────┤
-│ maven        │ cloudflare   │ github-pgs │ cloudflare-kv │
-│ npm          │ github-pages │ r2         │ webhook       │
-│ gradle       │ none         │ none       │ github-arts   │
-│ rust         │              │            │ none          │
-│ dotnet       │              │            │               │
-│ custom       │              │            │               │
-└──────────────┴──────────────┴────────────┴───────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│  Orchestration Layer                                                      │
+│  ─ topology engine (pipeline.yaml → GitHub Actions jobs)                  │
+│  ─ level runner (parallel jobs with dependencies)                         │
+│  ─ self-healing (detect → repair → retry)                                 │
+│  ─ resume from failure / auto-retry                                       │
+│  ─ artifact flow between levels                                           │
+│  ─ concurrency gate                                                       │
+│  ─ PR annotations                                                         │
+├──────────────┬──────────────┬────────────┬───────────────┬───────────────┤
+│ Build        │ Dashboard    │ Publish    │ Events        │ Storage       │
+│ Provider     │ Backend      │ Backend    │ Backend       │ Backend       │
+├──────────────┼──────────────┼────────────┼───────────────┼───────────────┤
+│ maven        │ cloudflare   │ github-pgs │ cloudflare-kv │ turso         │
+│ npm          │ github-pages │ r2         │ webhook       │ none          │
+│ gradle       │ none         │ none       │ github-arts   │               │
+│ rust         │              │            │ none          │               │
+│ dotnet       │              │            │               │               │
+│ custom       │              │            │               │               │
+├──────────────┴──────────────┴────────────┴───────────────┴───────────────┤
+│ Counter: upstash | none    Cache: r2-mirror | none                       │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
 Each extension point is a folder with a documented interface. Adding a
@@ -64,7 +67,7 @@ read-config ──→ gate ──→ warm-cache ──→ config ──→ prepa
 | `config` | Compute build matrices from `pipeline.yaml` |
 | `prepare` | Checkout, cycle check, install base modules, build L0 |
 | `level1`..`level7` | Build repos at each dependency level (parallel matrix) |
-| `finalize` | Archive dashboard, publish artifacts, auto-retry on failure |
+| `finalize` | Finalize dashboard, flush storage + counters, save snapshot cache, classify cascade, publish artifacts, annotate PR, auto-retry on failure |
 
 ### Artifact Flow Between Levels
 
@@ -141,7 +144,7 @@ their dependencies, and how to parallelize them.
 
 ## Extension Points
 
-All four extension points follow the same pattern:
+All seven extension points follow the same pattern:
 
 1. Each implementation lives in its own folder
 2. The folder contains a `backend.sh` (or `provider.sh`) exporting
@@ -156,6 +159,9 @@ scripts/providers/<name>/provider.sh          # source'd by build-level.sh
 scripts/backends/dashboard/<name>/backend.sh  # source'd by update-progress.sh
 scripts/backends/publish/<name>/backend.sh    # source'd by publish-packages.sh
 scripts/backends/events/<name>/backend.sh     # source'd by watch-events.sh + update-progress.sh
+scripts/backends/storage/<name>/backend.sh    # source'd by finalize (reactor.yml)
+scripts/backends/counter/<name>/backend.sh    # source'd by finalize (reactor.yml)
+scripts/backends/cache/<name>/backend.sh      # source'd by configure-maven-settings.py
 ```
 
 See [providers.md](providers.md) and [backends.md](backends.md) for the
@@ -167,7 +173,7 @@ The Cloudflare dashboard backend uses two KV keys:
 
 - **`current`** — the active build: phases, timing, test counts, and
   an embedded `events[]` array
-- **`history`** — an array of past builds with summary data
+- **`history`** — stored in R2 (not KV). An array of past builds with summary data
 
 **Write-time merge:** phase updates do not use separate KV keys. Each
 phase PUT reads `current`, merges the phase data, appends any state-
@@ -179,10 +185,10 @@ All subsequent writes must include the matching `X-Run-Id` header or get
 rejected with 409. This prevents cancelled builds from corrupting the
 current build's data.
 
-**Budget:** ~11 KV writes per build (2 init + ~7 phase checkpoints +
-2 finalize). Phase updates write to the Cache API on every transition
+**Budget:** ~9 KV writes per build (1 init + ~7 phase checkpoints +
+1 finalize). Phase updates write to the Cache API on every transition
 (dashboard stays responsive) and flush to KV only every 5th transition.
-With 10 builds/day, this uses ~110 of the 1,000 free-tier write limit.
+With 10 builds/day, this uses ~90 of the 1,000 free-tier write limit.
 See [backends.md](backends.md#daily-budget) for the full budget table.
 
 ## Cross-Org Reusable Workflow Limitations
@@ -225,31 +231,45 @@ overunity/
     workflows/
       reactor.yml                             The reusable workflow (the product)
       ci-tests.yml                            Infrastructure regression tests
+      deploy-pages.yml                        Deploys website to GitHub Pages
     actions/
       build-level/action.yml                  Composite action (local testing only)
-      build-sliced-level/action.yml           Composite action (local testing only)
+      build-sliced-level/                     Composite action (local testing only)
   scripts/
     build-level.sh                            Build steps for each level job
     read-config.py                            Parse overunity.yaml
-    run-with-progress.sh                      Self-healing build wrapper
-    update-progress.sh                        Dashboard + event reporter
+    run-with-progress.sh                      Self-healing build wrapper (declarative rule engine)
+    update-progress.sh                        Dashboard + event reporter (OTel attributes)
     auto-retry.sh                             Resume on failure
+    annotate-pr.sh                            PR annotation with build results
+    assemble-storage-payload.py               Storage/counter flush payload builder
+    configure-maven-settings.py               Maven settings.xml with mirror/proxy config
     init-dashboard.py                         Dashboard init payload builder
     init-dashboard.sh                         Simple init wrapper
     compute-matrices.py                       pipeline.yaml → GitHub Actions matrices
     generate-slices.py                        Auto test slice generation
-    check-cycles.py                           Dependency cycle detection
+    check-cycles.py                           Dependency cycle detection (CSV + POM scan)
     check-pipeline-consistency.py             Topology validation
+    classify-cascade.sh                       Cascade classification for downstream dispatch
+    save-snapshot-cache.sh                    Partial-save and regression guard for snapshot cache
     validate-cache.sh                         Cache integrity checker
     verify-artifacts.sh                       Pre-build artifact verification
     publish-packages.sh                       Artifact publishing orchestrator
     update-submodules.sh                      Submodule management
     watch-events.sh                           Event watcher (blocks until match)
     providers/                                Build providers (see providers.md)
-    backends/                                 Backends (see backends.md)
+    backends/
+      dashboard/                              Dashboard backends (see backends.md)
+      publish/                                Publish backends
+      events/                                 Events backends
+      storage/                                Storage backends (Turso)
+      counter/                                Counter backends (Upstash)
+      cache/                                  Cache backends (Maven mirror)
+      turso/worker/                           Shared Turso Worker (storage routes)
   tests/
     test-ci-scripts.py                        Regression tests
     test-auto-retry.py                        Self-healing resume tests
     fixtures/                                 Test config fixtures
   docs/                                       Documentation
+  website/                                    GitHub Pages site
 ```

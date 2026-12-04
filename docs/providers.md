@@ -18,7 +18,7 @@ delegates to `run-with-progress.sh` for self-healing wrapping.
 
 ## Provider Interface
 
-Every provider must implement these 19 functions:
+Every provider must implement these 20 functions:
 
 | Function | Args | Returns | Purpose |
 |----------|------|---------|---------|
@@ -46,7 +46,7 @@ Six additional functions are optional:
 
 | Function | Args | Returns | Purpose |
 |----------|------|---------|---------|
-| `provider_heal` | `classes logfile cache_path artifact_group` | Extra heal classes (stdout) | Provider-specific self-healing |
+| `provider_healing_rules` | -- | TSV lines (stdout) | Declarative healing rules: `class\tpattern\tremedy\tdescription` |
 | `provider_parse_stats` | `logfile` | JSON string | Parse build log for provider-specific stats |
 | `provider_discover_modules` | `repo_dir` | Module dirs (stdout, one per line) | List module directories from the repo's root build file |
 | `provider_module_graph` | `repo_dir group_id` | `dir\tdep1,dep2` lines (stdout) | Intra-project dependency graph using directory names |
@@ -72,7 +72,7 @@ validate:            provider_validate_artifacts
                           │
 heal (on failure):   provider_code_failure_patterns (classify)
                      provider_test_failure_patterns (classify)
-                     provider_heal (provider-specific repair)
+                     provider_healing_rules (declarative rules)
                           │
 publish:             provider_publish_artifacts (enumerate)
                      provider_publish_metadata (generate indexes)
@@ -214,12 +214,12 @@ Set build commands via environment variables:
 
 ## Writing a New Provider
 
-Create `scripts/providers/<name>/provider.sh` and implement all 19
-required functions. Use an existing provider as a template. The 6
-optional functions (`provider_heal`, `provider_parse_stats`,
+Create `scripts/providers/<name>/provider.sh` and implement all required
+functions. Use an existing provider as a template. The 6 optional
+functions (`provider_healing_rules`, `provider_parse_stats`,
 `provider_discover_modules`, `provider_module_graph`,
 `provider_generate_slice_file`, `provider_verify_artifacts`) add
-provider-specific self-healing, build log parsing, test slicing,
+declarative self-healing rules, build log parsing, test slicing,
 and artifact verification.
 
 Example — a Bazel provider:

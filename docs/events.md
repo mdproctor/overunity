@@ -7,13 +7,13 @@ Events fire on phase transitions and build lifecycle milestones.
 
 | Event | Fires when | Data |
 |-------|-----------|------|
-| `build.started` | Init payload written | run_id, commit |
-| `build.success` | Build archived as success | run_id |
-| `build.failure` | Build archived as failure | run_id |
+| `build.started` | Init payload written | run_id, commit, resume_from, build_mode |
+| `build.success` | Build archived as success | run_id, duration_s, total_tests, build_mode |
+| `build.failure` | Build archived as failure | run_id, duration_s, total_tests, build_mode |
 | `build.cancelled` | Build archived as cancelled | run_id |
 | `phase.started` | Phase → in_progress | phase, run_id |
-| `phase.success` | Phase → success | phase, run_id |
-| `phase.failure` | Phase → failure | phase, run_id |
+| `phase.success` | Phase → success | phase, run_id, duration_s, tests_run, tests_failed |
+| `phase.failure` | Phase → failure | phase, run_id, duration_s, tests_run, tests_failed |
 
 ## How Events Are Stored
 
@@ -113,9 +113,20 @@ with a JSON body:
   "type": "phase.failure",
   "ts": 1732712345678,
   "phase": "agency",
-  "run_id": 46052245803
+  "run_id": 46052245803,
+  "duration_s": 131,
+  "tests_run": 7084,
+  "tests_failed": 2,
+  "cicd.pipeline.task.run.result": "failure",
+  "cicd.pipeline.task.type": "test",
+  "overunity.failure.class": "test_failure",
+  "cicd.pipeline.name": "CI",
+  "vcs.repository.url.full": "https://github.com/myorg/myrepo"
 }
 ```
+
+Webhooks are signed with HMAC-SHA256 when a signing secret is configured.
+The signature is sent in the `X-Webhook-Signature: sha256=<hex>` header.
 
 ### GitHub Artifacts
 
@@ -168,3 +179,28 @@ emission happens server-side).
 1. Create `scripts/backends/events/<name>/backend.sh`
 2. Implement `events_emit` and `events_query`
 3. Set `events.backend: <name>` in overunity.yaml
+
+## OTel Semantic Convention Attributes
+
+All events are automatically enriched with OpenTelemetry CI/CD semantic
+convention attributes (v1.27+). No configuration needed.
+
+**Resource attributes** (every event):
+- `cicd.pipeline.name` -- pipeline name
+- `cicd.pipeline.run.id` -- run ID
+- `vcs.repository.url.full` -- full repository URL
+- `vcs.ref.head.revision` -- commit SHA
+- `vcs.ref.head.name` -- branch name
+
+**Task-level attributes** (phase events):
+- `cicd.pipeline.task.run.result` -- `success`, `failure`, `error`, or `timeout`
+- `cicd.pipeline.task.type` -- `build` or `test`
+- `cicd.pipeline.task.name` -- phase name
+- `overunity.failure.class` -- Overunity-specific classification (failures only)
+
+**Build-level attributes** (build.success/build.failure):
+- `cicd.pipeline.result` -- `success`, `failure`, or `cancellation`
+- `cicd.pipeline.run.url.full` -- full GitHub Actions run URL
+
+See [configuration.md](configuration.md#otel-semantic-conventions) for
+the full attribute mapping table.
