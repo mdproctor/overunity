@@ -226,6 +226,20 @@ a:hover { text-decoration: underline; }
 .ev-row.expandable { cursor: pointer; }
 .ev-row.expandable:hover { background: rgba(255,255,255,0.02); }
 .ev-empty { color: var(--dim); text-align: center; padding: 12px; font-size: 11px; }
+.ev-group { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 4px; overflow: hidden; }
+.ev-group-header { display: flex; align-items: center; gap: 8px; padding: 5px 8px; cursor: pointer; font-size: 11px; transition: background 0.1s; }
+.ev-group-header:hover { background: rgba(255,255,255,0.02); }
+.ev-group-header .ev-gdot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.ev-group-header .ev-gdot.success { background: var(--green); }
+.ev-group-header .ev-gdot.failure { background: var(--red); }
+.ev-group-header .ev-gdot.in_progress { background: var(--blue); animation: pulse 2s ease-in-out infinite; }
+.ev-group-header .ev-gdot.cancelled { background: var(--dim); }
+.ev-group-header .ev-gtag { font-size: 9px; color: var(--muted); }
+.ev-group-header .ev-gexpand { color: var(--dim); font-size: 10px; margin-left: auto; transition: transform 0.2s; }
+.ev-group-header .ev-gexpand.open { transform: rotate(90deg); }
+.ev-group-body { display: none; border-top: 1px solid var(--border); }
+.ev-group-body.open { display: block; }
+.ev-chip.active[data-cat="group"] { background: rgba(168,85,247,0.15); color: var(--purple); border-color: var(--purple); }
 
 @media (max-width: 768px) {
   body { padding: 12px; }
@@ -316,6 +330,7 @@ a:hover { text-decoration: underline; }
       <button class="ev-chip active" data-cat="phase" onclick="toggleFilter('phase')">phase</button>
       <button class="ev-chip active" data-cat="heal" onclick="toggleFilter('heal')">heal</button>
       <button class="ev-chip" data-cat="debug" onclick="toggleFilter('debug')">debug</button>
+      <button class="ev-chip" data-cat="group" id="ev-group-toggle" onclick="toggleGrouping()">group</button>
     </div>
   </div>
   <div id="event-log-entries"></div>
@@ -434,6 +449,7 @@ function ingestServerEvents(events) {
 
 // ── Event filters ────────────────────────────────────────────
 let activeFilters = { build: true, phase: true, heal: true, debug: false };
+let groupByRun = false;
 let searchText = '';
 let searchTimer = null;
 
@@ -442,14 +458,29 @@ function loadFilters() {
     const saved = localStorage.getItem('overunity-event-filters');
     if (saved) activeFilters = JSON.parse(saved);
   } catch (e) {}
-  document.querySelectorAll('.ev-chip').forEach(chip => {
-    chip.classList.toggle('active', !!activeFilters[chip.dataset.cat]);
+  try {
+    const savedGroup = localStorage.getItem('overunity-event-group');
+    if (savedGroup !== null) groupByRun = savedGroup === 'true';
+  } catch (e) {}
+  document.querySelectorAll('.ev-chip[data-cat]').forEach(chip => {
+    if (chip.dataset.cat === 'group') chip.classList.toggle('active', groupByRun);
+    else chip.classList.toggle('active', !!activeFilters[chip.dataset.cat]);
   });
 }
 
 function saveFilters() {
-  try { localStorage.setItem('overunity-event-filters', JSON.stringify(activeFilters)); }
-  catch (e) {}
+  try {
+    localStorage.setItem('overunity-event-filters', JSON.stringify(activeFilters));
+    localStorage.setItem('overunity-event-group', String(groupByRun));
+  } catch (e) {}
+}
+
+function toggleGrouping() {
+  groupByRun = !groupByRun;
+  saveFilters();
+  const chip = document.getElementById('ev-group-toggle');
+  if (chip) chip.classList.toggle('active', groupByRun);
+  renderEvents();
 }
 
 function toggleFilter(cat) {
@@ -460,11 +491,9 @@ function toggleFilter(cat) {
   renderEvents();
 }
 
-function renderEvents() {
-  const el = document.getElementById('event-log-entries');
-  if (!el) return;
+function filterVisible() {
   const lowerSearch = searchText.toLowerCase();
-  const visible = eventStore.filter(ev => {
+  return eventStore.filter(ev => {
     if (!activeFilters[ev.category]) return false;
     if (lowerSearch) {
       const text = (formatEventMsg(ev) + ' ' + (ev.msg || '')).toLowerCase();
@@ -472,43 +501,119 @@ function renderEvents() {
     }
     return true;
   });
+}
+
+function renderEventRow(ev, i) {
+  const time = new Date(ev.ts);
+  const ts = String(time.getHours()).padStart(2, '0') + ':' +
+    String(time.getMinutes()).padStart(2, '0') + ':' +
+    String(time.getSeconds()).padStart(2, '0');
+  const color = EVENT_COLORS[ev.type] || EVENT_COLORS[ev.category] || 'var(--muted)';
+  const icon = EVENT_ICONS[ev.category] || '·';
+  const msg = ev.msg || formatEventMsg(ev);
+  const hasDetail = eventHasDetail(ev);
+  const detailId = 'evd-' + i;
+
+  let html = '<div class="ev-row' + (hasDetail ? ' expandable' : '') + '"' +
+    (hasDetail ? ' onclick="toggleEvDetail(\'' + detailId + '\')"' : '') + '>' +
+    '<span class="ev-icon" style="color:' + color + '">' + icon + '</span>' +
+    '<span class="ev-ts">' + ts + '</span>' +
+    '<span class="ev-type" style="color:' + color + '">' + esc(ev.type) + '</span>' +
+    '<span class="ev-msg">' + msg + '</span>' +
+    '</div>';
+
+  if (hasDetail) {
+    const lines = eventDetail(ev);
+    html += '<div class="ev-detail" id="' + detailId + '">' +
+      lines.map(l => '<div>' + l + '</div>').join('') + '</div>';
+  }
+  return html;
+}
+
+function runStatus(events) {
+  for (const ev of events) {
+    if (ev.type === 'build.success') return 'success';
+    if (ev.type === 'build.failure') return 'failure';
+    if (ev.type === 'build.cancelled') return 'cancelled';
+  }
+  return 'in_progress';
+}
+
+function renderGrouped(visible) {
+  const groups = new Map();
+  const ungrouped = [];
+  visible.forEach(ev => {
+    if (ev.run_id) {
+      if (!groups.has(ev.run_id)) groups.set(ev.run_id, []);
+      groups.get(ev.run_id).push(ev);
+    } else {
+      ungrouped.push(ev);
+    }
+  });
+
+  let html = '';
+  let idx = 0;
+
+  for (const [runId, events] of groups) {
+    const status = runStatus(events);
+    const startEv = events.find(e => e.type === 'build.started');
+    const endEv = events.find(e => e.type === 'build.success' || e.type === 'build.failure');
+    const dur = endEv && endEv.duration_s != null ? fmt(endEv.duration_s) : (startEv ? ago(startEv.ts) : '');
+    const commit = (startEv || events[0]).commit;
+    const mode = (startEv || events[0]).build_mode;
+    const isActive = status === 'in_progress';
+    const gid = 'evg-' + runId;
+
+    html += '<div class="ev-group">' +
+      '<div class="ev-group-header" onclick="toggleEvGroup(\'' + gid + '\')">' +
+      '<span class="ev-gdot ' + status + '"></span>' +
+      '<span>Run #' + esc(runId) + '</span>' +
+      (commit ? '<span class="ev-gtag">' + esc(commit.slice(0, 7)) + '</span>' : '') +
+      '<span class="ev-gtag">' + events.length + ' events</span>' +
+      (dur ? '<span class="ev-gtag">' + dur + '</span>' : '') +
+      (mode && mode !== 'full' ? '<span class="ev-gtag">' + esc(mode) + '</span>' : '') +
+      '<span class="ev-gexpand' + (isActive ? ' open' : '') + '" id="evgx-' + runId + '">▸</span>' +
+      '</div>' +
+      '<div class="ev-group-body' + (isActive ? ' open' : '') + '" id="' + gid + '">' +
+      events.map(ev => renderEventRow(ev, idx++)).join('') +
+      '</div></div>';
+  }
+
+  if (ungrouped.length) {
+    html += ungrouped.map(ev => renderEventRow(ev, idx++)).join('');
+  }
+
+  return html;
+}
+
+function renderEvents() {
+  const el = document.getElementById('event-log-entries');
+  if (!el) return;
+  const visible = filterVisible();
 
   if (!visible.length) {
     el.innerHTML = '<div class="ev-empty">No events match filters</div>';
     return;
   }
 
-  el.innerHTML = visible.map((ev, i) => {
-    const time = new Date(ev.ts);
-    const ts = String(time.getHours()).padStart(2, '0') + ':' +
-      String(time.getMinutes()).padStart(2, '0') + ':' +
-      String(time.getSeconds()).padStart(2, '0');
-    const color = EVENT_COLORS[ev.type] || EVENT_COLORS[ev.category] || 'var(--muted)';
-    const icon = EVENT_ICONS[ev.category] || '·';
-    const msg = ev.msg || formatEventMsg(ev);
-    const hasDetail = eventHasDetail(ev);
-    const detailId = 'evd-' + i;
-
-    let html = '<div class="ev-row' + (hasDetail ? ' expandable' : '') + '"' +
-      (hasDetail ? ' onclick="toggleEvDetail(\'' + detailId + '\')"' : '') + '>' +
-      '<span class="ev-icon" style="color:' + color + '">' + icon + '</span>' +
-      '<span class="ev-ts">' + ts + '</span>' +
-      '<span class="ev-type" style="color:' + color + '">' + esc(ev.type) + '</span>' +
-      '<span class="ev-msg">' + msg + '</span>' +
-      '</div>';
-
-    if (hasDetail) {
-      const lines = eventDetail(ev);
-      html += '<div class="ev-detail" id="' + detailId + '">' +
-        lines.map(l => '<div>' + l + '</div>').join('') + '</div>';
-    }
-    return html;
-  }).join('');
+  if (groupByRun) {
+    el.innerHTML = renderGrouped(visible);
+  } else {
+    let idx = 0;
+    el.innerHTML = visible.map(ev => renderEventRow(ev, idx++)).join('');
+  }
 }
 
 function toggleEvDetail(id) {
   var el = document.getElementById(id);
   if (el) el.classList.toggle('open');
+}
+
+function toggleEvGroup(id) {
+  var el = document.getElementById(id);
+  var arrow = document.getElementById(id.replace('evg-', 'evgx-'));
+  if (el) el.classList.toggle('open');
+  if (arrow) arrow.classList.toggle('open');
 }
 
 document.addEventListener('DOMContentLoaded', () => {
