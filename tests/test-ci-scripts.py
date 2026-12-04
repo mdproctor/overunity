@@ -3872,6 +3872,116 @@ print(json.dumps(data))
     assert data['duration_s'] == 300, f'duration should be 300s, got {data["duration_s"]}'
 
 
+UPDATE_PROGRESS = os.path.join(REPO_ROOT, 'scripts', 'update-progress.sh')
+
+@test('update-progress: phase data contains OTel attributes on failure')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        logfile = os.path.join(tmpdir, 'build.log')
+        with open(logfile, 'w') as f:
+            f.write('[FAILURE_CLASS] test_failure\n')
+            f.write('Tests run: 10, Failures: 2, Errors: 0\n')
+        env = dict(os.environ)
+        env['GITHUB_RUN_ID'] = '555'
+        env['GITHUB_WORKFLOW'] = 'CI'
+        env['GITHUB_SERVER_URL'] = 'https://github.com'
+        env['GITHUB_REPOSITORY'] = 'myorg/myrepo'
+        env['GITHUB_SHA'] = 'abc123'
+        env['GITHUB_REF_NAME'] = 'main'
+        env.pop('CI_DASHBOARD_URL', None)
+        env.pop('CI_DASHBOARD_TOKEN', None)
+        result = subprocess.run(
+            ['bash', UPDATE_PROGRESS,
+             'phase-update', 'engine', 'failure', logfile, '2026-12-04T10:00:00Z',
+             '--dry-run'],
+            capture_output=True, text=True, env=env
+        )
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        data = json.loads(result.stdout)
+        assert data['cicd.pipeline.task.run.result'] == 'failure', \
+            f'expected failure, got {data.get("cicd.pipeline.task.run.result")}'
+        assert data['overunity.failure.class'] == 'test_failure', \
+            f'expected test_failure, got {data.get("overunity.failure.class")}'
+        assert data['cicd.pipeline.task.type'] == 'test', \
+            f'expected test, got {data.get("cicd.pipeline.task.type")}'
+        assert data['cicd.pipeline.task.name'] == 'engine', \
+            f'expected engine, got {data.get("cicd.pipeline.task.name")}'
+
+@test('update-progress: phase data contains OTel attributes on success')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        logfile = os.path.join(tmpdir, 'build.log')
+        with open(logfile, 'w') as f:
+            f.write('BUILD SUCCESS\n')
+        env = dict(os.environ)
+        env['GITHUB_RUN_ID'] = '555'
+        env['GITHUB_WORKFLOW'] = 'CI'
+        env['GITHUB_SERVER_URL'] = 'https://github.com'
+        env['GITHUB_REPOSITORY'] = 'myorg/myrepo'
+        env['GITHUB_SHA'] = 'abc123'
+        env['GITHUB_REF_NAME'] = 'main'
+        env.pop('CI_DASHBOARD_URL', None)
+        env.pop('CI_DASHBOARD_TOKEN', None)
+        result = subprocess.run(
+            ['bash', UPDATE_PROGRESS,
+             'phase-update', 'platform', 'success', logfile, '2026-12-04T10:00:00Z',
+             '--dry-run'],
+            capture_output=True, text=True, env=env
+        )
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        data = json.loads(result.stdout)
+        assert data['cicd.pipeline.task.run.result'] == 'success', \
+            f'expected success, got {data.get("cicd.pipeline.task.run.result")}'
+        assert 'overunity.failure.class' not in data, \
+            'overunity.failure.class should not be present on success'
+        assert data['cicd.pipeline.task.type'] == 'build', \
+            f'expected build, got {data.get("cicd.pipeline.task.type")}'
+
+@test('update-progress: OTel maps infra_failure to error')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        logfile = os.path.join(tmpdir, 'build.log')
+        with open(logfile, 'w') as f:
+            f.write('[FAILURE_CLASS] infra_failure\n')
+        env = dict(os.environ)
+        env['GITHUB_RUN_ID'] = '555'
+        env.pop('CI_DASHBOARD_URL', None)
+        env.pop('CI_DASHBOARD_TOKEN', None)
+        result = subprocess.run(
+            ['bash', UPDATE_PROGRESS,
+             'phase-update', 'engine', 'failure', logfile, '2026-12-04T10:00:00Z',
+             '--dry-run'],
+            capture_output=True, text=True, env=env
+        )
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        data = json.loads(result.stdout)
+        assert data['cicd.pipeline.task.run.result'] == 'error', \
+            f'expected error, got {data.get("cicd.pipeline.task.run.result")}'
+        assert data['overunity.failure.class'] == 'infra_failure', \
+            f'expected infra_failure, got {data.get("overunity.failure.class")}'
+
+@test('update-progress: OTel maps timeout to timeout')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        logfile = os.path.join(tmpdir, 'build.log')
+        with open(logfile, 'w') as f:
+            f.write('[FAILURE_CLASS] timeout\n')
+        env = dict(os.environ)
+        env['GITHUB_RUN_ID'] = '555'
+        env.pop('CI_DASHBOARD_URL', None)
+        env.pop('CI_DASHBOARD_TOKEN', None)
+        result = subprocess.run(
+            ['bash', UPDATE_PROGRESS,
+             'phase-update', 'engine', 'failure', logfile, '2026-12-04T10:00:00Z',
+             '--dry-run'],
+            capture_output=True, text=True, env=env
+        )
+        assert result.returncode == 0, f'Failed: {result.stderr}'
+        data = json.loads(result.stdout)
+        assert data['cicd.pipeline.task.run.result'] == 'timeout', \
+            f'expected timeout, got {data.get("cicd.pipeline.task.run.result")}'
+
+
 # ── Cache policy tests ────────────────────────────────────────────
 
 @test('cache-policy: doc exists')

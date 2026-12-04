@@ -183,10 +183,12 @@ def assemble(progress_data, finished_time, cancelled=False):
         'phases': phases,
         'heal_events': all_heal_events,
         'cicd.pipeline.result': OTEL_CONCLUSION_MAP.get(conclusion, conclusion),
+        'cicd.pipeline.name': current.get('cicd.pipeline.name', ''),
         'cicd.pipeline.run.id': str(current.get('run_id', '')),
-        'vcs.repository.url.full': f"https://github.com/{current.get('repo', '')}",
-        'vcs.ref.head.revision': current.get('commit', ''),
-        'vcs.ref.head.name': current.get('branch', ''),
+        'cicd.pipeline.run.url.full': current.get('run_url', ''),
+        'vcs.repository.url.full': current.get('vcs.repository.url.full', f"https://github.com/{current.get('repo', '')}"),
+        'vcs.ref.head.revision': current.get('vcs.ref.head.revision', current.get('commit', '')),
+        'vcs.ref.head.name': current.get('vcs.ref.head.name', current.get('branch', '')),
     }
 
 

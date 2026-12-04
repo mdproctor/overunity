@@ -208,6 +208,20 @@ elif '$STATUS' in ('success', 'failure', 'skipped'):
             data['duration_s'] = int((e - s).total_seconds())
         except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
     data.update(stats)
+    otel_map = {'code_failure': 'failure', 'test_failure': 'failure', 'infra_failure': 'error', 'infra_healed': 'error', 'stale_cache': 'error', 'timeout': 'timeout', 'unknown': 'failure'}
+    fc = data.get('failure_class', '')
+    if fc:
+        data['cicd.pipeline.task.run.result'] = otel_map.get(fc, 'failure')
+        data['overunity.failure.class'] = fc
+    elif '$STATUS' == 'success':
+        data['cicd.pipeline.task.run.result'] = 'success'
+    elif '$STATUS' == 'failure':
+        data['cicd.pipeline.task.run.result'] = 'failure'
+    data['cicd.pipeline.task.name'] = '$NAME'
+    tf = data.get('tests_flaky', 0)
+    tr = data.get('tests_run', 0)
+    tfl = data.get('tests_failed', 0)
+    data['cicd.pipeline.task.type'] = 'test' if (fc == 'test_failure' or tf > 0 or (tr > 0 and tfl > 0)) else 'build'
 print(json.dumps(data, indent=2))
 ")
     rm -rf "$TMPDIR_PF"
@@ -224,7 +238,19 @@ print(json.dumps(data, indent=2))
         failure) EVENT_TYPE="phase.failure" ;;
       esac
       if [ -n "$EVENT_TYPE" ]; then
-        events_emit "$EVENT_TYPE" "{\"phase\":\"$NAME\",\"run_id\":$RUN_ID}" 2>/dev/null || true
+        OTEL_EVENT=$(python3 -c "
+import json, os
+e = json.loads('''$PHASE_DATA''')
+e['phase'] = e.get('name', '$NAME')
+e['run_id'] = $RUN_ID
+e['cicd.pipeline.name'] = os.environ.get('GITHUB_WORKFLOW', '')
+e['cicd.pipeline.run.id'] = str($RUN_ID)
+e['vcs.repository.url.full'] = os.environ.get('GITHUB_SERVER_URL', '') + '/' + os.environ.get('GITHUB_REPOSITORY', '')
+e['vcs.ref.head.revision'] = os.environ.get('GITHUB_SHA', '')
+e['vcs.ref.head.name'] = os.environ.get('GITHUB_REF_NAME', '')
+print(json.dumps(e))
+" 2>/dev/null) || OTEL_EVENT="{\"phase\":\"$NAME\",\"run_id\":$RUN_ID}"
+        events_emit "$EVENT_TYPE" "$OTEL_EVENT" 2>/dev/null || true
       fi
     fi
     ;;
@@ -236,7 +262,8 @@ print(json.dumps(data, indent=2))
 
     RUN_ID="${GITHUB_RUN_ID:-0}"
     python3 -c "
-import json, sys
+import json, os, sys
+otel_map = {'code_failure': 'failure', 'test_failure': 'failure', 'infra_failure': 'error', 'infra_healed': 'error', 'stale_cache': 'error', 'timeout': 'timeout', 'unknown': 'failure'}
 for phase in json.loads(sys.argv[1]):
     status = phase.get('status', '')
     name = phase.get('name', '')
@@ -245,7 +272,26 @@ for phase in json.loads(sys.argv[1]):
     elif status == 'success': event_type = 'phase.success'
     elif status == 'failure': event_type = 'phase.failure'
     if event_type and name:
-        print(f'{event_type}|{{\"phase\":\"{name}\",\"run_id\":{sys.argv[2]}}}')
+        e = {'phase': name, 'run_id': int(sys.argv[2])}
+        e['cicd.pipeline.name'] = os.environ.get('GITHUB_WORKFLOW', '')
+        e['cicd.pipeline.run.id'] = sys.argv[2]
+        e['cicd.pipeline.task.name'] = name
+        e['vcs.repository.url.full'] = os.environ.get('GITHUB_SERVER_URL', '') + '/' + os.environ.get('GITHUB_REPOSITORY', '')
+        e['vcs.ref.head.revision'] = os.environ.get('GITHUB_SHA', '')
+        e['vcs.ref.head.name'] = os.environ.get('GITHUB_REF_NAME', '')
+        fc = phase.get('failure_class', '')
+        if fc:
+            e['cicd.pipeline.task.run.result'] = otel_map.get(fc, 'failure')
+            e['overunity.failure.class'] = fc
+        elif status == 'success':
+            e['cicd.pipeline.task.run.result'] = 'success'
+        elif status == 'failure':
+            e['cicd.pipeline.task.run.result'] = 'failure'
+        tf = phase.get('tests_flaky', 0)
+        tr = phase.get('tests_run', 0)
+        tfl = phase.get('tests_failed', 0)
+        e['cicd.pipeline.task.type'] = 'test' if (fc == 'test_failure' or tf > 0 or (tr > 0 and tfl > 0)) else 'build'
+        print(f'{event_type}|{json.dumps(e)}')
 " "$BATCH_JSON" "$RUN_ID" | while IFS='|' read -r evt_type evt_data; do
       events_emit "$evt_type" "$evt_data" 2>/dev/null || true
     done
@@ -317,6 +363,17 @@ if cur:
         entry['failure_classes'] = failure_classes
     if self_healing:
         entry['self_healing'] = self_healing
+    import os
+    otel_conclusion_map = {'success': 'success', 'failure': 'failure', 'cancelled': 'cancellation'}
+    entry['cicd.pipeline.result'] = otel_conclusion_map.get(conclusion, conclusion)
+    entry['cicd.pipeline.name'] = os.environ.get('GITHUB_WORKFLOW', '')
+    entry['cicd.pipeline.run.id'] = str(cur.get('run_id', ''))
+    run_url = cur.get('run_url', '')
+    if run_url:
+        entry['cicd.pipeline.run.url.full'] = run_url
+    entry['vcs.repository.url.full'] = os.environ.get('GITHUB_SERVER_URL', '') + '/' + os.environ.get('GITHUB_REPOSITORY', '')
+    entry['vcs.ref.head.revision'] = os.environ.get('GITHUB_SHA', '')
+    entry['vcs.ref.head.name'] = os.environ.get('GITHUB_REF_NAME', '')
     history = data.get('history', [])
     history.insert(0, entry)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()

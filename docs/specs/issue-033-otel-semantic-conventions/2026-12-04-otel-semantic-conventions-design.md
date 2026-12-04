@@ -29,7 +29,7 @@ consumers see no breaking changes — all new fields are additive.
 | `unknown` | `failure` | `unknown` |
 | _(success)_ | `success` | _(absent)_ |
 
-The `overunity.failure.class` attribute preserves Overunity's 6-class
+The `overunity.failure.class` attribute preserves Overunity's 7-class
 taxonomy alongside the OTel 3-value mapping. It is only present on
 non-success outcomes.
 
