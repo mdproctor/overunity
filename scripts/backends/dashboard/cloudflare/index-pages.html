@@ -108,9 +108,57 @@ h1 { font-size: 18px; font-weight: 700; }
   </div>
 </div>
 
+<div id="org-landing" style="display:none">
+  <div class="card">
+    <h2>Overview</h2>
+    <div class="stats" id="org-stats"></div>
+  </div>
+  <div class="card" id="topologies-section">
+    <h2>Topologies</h2>
+    <div id="topology-cards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px"></div>
+  </div>
+  <div class="card" id="repos-section">
+    <h2>Repositories</h2>
+    <div id="repo-controls" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap"></div>
+    <div id="repo-list"></div>
+  </div>
+</div>
+
 <script>
 (async function() {
   const dashboardUrl = location.origin;
+
+  function parseHash() {
+    var params = {};
+    var hash = location.hash.slice(1);
+    if (!hash) return params;
+    hash.split('&').forEach(function(part) {
+      var kv = part.split('=');
+      if (kv[0] && kv[1]) params[kv[0]] = decodeURIComponent(kv[1]);
+    });
+    return params;
+  }
+
+  function setHash(params) {
+    var hash = Object.keys(params).filter(function(k) { return params[k]; }).map(function(k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+    location.hash = hash;
+  }
+
+  async function fetchOrgSummary(org) {
+    try {
+      var r = await fetch(dashboardUrl + '/org/' + org + '/summary');
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { return null; }
+  }
+
+  async function fetchTopologyProgress(tid) {
+    try {
+      var r = await fetch(dashboardUrl + '/t/' + tid + '/progress');
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { return null; }
+  }
 
   async function fetchProgress() {
     try {
@@ -120,18 +168,33 @@ h1 { font-size: 18px; font-weight: 700; }
     } catch { return null; }
   }
 
-  let data = await fetchProgress();
-  document.getElementById('loading').style.display = 'none';
+  var params = parseHash();
+  var viewMode = params.org ? (params.topology ? 'topology' : 'org') : 'legacy';
 
-  if (!data || !data.current) {
-    document.getElementById('loading').style.display = '';
-    document.getElementById('loading').textContent = 'No dashboard data available. Run a build first.';
-    return;
+  if (viewMode === 'org') {
+    document.getElementById('loading').style.display = 'none';
+    await renderOrgLanding(params.org);
+  } else if (viewMode === 'topology') {
+    document.getElementById('loading').style.display = 'none';
+    await renderTopologyFocus(params.org, params.topology);
+  } else {
+    var data = await fetchProgress();
+    document.getElementById('loading').style.display = 'none';
+
+    if (!data || !data.current) {
+      document.getElementById('loading').style.display = '';
+      document.getElementById('loading').textContent = 'No dashboard data available. Run a build first.';
+      return;
+    }
+
+    var current = data.current;
+    document.getElementById('current-section').style.display = '';
+    document.getElementById('charts-section').style.display = '';
   }
 
-  const current = data.current;
-  document.getElementById('current-section').style.display = '';
-  document.getElementById('charts-section').style.display = '';
+  if (viewMode !== 'legacy') return;
+
+  window.addEventListener('hashchange', function() { location.reload(); });
 
   // Run metadata
   function fmtAgo(iso) {
@@ -347,6 +410,117 @@ h1 { font-size: 18px; font-weight: 700; }
         '</div></div>';
     });
     document.getElementById('history-list').innerHTML = histHtml;
+  }
+  async function renderOrgLanding(org) {
+    document.getElementById('current-section').style.display = 'none';
+    document.getElementById('charts-section').style.display = 'none';
+    document.getElementById('org-landing').style.display = '';
+    document.querySelector('.subtitle').textContent = org + ' — org dashboard';
+
+    var data = await fetchOrgSummary(org);
+    if (!data) {
+      document.getElementById('org-stats').innerHTML = '<span style="color:var(--muted)">No data for this org</span>';
+      return;
+    }
+
+    var statsEl = document.getElementById('org-stats');
+    statsEl.innerHTML =
+      '<div class="stat"><div class="value">' + data.stats.total_repos + '</div><div class="label">repos</div></div>' +
+      '<div class="stat"><div class="value ' + (data.stats.pass_rate >= 0.8 ? 'green' : 'red') + '">' + Math.round(data.stats.pass_rate * 100) + '%</div><div class="label">pass rate</div></div>' +
+      '<div class="stat"><div class="value ' + (data.stats.recent_failures > 0 ? 'red' : 'green') + '">' + data.stats.recent_failures + '</div><div class="label">failures</div></div>';
+
+    var cardsEl = document.getElementById('topology-cards');
+    cardsEl.innerHTML = data.topologies.map(function(t) {
+      var ps = (t.current && t.current.phases_summary) || {};
+      var total = (ps.success || 0) + (ps.failure || 0) + (ps.pending || 0) + (ps.in_progress || 0);
+      var status = ps.failure ? 'failure' : ps.in_progress ? 'in_progress' : ps.success ? 'success' : 'pending';
+      var dotClass = { success: 'success', failure: 'failure', in_progress: 'in_progress' }[status] || '';
+      var stale = t.current && t.current.started && (Date.now() - new Date(t.current.started).getTime()) > 30 * 86400000;
+
+      return '<div class="card" style="cursor:pointer;' + (stale ? 'opacity:0.5' : '') + '" onclick="setHash({org:\'' + org + '\',topology:\'' + t.id + '\'})">' +
+        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">' +
+        '<span class="hdot ' + dotClass + '"></span>' +
+        '<strong>' + t.id + '</strong>' +
+        (stale ? '<span style="font-size:9px;color:var(--muted)">stale</span>' : '') +
+        '</div>' +
+        (t.current ? '<div style="font-size:11px;color:var(--muted)">Run #' + t.current.run_id + ' · ' + (total ? (ps.success || 0) + '/' + total + ' passed' : 'pending') + '</div>' : '<div style="font-size:11px;color:var(--muted)">No builds</div>') +
+        '</div>';
+    }).join('');
+
+    renderRepoList(data.repos, org);
+  }
+
+  window.repoSortBy = 'name';
+  window.repoFilter = 'all';
+  window._repoData = [];
+  window.setHash = setHash;
+  window.renderRepoList = renderRepoList;
+
+  function renderRepoList(repos, org) {
+    window._repoData = repos;
+    var controlsEl = document.getElementById('repo-controls');
+    controlsEl.innerHTML =
+      '<select onchange="repoSortBy=this.value;renderRepoList(window._repoData,\'' + org + '\')" style="background:var(--surface2,#1c2128);border:1px solid var(--border);border-radius:6px;padding:4px 8px;color:var(--text);font-family:inherit;font-size:11px">' +
+      '<option value="name">A-Z</option><option value="recent">Recent build</option><option value="failure">Recent failure</option></select>' +
+      '<span class="badge" style="border:1px solid #22c55e;color:#22c55e;cursor:pointer" onclick="repoFilter=repoFilter===\'passed\'?\'all\':\'passed\';renderRepoList(window._repoData,\'' + org + '\')">passed</span>' +
+      '<span class="badge" style="border:1px solid #ef4444;color:#ef4444;cursor:pointer" onclick="repoFilter=repoFilter===\'failed\'?\'all\':\'failed\';renderRepoList(window._repoData,\'' + org + '\')">failed</span>' +
+      '<span class="badge" style="border:1px solid #f59e0b;color:#f59e0b;cursor:pointer" onclick="repoFilter=repoFilter===\'building\'?\'all\':\'building\';renderRepoList(window._repoData,\'' + org + '\')">building</span>';
+
+    var sorted = repos.slice();
+    if (window.repoSortBy === 'name') sorted.sort(function(a, b) { return a.name.localeCompare(b.name); });
+    if (window.repoFilter !== 'all') {
+      sorted = sorted.filter(function(r) {
+        var phases = (r.current && r.current.phases) || [];
+        if (repoFilter === 'passed') return phases.length && phases.every(function(p) { return p.status === 'success'; });
+        if (repoFilter === 'failed') return phases.some(function(p) { return p.status === 'failure'; });
+        if (repoFilter === 'building') return phases.some(function(p) { return p.status === 'in_progress'; });
+        return true;
+      });
+    }
+
+    var listEl = document.getElementById('repo-list');
+    listEl.innerHTML = sorted.map(function(r) {
+      var phases = (r.current && r.current.phases) || [];
+      var status = phases.some(function(p) { return p.status === 'failure'; }) ? 'failure' :
+                   phases.some(function(p) { return p.status === 'in_progress'; }) ? 'in_progress' :
+                   phases.length && phases.every(function(p) { return p.status === 'success'; }) ? 'success' : 'pending';
+      var dotClass = { success: 'success', failure: 'failure', in_progress: 'in_progress' }[status] || '';
+      return '<div class="history-item"><div class="history-summary">' +
+        '<span class="hdot ' + dotClass + '"></span>' +
+        '<strong style="font-size:12px">' + r.name + '</strong>' +
+        '<span style="font-size:10px;color:var(--muted)">' + (r.current ? 'Run #' + r.current.run_id : 'No builds') + '</span>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  async function renderTopologyFocus(org, topology) {
+    document.getElementById('org-landing').style.display = 'none';
+    document.getElementById('current-section').style.display = '';
+    document.getElementById('charts-section').style.display = '';
+    document.querySelector('.subtitle').innerHTML = '<a href="#org=' + org + '" style="color:var(--muted);text-decoration:none">' + org + '</a> / ' + topology;
+
+    var data = await fetchTopologyProgress(topology);
+    if (!data || !data.current) {
+      document.getElementById('loading').style.display = '';
+      document.getElementById('loading').textContent = 'No data for topology ' + topology;
+      return;
+    }
+
+    current = data.current;
+    var metaEl = document.getElementById('run-meta');
+    var runUrl = current.run_url || '#';
+    var metaHtml = '<a href="' + runUrl + '" target="_blank">Run #' + (current.run_id || '?') + '</a>';
+    metaHtml += '<span style="color:var(--muted)">' + (current.commit || '') + '</span>';
+    var hasFailed = (current.phases || []).some(function(p) { return p.status === 'failure'; });
+    if (hasFailed) metaHtml += '<span class="badge failed">FAILED</span>';
+    metaEl.innerHTML = metaHtml;
+
+    if (current.phases && current.phases.length) {
+      var pipeEl = document.getElementById('pipeline-viz');
+      pipeEl.phases = current.phases;
+      pipeEl.pipeline = data.pipeline || { levels: current.phases.map(function(p, i) { return { id: 'L' + (i + 1), stacks: [[p.name]] }; }) };
+      pipeEl.run = current;
+    }
   }
 })();
 </script>
