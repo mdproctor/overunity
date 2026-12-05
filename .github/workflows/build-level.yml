@@ -1,0 +1,170 @@
+name: Build Level
+
+on:
+  workflow_call:
+    inputs:
+      level:
+        description: "Level identifier (L1-L7)"
+        type: string
+        required: true
+      matrix_json:
+        description: "Matrix strategy JSON for this level"
+        type: string
+        required: true
+      timeout:
+        description: "Job timeout in minutes"
+        type: number
+        required: true
+      config_json:
+        description: "Packed read-config outputs (JSON blob)"
+        type: string
+        required: true
+      build_mode:
+        description: "Build mode (dry/compile/test/full)"
+        type: string
+        required: true
+      build_args:
+        description: "Extra build arguments"
+        type: string
+        default: ''
+      resume_from:
+        description: "Resume from level"
+        type: string
+        default: ''
+      source_run_id:
+        description: "Source run ID for test mode artifact fallback"
+        type: string
+        default: ''
+      build_flags:
+        description: "Build flags from config job"
+        type: string
+        default: ''
+      single_repo:
+        description: "Single-repo mode flag"
+        type: string
+        default: 'false'
+    secrets:
+      DASHBOARD_TOKEN:
+        required: false
+      GH_PAT:
+        required: false
+      MAVEN_MIRROR_TOKEN:
+        required: false
+
+jobs:
+  build:
+    name: "${{ inputs.level }}: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix_json) }}
+    steps:
+      - name: Unpack config
+        id: config
+        env:
+          CONFIG_JSON: ${{ inputs.config_json }}
+        run: |
+          python3 << 'PYEOF'
+          import json, os, hashlib
+          config = json.loads(os.environ['CONFIG_JSON'])
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              for k, v in config.items():
+                  sv = str(v)
+                  if '\n' in sv:
+                      delim = hashlib.md5(k.encode()).hexdigest()[:8]
+                      f.write(f'{k}<<{delim}\n{sv}\n{delim}\n')
+                  else:
+                      f.write(f'{k}={sv}\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f"CI_DASHBOARD_URL={config.get('dashboard-url', '')}\n")
+              f.write(f"OVERUNITY_PIPELINE={config.get('pipeline-path', '')}\n")
+              f.write(f"OVERUNITY_DASHBOARD_BACKEND={config.get('dashboard-backend', '')}\n")
+              f.write(f"OVERUNITY_EVENTS_BACKEND={config.get('events-backend') or 'none'}\n")
+          PYEOF
+      - uses: actions/checkout@v4
+        with: { submodules: false }
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with: { repository: mdproctor/overunity, path: .overunity }
+      - name: Set up Java
+        if: inputs.build_mode != 'dry' && (steps.config.outputs.build-provider == 'maven' || steps.config.outputs.build-provider == 'gradle')
+        uses: actions/setup-java@v4
+        with: { java-version: '${{ steps.config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
+        env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+      - name: Set up Node
+        if: inputs.build_mode != 'dry'
+        uses: actions/setup-node@v4
+        with: { node-version: '${{ steps.config.outputs.node-version || ''22'' }}' }
+      - name: Enable Corepack
+        if: inputs.build_mode != 'dry'
+        shell: bash
+        run: corepack enable
+      - name: Restore build cache
+        if: inputs.build_mode != 'dry'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.config.outputs.cache-path }}
+          key: deps-${{ runner.os }}-${{ steps.config.outputs.project-key }}-${{ hashFiles(steps.config.outputs.cache-key-pattern || '**/*.xml') }}
+          restore-keys: deps-${{ runner.os }}-${{ steps.config.outputs.project-key }}-
+      - name: Restore extra cache
+        if: inputs.build_mode != 'dry' && steps.config.outputs.extra-cache-path != ''
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.config.outputs.extra-cache-path }}
+          key: ${{ steps.config.outputs.extra-cache-key }}-${{ runner.os }}
+          restore-keys: ${{ steps.config.outputs.extra-cache-key }}-${{ runner.os }}-
+      - name: Download source build artifacts
+        if: inputs.build_mode == 'test' && inputs.source_run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: "m2-*"
+          path: ${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}
+          merge-multiple: true
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+      - name: Download build artifacts
+        if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
+        uses: actions/download-artifact@v4
+        continue-on-error: ${{ inputs.single_repo == 'true' || inputs.resume_from != '' }}
+        with: { pattern: "m2-*", path: '${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}', merge-multiple: true }
+      - name: Restore snapshot cache
+        if: inputs.build_mode != 'dry'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}
+          key: ${{ steps.config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ steps.config.outputs.project-key }}-${{ runner.os }}-
+      - name: Configure Maven settings
+        if: steps.config.outputs.build-provider == 'maven' || steps.config.outputs.build-provider == 'gradle'
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+        env:
+          MAVEN_MIRROR_URL: ${{ steps.config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ steps.config.outputs.maven-proxy }}
+      - name: Build
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.config.outputs.build-provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ inputs.build_flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --build-file-overrides '${{ matrix.build_file_overrides || '{}' }}'
+      - name: Upload artifacts
+        if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
+        uses: actions/upload-artifact@v4
+        with: { name: "m2-${{ inputs.level }}-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
