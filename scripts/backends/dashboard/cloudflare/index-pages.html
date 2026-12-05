@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overunity CI Dashboard (Pages)</title>
+<script src="dashboard-bundle.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-yaml@4/dist/js-yaml.min.js"></script>
+<style>
+:root {
+  --bg: #0d1117; --surface: #161b22; --border: #30363d;
+  --text: #e6edf3; --muted: #7d8590;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font-family: 'SF Mono','Cascadia Code','Fira Code',monospace; font-size: 13px; padding: 20px; max-width: 1400px; margin: 0 auto; }
+h1 { font-size: 18px; font-weight: 700; }
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.subtitle { color: var(--muted); font-size: 11px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.card h2 { font-size: 11px; font-weight: 600; margin-bottom: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+.metrics-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+@media (max-width: 768px) { .charts-row { grid-template-columns: 1fr; } }
+#loading { color: var(--muted); padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>Overunity CI Dashboard <span style="color:var(--muted);font-size:12px">(pages components)</span></h1>
+    <div class="subtitle">Proof of concept — pages-viz components with live data</div>
+  </div>
+</div>
+
+<div id="loading">Loading dashboard data...</div>
+
+<div id="stats-section" style="display:none">
+  <div class="metrics-row" id="metrics"></div>
+</div>
+
+<div id="charts-section" style="display:none">
+  <div class="charts-row">
+    <div class="card">
+      <h2>Heal Success Rate</h2>
+      <pages-pie-chart id="heal-donut" style="height:250px"></pages-pie-chart>
+    </div>
+    <div class="card">
+      <h2>Build Health</h2>
+      <pages-meter id="health-gauge" style="height:250px"></pages-meter>
+    </div>
+  </div>
+  <div class="charts-row">
+    <div class="card">
+      <h2>Heals by Class</h2>
+      <pages-bar-chart id="heal-bars" style="height:250px"></pages-bar-chart>
+    </div>
+  </div>
+</div>
+
+<script>
+(async function() {
+  const dashboardUrl = location.origin;
+
+  async function fetchProgress() {
+    try {
+      const r = await fetch(dashboardUrl + '/progress');
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { return null; }
+  }
+
+  const data = await fetchProgress();
+  document.getElementById('loading').style.display = 'none';
+
+  if (!data || !data.current) {
+    document.getElementById('loading').style.display = '';
+    document.getElementById('loading').textContent = 'No dashboard data available. Run a build first.';
+    return;
+  }
+
+  const current = data.current;
+  document.getElementById('stats-section').style.display = '';
+  document.getElementById('charts-section').style.display = '';
+
+  // Stat tiles using pages-metric
+  const metricsEl = document.getElementById('metrics');
+  const stats = [
+    { label: 'Build Mode', value: current.build_mode || '—' },
+    { label: 'Status', value: current.status || '—' },
+    { label: 'Levels', value: (current.phases || []).length },
+    { label: 'Run ID', value: current.run_id || '—' },
+  ];
+
+  for (const s of stats) {
+    const metric = document.createElement('pages-metric');
+    metric.setAttribute('label', s.label);
+    metric.setAttribute('value', String(s.value));
+    metric.setAttribute('variant', 'card');
+    metricsEl.appendChild(metric);
+  }
+
+  // Heal donut
+  const healPhases = (current.phases || []).filter(p => p.heals);
+  let healSuccess = 0, healFail = 0;
+  for (const p of healPhases) {
+    if (p.heals) {
+      healSuccess += p.heals.filter(h => h.repaired).length;
+      healFail += p.heals.filter(h => !h.repaired).length;
+    }
+  }
+
+  if (healSuccess + healFail > 0) {
+    const donut = document.getElementById('heal-donut');
+    donut.setAttribute('data', JSON.stringify([
+      { name: 'Repaired', value: healSuccess },
+      { name: 'Failed', value: healFail }
+    ]));
+    donut.setAttribute('options', JSON.stringify({
+      series: [{ type: 'pie', radius: ['50%', '70%'] }],
+      color: ['#22c55e', '#ef4444']
+    }));
+  }
+
+  // Health gauge
+  const healthScore = current.health_score;
+  if (healthScore != null) {
+    const gauge = document.getElementById('health-gauge');
+    gauge.setAttribute('value', String(healthScore));
+    gauge.setAttribute('max', '100');
+    gauge.setAttribute('label', 'Health Score');
+  }
+
+  // Heal bars by class
+  const healCounts = {};
+  for (const p of healPhases) {
+    for (const h of (p.heals || [])) {
+      const cls = h.class || 'unknown';
+      healCounts[cls] = (healCounts[cls] || 0) + 1;
+    }
+  }
+  if (Object.keys(healCounts).length > 0) {
+    const bars = document.getElementById('heal-bars');
+    const barData = Object.entries(healCounts).map(([k, v]) => ({ name: k, value: v }));
+    bars.setAttribute('data', JSON.stringify(barData));
+    bars.setAttribute('options', JSON.stringify({
+      xAxis: { type: 'value' },
+      yAxis: { type: 'category', data: barData.map(d => d.name) },
+      series: [{ type: 'bar', data: barData.map(d => d.value) }],
+      color: ['#3b82f6']
+    }));
+  }
+})();
+</script>
+
+</body>
+</html>
