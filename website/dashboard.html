@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overunity CI Dashboard (Pages)</title>
+<script src="dashboard-bundle.js"></script>
+<script src="overunity-pipeline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-yaml@4/dist/js-yaml.min.js"></script>
+<style>
+:root {
+  --bg: #0d1117; --surface: #161b22; --border: #30363d;
+  --text: #e6edf3; --muted: #7d8590;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font-family: 'SF Mono','Cascadia Code','Fira Code',monospace; font-size: 13px; padding: 20px; max-width: 1400px; margin: 0 auto; }
+h1 { font-size: 18px; font-weight: 700; }
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.subtitle { color: var(--muted); font-size: 11px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.card h2 { font-size: 11px; font-weight: 600; margin-bottom: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+.stats { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.stat { text-align: center; min-width: 70px; }
+.stat .value { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.stat .label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.stat .value.green { color: #22c55e; }
+.stat .value.red { color: #ef4444; }
+.stat .value.yellow { color: #f59e0b; }
+.run-meta { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; font-size: 12px; }
+.loc-summary { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 11px; }
+.loc-total { font-weight: 700; font-size: 13px; margin-right: 4px; }
+.loc-tag { padding: 1px 6px; border-radius: 8px; font-size: 9px; font-weight: 600; }
+.loc-tag.java { background: rgba(245,158,11,0.15); color: #d97706; }
+.loc-tag.test { background: rgba(139,92,246,0.15); color: #8b5cf6; }
+.loc-tag.ts { background: rgba(59,130,246,0.15); color: #3b82f6; }
+.loc-tag.yaml { background: rgba(16,185,129,0.15); color: #10b981; }
+.loc-tag.json { background: rgba(236,72,153,0.15); color: #ec4899; }
+.badge { padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; display: inline-block; }
+.badge.mode { background: rgba(107,114,128,0.2); color: var(--muted); }
+.badge.failed { background: rgba(239,68,68,0.3); color: #ef4444; font-size: 11px; padding: 3px 10px; }
+.history-item { border: 1px solid var(--border, #30363d); border-radius: 6px; margin-bottom: 3px; overflow: hidden; }
+.history-summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 11px; flex-wrap: wrap; }
+.history-summary:hover { background: rgba(255,255,255,0.02); }
+.hdot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+.hdot.success { background: #22c55e; }
+.hdot.failure { background: #ef4444; }
+.htag { font-size: 9px; color: var(--muted); }
+.hexpand { color: var(--dim, #484f58); font-size: 10px; margin-left: auto; }
+.hbtn { background: none; border: none; cursor: pointer; font-size: 12px; padding: 2px 4px; opacity: 0.5; }
+.hbtn:hover { opacity: 1; }
+.last-green { border-color: #22c55e; background: rgba(34,197,94,0.04); }
+.last-green-tag { font-size: 8px; font-weight: 700; color: #22c55e; text-transform: uppercase; letter-spacing: 0.5px; }
+.chart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
+.chart-card { background: var(--surface2, #1c2128); border: 1px solid var(--border, #30363d); border-radius: 6px; padding: 10px; }
+.chart-card h3 { font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+.chart-card pages-line-chart { display: block; height: 120px; overflow: hidden; }
+.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+@media (max-width: 768px) { .charts-row { grid-template-columns: 1fr; } }
+#loading { color: var(--muted); padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>Overunity CI <span style="color:var(--muted);font-size:12px">(pages)</span></h1>
+    <div class="subtitle">reactor build dashboard</div>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <span style="font-size:9px;color:var(--muted)" id="refresh-info"></span>
+  </div>
+</div>
+
+<div id="nav-pills" style="display:none;margin-bottom:16px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
+
+<div id="loading">Loading dashboard data...</div>
+
+<div id="current-section" class="card" style="display:none">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+    <h2 style="margin-bottom:0">Current Build</h2>
+    <div id="build-actions" style="display:flex;gap:6px">
+      <span id="cancel-btn" class="badge" style="border:1px solid var(--red,#ef4444);color:var(--red,#ef4444);cursor:pointer;padding:3px 10px;font-size:10px">Cancel</span>
+      <span id="build-btn" class="badge" style="border:1px solid var(--green,#22c55e);color:var(--green,#22c55e);cursor:pointer;padding:3px 10px;font-size:10px;background:rgba(34,197,94,0.1)">Build</span>
+    </div>
+  </div>
+  <div class="run-meta" id="run-meta"></div>
+  <div class="loc-summary" id="loc-summary"></div>
+  <overunity-pipeline id="pipeline-viz"></overunity-pipeline>
+</div>
+
+<div id="charts-section" style="display:none">
+  <div class="card" id="trends-section" style="display:none">
+    <h2>Trends</h2>
+    <div class="stats" id="trend-stats"></div>
+    <div class="chart-grid" id="chart-grid"></div>
+  </div>
+
+  <div class="card" id="history-section" style="display:none">
+    <h2>Build History</h2>
+    <div id="history-list"></div>
+  </div>
+
+  <div class="card">
+    <h2>Event Log</h2>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+      <input type="text" placeholder="Search events..." style="flex:1;background:var(--surface2,#1c2128);border:1px solid var(--border,#30363d);border-radius:6px;padding:6px 10px;color:var(--text,#e6edf3);font-family:inherit;font-size:12px;outline:none">
+      <span class="badge" style="border:1px solid #22c55e;color:#22c55e;cursor:pointer">build</span>
+      <span class="badge" style="border:1px solid #3b82f6;color:#3b82f6;cursor:pointer">phase</span>
+      <span class="badge" style="border:1px solid #f59e0b;color:#f59e0b;cursor:pointer">heal</span>
+      <span class="badge" style="border:1px solid var(--dim,#484f58);color:var(--muted);cursor:pointer">debug</span>
+      <span class="badge" style="border:1px solid var(--dim,#484f58);color:var(--muted);cursor:pointer">group</span>
+    </div>
+    <div style="color:var(--muted);text-align:center;padding:16px;font-size:12px">No events match filters</div>
+  </div>
+</div>
+
+<div id="org-landing" style="display:none">
+  <div class="card">
+    <h2>Overview</h2>
+    <div class="stats" id="org-stats"></div>
+  </div>
+  <div class="card" id="topologies-section">
+    <h2>Topologies</h2>
+    <div id="topology-cards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px"></div>
+  </div>
+  <div class="card" id="repos-section">
+    <h2>Repositories</h2>
+    <div id="repo-controls" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap"></div>
+    <div id="repo-list"></div>
+  </div>
+</div>
+
+<script>
+(async function() {
+  const dashboardUrl = location.origin;
+
+  function parseHash() {
+    var params = {};
+    var hash = location.hash.slice(1);
+    if (!hash) return params;
+    hash.split('&').forEach(function(part) {
+      var kv = part.split('=');
+      if (kv[0] && kv[1]) params[kv[0]] = decodeURIComponent(kv[1]);
+    });
+    return params;
+  }
+
+  function setHash(params) {
+    var hash = Object.keys(params).filter(function(k) { return params[k]; }).map(function(k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+    location.hash = hash;
+  }
+
+  async function fetchOrgSummary(org) {
+    try {
+      var r = await fetch(dashboardUrl + '/org/' + org + '/summary');
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { return null; }
+  }
+
+  async function fetchTopologyProgress(tid) {
+    try {
+      var r = await fetch(dashboardUrl + '/t/' + tid + '/progress');
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { return null; }
+  }
+
+  async function fetchProgress() {
+    try {
+      const r = await fetch(dashboardUrl + '/progress');
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { return null; }
+  }
+
+  window.setHash = setHash;
+  window.renderRepoList = renderRepoList;
+
+  async function buildNavPills(org, activeTopology) {
+    var pillsEl = document.getElementById('nav-pills');
+    var summary = await fetchOrgSummary(org);
+    if (!summary) { pillsEl.style.display = 'none'; return; }
+    pillsEl.style.display = 'flex';
+
+    var html = '<a href="#org=' + org + '" class="badge" style="cursor:pointer;padding:3px 10px;font-size:10px;text-decoration:none;border:1px solid var(--border);' + (!activeTopology ? 'background:rgba(255,255,255,0.1);color:var(--text)' : 'color:var(--muted)') + '">' + org + '</a>';
+    summary.topologies.forEach(function(t) {
+      var isActive = t.id === activeTopology;
+      var dotColor = { failure: '#ef4444', success: '#22c55e', in_progress: '#f59e0b' };
+      var ps = (t.current && t.current.phases_summary) || {};
+      var status = ps.failure ? 'failure' : ps.in_progress ? 'in_progress' : ps.success ? 'success' : 'pending';
+      var dot = dotColor[status] || 'var(--muted)';
+      html += '<a href="#org=' + org + '&topology=' + t.id + '" class="badge" style="cursor:pointer;padding:3px 10px;font-size:10px;text-decoration:none;border:1px solid ' + (isActive ? dot : 'var(--border)') + ';' + (isActive ? 'background:rgba(255,255,255,0.1);color:var(--text)' : 'color:var(--muted)') + '"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:' + dot + ';margin-right:4px"></span>' + t.id + '</a>';
+    });
+    pillsEl.innerHTML = html;
+  }
+
+  window.addEventListener('hashchange', function() { location.reload(); });
+
+  var params = parseHash();
+  var viewMode = params.org ? (params.topology ? 'topology' : 'org') : 'legacy';
+
+  if (viewMode === 'org') {
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('build-actions').style.display = 'none';
+    await buildNavPills(params.org, null);
+    await renderOrgLanding(params.org);
+    return;
+  }
+
+  // Topology and legacy share the same rendering pipeline — different data source
+  var data;
+  if (viewMode === 'topology') {
+    data = await fetchTopologyProgress(params.topology);
+    await buildNavPills(params.org, params.topology);
+    document.querySelector('.subtitle').innerHTML = params.topology;
+    // Build/Cancel state is set after data loads (below)
+  } else {
+    data = await fetchProgress();
+  }
+  document.getElementById('loading').style.display = 'none';
+
+  if (!data || !data.current) {
+    document.getElementById('loading').style.display = '';
+    document.getElementById('loading').textContent = viewMode === 'topology' ? 'No data for topology ' + params.topology : 'No dashboard data available. Run a build first.';
+    return;
+  }
+
+  var current = data.current;
+  document.getElementById('current-section').style.display = '';
+  document.getElementById('charts-section').style.display = '';
+
+  // Build/Cancel button state — only the valid action is active
+  var isBuilding = (current.phases || []).some(function(p) { return p.status === 'in_progress'; });
+  var cancelBtn = document.getElementById('cancel-btn');
+  var buildBtn = document.getElementById('build-btn');
+  if (isBuilding) {
+    buildBtn.style.opacity = '0.3';
+    buildBtn.style.pointerEvents = 'none';
+    cancelBtn.style.opacity = '1';
+    cancelBtn.style.pointerEvents = 'auto';
+  } else {
+    cancelBtn.style.opacity = '0.3';
+    cancelBtn.style.pointerEvents = 'none';
+    buildBtn.style.opacity = '1';
+    buildBtn.style.pointerEvents = 'auto';
+  }
+
+  // Run metadata
+  function fmtAgo(iso) {
+    if (!iso) return '';
+    var s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 60) return s + 's ago';
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + 'm' + (s % 60) + 's ago';
+    return Math.floor(m / 60) + 'h' + (m % 60) + 'm ago';
+  }
+  function fmtLoc(n) {
+    if (!n) return '';
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+    if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+    return n + '';
+  }
+
+  var metaEl = document.getElementById('run-meta');
+  var runUrl = current.run_url || '#';
+  var metaHtml = '<a href="' + runUrl + '" target="_blank">Run #' + (current.run_id || '?') + '</a>';
+  metaHtml += '<span style="color:var(--muted)">' + (current.commit || '') + '</span>';
+  metaHtml += '<span style="color:var(--muted)">' + fmtAgo(current.started) + '</span>';
+  var hasFailed = (current.phases || []).some(function(p) { return p.status === 'failure'; });
+  if (hasFailed) metaHtml += '<span class="badge failed">FAILED</span>';
+  if (current.build_mode && current.build_mode !== 'full') {
+    metaHtml += '<span class="badge mode">' + (current.build_mode === 'compile' ? 'compile only' : current.build_mode) + '</span>';
+  }
+  metaEl.innerHTML = metaHtml;
+
+  // LOC summary
+  var locEl = document.getElementById('loc-summary');
+  var totals = { java_src: 0, java_test: 0, ts: 0, yaml: 0, json: 0, xml: 0, total: 0 };
+  var hasLoc = false;
+  (current.phases || []).forEach(function(p) {
+    if (p.loc) { hasLoc = true; Object.keys(totals).forEach(function(k) { totals[k] += (p.loc[k] || 0); }); }
+  });
+  if (hasLoc) {
+    locEl.innerHTML = '<span class="loc-total">' + fmtLoc(totals.total) + ' lines</span>' +
+      (totals.java_src ? '<span class="loc-tag java">Java ' + fmtLoc(totals.java_src) + '</span>' : '') +
+      (totals.java_test ? '<span class="loc-tag test">Tests ' + fmtLoc(totals.java_test) + '</span>' : '') +
+      (totals.ts ? '<span class="loc-tag ts">TS ' + fmtLoc(totals.ts) + '</span>' : '') +
+      (totals.yaml ? '<span class="loc-tag yaml">YAML ' + fmtLoc(totals.yaml) + '</span>' : '') +
+      (totals.json ? '<span class="loc-tag json">JSON ' + fmtLoc(totals.json) + '</span>' : '');
+  }
+
+  // Pipeline visualization
+  if (current.phases && current.phases.length) {
+    const pipeEl = document.getElementById('pipeline-viz');
+    pipeEl.phases = current.phases;
+    pipeEl.pipeline = data.pipeline || { levels: current.phases.map((p, i) => ({ id: 'L' + (i + 1), stacks: [[p.name]] }))};
+    pipeEl.run = current;
+  }
+
+  function makeDataSet(columns, rows) {
+    return {
+      columns: columns.map((name, i) => ({ id: `c${i}`, name, type: 'string' })),
+      rows: rows.map(cells => ({ cells: cells.map(v => ({ type: v === null ? 'NULL' : 'VALUE', value: v })) }))
+    };
+  }
+
+  // Heal donut
+  const healPhases = (current.phases || []).filter(p => p.heals);
+  let healSuccess = 0, healFail = 0;
+  for (const p of healPhases) {
+    if (p.heals) {
+      healSuccess += p.heals.filter(h => h.repaired).length;
+      healFail += p.heals.filter(h => !h.repaired).length;
+    }
+  }
+
+  // Self-healing panel only shown when heal API data is available
+  // (not from phase data — that's a different view)
+  if (false && healSuccess + healFail > 0) {
+    document.getElementById('heal-panel').style.display = '';
+    const donut = document.getElementById('heal-donut');
+    var monoFont = "'SF Mono','Cascadia Code','Fira Code',monospace";
+    donut.props = {
+      subtype: 'donut',
+      width: 120,
+      height: 120,
+      color: ['#22c55e', '#ef4444'],
+      legend: { show: false },
+      tooltip: { show: false },
+      animation: false,
+      echarts: {
+        textStyle: { fontFamily: monoFont, fontSize: 9, color: '#e6edf3' },
+        series: [{ label: { show: true, fontSize: 8, fontFamily: monoFont, color: '#e6edf3' }, radius: ['50%', '72%'] }]
+      }
+    };
+    donut.dataSet = makeDataSet(['Category', 'Count'], [
+      ['Repaired', healSuccess],
+      ['Failed', healFail]
+    ]);
+
+    // CSS horizontal bars (not ECharts — compact, no axes)
+    var totalHeals = healSuccess + healFail;
+    var barsHtml = '';
+    var healCounts = {};
+    for (var pi = 0; pi < healPhases.length; pi++) {
+      for (var hi = 0; hi < (healPhases[pi].heals || []).length; hi++) {
+        var cls = healPhases[pi].heals[hi].class || 'unknown';
+        healCounts[cls] = (healCounts[cls] || 0) + 1;
+      }
+    }
+    var maxCount = Math.max.apply(null, Object.values(healCounts));
+    Object.keys(healCounts).sort().forEach(function(cls) {
+      var pct = Math.round((healCounts[cls] / maxCount) * 100);
+      barsHtml += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">' +
+        '<span style="font-size:9px;color:var(--muted);min-width:100px;text-align:right">' + cls + '</span>' +
+        '<div style="flex:1;height:14px;background:var(--surface2,#1c2128);border-radius:3px;overflow:hidden">' +
+        '<div style="width:' + pct + '%;height:100%;background:#3b82f6;border-radius:3px"></div></div>' +
+        '<span style="font-size:9px;min-width:20px">' + healCounts[cls] + '</span></div>';
+    });
+    document.getElementById('heal-bars-container').innerHTML = barsHtml;
+  }
+
+  // Trends
+  var history = data.history || [];
+  if (history.length > 0) {
+    document.getElementById('trends-section').style.display = '';
+    var totalRuns = history.length + 1;
+    var passed = history.filter(function(h) { return h.status === 'success'; }).length + (current.status === 'success' ? 1 : 0);
+    var failed = totalRuns - passed;
+    var avgDur = Math.round(history.reduce(function(s, h) { return s + (h.duration_s || 0); }, 0) / history.length);
+    var passRate = Math.round((passed / totalRuns) * 100);
+    var avgTests = Math.round(history.reduce(function(s, h) {
+      return s + (h.phases || []).reduce(function(ts, p) { return ts + (p.tests_run || 0); }, 0);
+    }, 0) / history.length);
+
+    var trendStats = [
+      { label: 'Pass Rate', value: passRate + '%', color: passRate === 100 ? 'green' : passRate > 80 ? 'yellow' : 'red' },
+      { label: 'Avg Duration', value: avgDur > 0 ? (avgDur > 60 ? Math.round(avgDur / 60) + 'm' : avgDur + 's') : '—' },
+      { label: 'Runs', value: totalRuns },
+      { label: 'Passed', value: passed, color: 'green' },
+      { label: 'Failed', value: failed, color: failed > 0 ? 'red' : '' },
+      { label: 'Avg Tests', value: avgTests },
+    ];
+    var trendEl = document.getElementById('trend-stats');
+    trendStats.forEach(function(s) {
+      var stat = document.createElement('div');
+      stat.className = 'stat';
+      stat.innerHTML = '<div class="value ' + (s.color || '') + '">' + s.value + '</div><div class="label">' + s.label + '</div>';
+      trendEl.appendChild(stat);
+    });
+
+    // 5 small charts matching original's grid
+    var allRuns = [current].concat(history).filter(function(r) { return r.conclusion === 'success' || r.conclusion === 'failure'; }).slice(0, 50).reverse();
+    var monoFont = "'SF Mono','Cascadia Code','Fira Code',monospace";
+    var gridEl = document.getElementById('chart-grid');
+
+    var charts = [
+      { title: 'Build Duration', color: '#3b82f6', valueFn: function(r) { return Math.round((r.duration_s || 0) / 60); }, yLabel: 'min' },
+      { title: 'Test Count', color: '#a855f7', valueFn: function(r) { return r.total_tests || (r.phases || []).reduce(function(s, p) { return s + (p.tests_run || 0); }, 0); }, yLabel: '' },
+      { title: 'Heal Rate', color: '#22c55e', valueFn: function(r) { var h = 0, t = 0; (r.phases || []).forEach(function(p) { var sh = p.self_healing; if (sh && sh.retries) { t++; h++; } }); return t > 0 ? Math.round(h / t * 100) : 0; }, yLabel: '%' },
+      { title: 'Flaky Tests', color: '#f59e0b', valueFn: function(r) { return (r.phases || []).reduce(function(s, p) { return s + (p.tests_flaky || 0); }, 0); }, yLabel: '' },
+      { title: 'Test Failures', color: '#ef4444', valueFn: function(r) { return (r.phases || []).reduce(function(s, p) { return s + (p.tests_failed || 0); }, 0); }, yLabel: '' },
+    ];
+
+    charts.forEach(function(cfg) {
+      var card = document.createElement('div');
+      card.className = 'chart-card';
+      card.innerHTML = '<h3>' + cfg.title + '</h3>';
+      var chartEl = document.createElement('pages-line-chart');
+      card.appendChild(chartEl);
+      gridEl.appendChild(card);
+
+      var rows = allRuns.map(function(r) { return [r.commit || '', cfg.valueFn(r)]; });
+      chartEl.props = {
+        height: 100,
+        color: [cfg.color],
+        legend: { show: false },
+        tooltip: { show: true },
+        animation: false,
+        extra: {
+          textStyle: { fontFamily: monoFont, fontSize: 8, color: '#7d8590' },
+          grid: { top: 4, bottom: 210, left: 28, right: 4 },
+          xAxis: { axisLabel: { show: false }, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false } },
+          yAxis: { min: 0, splitLine: { show: false }, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { fontSize: 8, fontFamily: monoFont } },
+          series: [{ smooth: true, symbol: 'circle', symbolSize: 3, areaStyle: { opacity: 0.1 } }]
+        }
+      };
+      chartEl.dataSet = makeDataSet(['Build', cfg.title], rows);
+    });
+  }
+
+  // Build History
+  if (history.length > 0) {
+    document.getElementById('history-section').style.display = '';
+    var firstGreenIdx = history.findIndex(function(h) { return h.conclusion === 'success'; });
+    var histHtml = '';
+    history.forEach(function(h, i) {
+      var tests = h.total_tests || (h.phases || []).reduce(function(s, p) { return s + (p.tests_run || 0); }, 0);
+      var mods = h.total_modules || (h.phases || []).reduce(function(s, p) { return s + (p.modules || 0); }, 0);
+      var date = h.started ? new Date(h.started) : null;
+      var dateStr = date ? date.getDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][date.getMonth()] + ' ' + date.getHours() + ':' + String(date.getMinutes()).padStart(2, '0') : '';
+      var isLastGreen = i === firstGreenIdx;
+      var dur = h.duration_s ? (h.duration_s > 60 ? Math.round(h.duration_s / 60) + 'm' + (h.duration_s % 60) + 's' : h.duration_s + 's') : '';
+      histHtml += '<div class="history-item' + (isLastGreen ? ' last-green' : '') + '">' +
+        '<div class="history-summary">' +
+        '<span class="hdot ' + (h.conclusion || h.status) + '"></span>' +
+        (isLastGreen ? '<span class="last-green-tag">latest green</span>' : '') +
+        '<span>Run #' + (h.run_id || '?') + '</span>' +
+        '<span style="color:var(--muted)">' + (h.commit || '') + '</span>' +
+        '<span>' + dur + '</span>' +
+        ((h.build_mode && h.build_mode !== 'full') ? '<span class="htag">' + h.build_mode + '</span>' : '') +
+        '<span class="htag">' + tests.toLocaleString() + ' tests</span>' +
+        '<span class="htag">' + mods + ' mod</span>' +
+        '<span class="htag">' + dateStr + '</span>' +
+        '<span class="hexpand">▸</span>' +
+        '<button class="hbtn" title="Copy link">🔗</button>' +
+        '<button class="hbtn" title="Copy command">📋</button>' +
+        '<a class="hbtn" title="Artifacts">📦</a>' +
+        '</div></div>';
+    });
+    document.getElementById('history-list').innerHTML = histHtml;
+  }
+  async function renderOrgLanding(org) {
+    document.getElementById('current-section').style.display = 'none';
+    document.getElementById('charts-section').style.display = 'none';
+    document.getElementById('org-landing').style.display = '';
+    document.querySelector('.subtitle').textContent = org + ' — org dashboard';
+
+    var data = await fetchOrgSummary(org);
+    if (!data) {
+      document.getElementById('org-stats').innerHTML = '<span style="color:var(--muted)">No data for this org</span>';
+      return;
+    }
+
+    var statsEl = document.getElementById('org-stats');
+    statsEl.innerHTML =
+      '<div class="stat"><div class="value">' + data.stats.total_repos + '</div><div class="label">repos</div></div>' +
+      '<div class="stat"><div class="value ' + (data.stats.pass_rate >= 0.8 ? 'green' : 'red') + '">' + Math.round(data.stats.pass_rate * 100) + '%</div><div class="label">pass rate</div></div>' +
+      '<div class="stat"><div class="value ' + (data.stats.recent_failures > 0 ? 'red' : 'green') + '">' + data.stats.recent_failures + '</div><div class="label">failures</div></div>';
+
+    var cardsEl = document.getElementById('topology-cards');
+    cardsEl.innerHTML = data.topologies.map(function(t) {
+      var ps = (t.current && t.current.phases_summary) || {};
+      var total = (ps.success || 0) + (ps.failure || 0) + (ps.pending || 0) + (ps.in_progress || 0);
+      var status = ps.failure ? 'failure' : ps.in_progress ? 'in_progress' : ps.success ? 'success' : 'pending';
+      var dotClass = { success: 'success', failure: 'failure', in_progress: 'in_progress' }[status] || '';
+      var stale = t.current && t.current.started && (Date.now() - new Date(t.current.started).getTime()) > 30 * 86400000;
+
+      return '<div class="card" style="cursor:pointer;' + (stale ? 'opacity:0.5' : '') + '" onclick="setHash({org:\'' + org + '\',topology:\'' + t.id + '\'})">' +
+        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">' +
+        '<span class="hdot ' + dotClass + '"></span>' +
+        '<strong>' + t.id + '</strong>' +
+        (stale ? '<span style="font-size:9px;color:var(--muted)">stale</span>' : '') +
+        '</div>' +
+        (t.current ? '<div style="font-size:11px;color:var(--muted)">Run #' + t.current.run_id + ' · ' + (total ? (ps.success || 0) + '/' + total + ' passed' : 'pending') + '</div>' : '<div style="font-size:11px;color:var(--muted)">No builds</div>') +
+        '</div>';
+    }).join('');
+
+    renderRepoList(data.repos, org);
+  }
+
+  window.repoSortBy = 'name';
+  window.repoFilter = 'all';
+  window._repoData = [];
+
+  function renderRepoList(repos, org) {
+    window._repoData = repos;
+    var controlsEl = document.getElementById('repo-controls');
+    controlsEl.innerHTML =
+      '<select onchange="repoSortBy=this.value;renderRepoList(window._repoData,\'' + org + '\')" style="background:var(--surface2,#1c2128);border:1px solid var(--border);border-radius:6px;padding:4px 8px;color:var(--text);font-family:inherit;font-size:11px">' +
+      '<option value="name">A-Z</option><option value="recent">Recent build</option><option value="failure">Recent failure</option></select>' +
+      '<span class="badge" style="border:1px solid #22c55e;color:#22c55e;cursor:pointer" onclick="repoFilter=repoFilter===\'passed\'?\'all\':\'passed\';renderRepoList(window._repoData,\'' + org + '\')">passed</span>' +
+      '<span class="badge" style="border:1px solid #ef4444;color:#ef4444;cursor:pointer" onclick="repoFilter=repoFilter===\'failed\'?\'all\':\'failed\';renderRepoList(window._repoData,\'' + org + '\')">failed</span>' +
+      '<span class="badge" style="border:1px solid #f59e0b;color:#f59e0b;cursor:pointer" onclick="repoFilter=repoFilter===\'building\'?\'all\':\'building\';renderRepoList(window._repoData,\'' + org + '\')">building</span>';
+
+    var sorted = repos.slice();
+    if (window.repoSortBy === 'name') sorted.sort(function(a, b) { return a.name.localeCompare(b.name); });
+    if (window.repoFilter !== 'all') {
+      sorted = sorted.filter(function(r) {
+        var phases = (r.current && r.current.phases) || [];
+        if (window.repoFilter === 'passed') return phases.length && phases.every(function(p) { return p.status === 'success'; });
+        if (window.repoFilter === 'failed') return phases.some(function(p) { return p.status === 'failure'; });
+        if (window.repoFilter === 'building') return phases.some(function(p) { return p.status === 'in_progress'; });
+        return true;
+      });
+    }
+
+    var listEl = document.getElementById('repo-list');
+    listEl.innerHTML = sorted.map(function(r) {
+      var phases = (r.current && r.current.phases) || [];
+      var status = phases.some(function(p) { return p.status === 'failure'; }) ? 'failure' :
+                   phases.some(function(p) { return p.status === 'in_progress'; }) ? 'in_progress' :
+                   phases.length && phases.every(function(p) { return p.status === 'success'; }) ? 'success' : 'pending';
+      var dotClass = { success: 'success', failure: 'failure', in_progress: 'in_progress' }[status] || '';
+      return '<div class="history-item"><div class="history-summary">' +
+        '<span class="hdot ' + dotClass + '"></span>' +
+        '<strong style="font-size:12px">' + r.name + '</strong>' +
+        '<span style="font-size:10px;color:var(--muted)">' + (r.current ? 'Run #' + r.current.run_id : 'No builds') + '</span>' +
+        '</div></div>';
+    }).join('');
+  }
+
+})();
+</script>
+
+</body>
+</html>
