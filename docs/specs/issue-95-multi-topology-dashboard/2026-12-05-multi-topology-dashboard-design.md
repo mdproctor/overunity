@@ -80,7 +80,8 @@ The Worker parses URL paths to derive KV key prefixes:
 ```
 
 The org ID comes from a Worker environment variable (`ORG_ID`) set at
-deploy time, or from the `X-Org` header on each request.
+deploy time. Multi-org Workers are not supported — each org deploys its
+own Worker (the Worker is free-tier, so there is no cost penalty).
 
 ### Backwards Compatibility
 
@@ -232,6 +233,7 @@ dashboard:
 - 1-63 characters
 - Must not start or end with hyphen
 - Validated in `read-config.py` — build fails early on invalid ID
+- `org` is required when `topology-id` is present (KV keys need both)
 
 The 63-character limit leaves ample room in KV's 512-byte key limit
 even with the full prefix (`org:casehubio:topology:casehub-all:current`
