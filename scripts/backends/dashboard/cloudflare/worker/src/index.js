@@ -69,9 +69,15 @@ async function clearInternalCache(url, prefix) {
 
 async function readHistory(env, prefix) {
   prefix = prefix || '';
-  const obj = await env.R2.get(prefix + 'history');
-  if (!obj) return { entries: [], _archives: [] };
-  const parsed = JSON.parse(await obj.text());
+  let raw;
+  if (env.R2) {
+    const obj = await env.R2.get(prefix + 'history');
+    raw = obj ? await obj.text() : null;
+  } else {
+    raw = await env.KV.get(prefix + 'history');
+  }
+  if (!raw) return { entries: [], _archives: [] };
+  const parsed = JSON.parse(raw);
   return {
     entries: Array.isArray(parsed) ? parsed : (parsed.entries || []),
     _archives: Array.isArray(parsed) ? [] : (parsed._archives || []),
@@ -252,7 +258,8 @@ export default {
             await env.KV.put(prefix + 'current', JSON.stringify(existing));
           }
           const historyPayload = { entries: data.history || [], _archives: data._archives || [] };
-          await env.R2.put(prefix + 'history', JSON.stringify(historyPayload));
+          const historyJson = JSON.stringify(historyPayload);
+          if (env.R2) { await env.R2.put(prefix + 'history', historyJson); } else { await env.KV.put(prefix + 'history', historyJson); }
           await clearInternalCache(url, prefix);
           await refreshDashboardCache(url, env, existing, prefix, historyPayload);
         } else if (isInit) {
