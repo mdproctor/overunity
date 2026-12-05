@@ -106,6 +106,8 @@ def resolve_config(raw):
         'OVERUNITY_HEALTH_THRESHOLDS': json.dumps(health.get('thresholds', {
             'green': 80, 'yellow': 60
         })),
+        'OVERUNITY_CASCADE': json.dumps(raw.get('cascade', [])),
+        'OVERUNITY_PROPAGATION': raw.get('propagation', 'single'),
     }
 
 

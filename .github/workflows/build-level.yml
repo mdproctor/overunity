@@ -32,7 +32,11 @@ on:
         type: string
         default: ''
       source_run_id:
-        description: "Source run ID for test mode artifact fallback"
+        description: "Source run ID for artifact download (test mode fallback or cascade upstream)"
+        type: string
+        default: ''
+      source_repository:
+        description: "Source repository for cross-repo artifact download (cascade upstream)"
         type: string
         default: ''
       build_flags:
@@ -122,8 +126,18 @@ jobs:
           key: ${{ steps.config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ steps.config.outputs.project-key }}-${{ runner.os }}-
+      - name: Download cascade upstream artifacts
+        if: inputs.source_repository != '' && inputs.source_run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: "m2-*"
+          path: /tmp/m2-artifacts
+          repository: ${{ inputs.source_repository }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Download source build artifacts
-        if: inputs.build_mode == 'test' && inputs.source_run_id != ''
+        if: inputs.build_mode == 'test' && inputs.source_run_id != '' && inputs.source_repository == ''
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
