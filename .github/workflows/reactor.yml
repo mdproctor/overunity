@@ -784,6 +784,15 @@ jobs:
       OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
       OVERUNITY_EVENTS_BACKEND: ${{ needs.read-config.outputs.events-backend }}
       OVERUNITY_EVENT_SUBSCRIBERS: ${{ needs.read-config.outputs.event-subscribers }}
+      OVERUNITY_PROJECT_KEY: ${{ needs.read-config.outputs.project-key }}
+      PREPARE_RESULT: ${{ needs.prepare.result }}
+      L1_RESULT: ${{ needs.level1.result }}
+      L2_RESULT: ${{ needs.level2.result }}
+      L3_RESULT: ${{ needs.level3.result }}
+      L4_RESULT: ${{ needs.level4.result }}
+      L5_RESULT: ${{ needs.level5.result }}
+      L6_RESULT: ${{ needs.level6.result }}
+      L7_RESULT: ${{ needs.level7.result }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -799,7 +808,7 @@ jobs:
       - name: Resolve provider
         id: provider
         run: |
-          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          source .overunity/scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh
           echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
           echo "artifact_extensions=$(provider_artifact_extensions 2>/dev/null || echo '.jar .pom')" >> $GITHUB_OUTPUT
         env:
@@ -818,7 +827,7 @@ jobs:
         run: |
           BUILD_OK=true
           CANCELLED=false
-          for result in "${{ needs.prepare.result }}" "${{ needs.level1.result }}" "${{ needs.level2.result }}" "${{ needs.level3.result }}" "${{ needs.level4.result }}" "${{ needs.level5.result }}" "${{ needs.level6.result }}" "${{ needs.level7.result }}"; do
+          for result in "$PREPARE_RESULT" "$L1_RESULT" "$L2_RESULT" "$L3_RESULT" "$L4_RESULT" "$L5_RESULT" "$L6_RESULT" "$L7_RESULT"; do
             if [ "$result" = "failure" ]; then
               BUILD_OK=false
               break
@@ -836,7 +845,7 @@ jobs:
         id: levels
         run: |
           COUNT=0
-          for result in "${{ needs.level1.result }}" "${{ needs.level2.result }}" "${{ needs.level3.result }}" "${{ needs.level4.result }}" "${{ needs.level5.result }}" "${{ needs.level6.result }}" "${{ needs.level7.result }}"; do
+          for result in "$L1_RESULT" "$L2_RESULT" "$L3_RESULT" "$L4_RESULT" "$L5_RESULT" "$L6_RESULT" "$L7_RESULT"; do
             if [ "$result" = "success" ]; then
               COUNT=$((COUNT + 1))
             fi
@@ -899,7 +908,6 @@ jobs:
           OVERUNITY_COUNTER_BACKEND: ${{ needs.read-config.outputs.counter-backend }}
           OVERUNITY_COUNTER_URL: ${{ needs.read-config.outputs.counter-url }}
           OVERUNITY_COUNTER_TOKEN: ${{ secrets[needs.read-config.outputs.counter-token-secret] }}
-          OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
         run: |
           source .overunity/scripts/backends/counter/${OVERUNITY_COUNTER_BACKEND}/backend.sh
           source .overunity/scripts/backends/dashboard/${OVERUNITY_DASHBOARD_BACKEND}/backend.sh
@@ -935,7 +943,7 @@ jobs:
         run: |
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
           CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
-          ARTIFACT_PATH="$CACHE_PATH/${{ needs.read-config.outputs.artifact-group }}"
+          ARTIFACT_PATH="$CACHE_PATH/$OVERUNITY_ARTIFACT_GROUP"
           COUNT=$(find "$ARTIFACT_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')
           echo "artifact_count=$COUNT" >> "$GITHUB_OUTPUT"
       - name: Download all build artifacts for cache
@@ -952,7 +960,7 @@ jobs:
         run: |
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
           CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
-          ARTIFACT_PATH="$CACHE_PATH/${{ needs.read-config.outputs.artifact-group }}"
+          ARTIFACT_PATH="$CACHE_PATH/$OVERUNITY_ARTIFACT_GROUP"
           COUNT=$(find "$ARTIFACT_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')
           echo "artifact_count=$COUNT" >> "$GITHUB_OUTPUT"
           echo "::notice::Artifact count: $COUNT files in cache"
@@ -977,8 +985,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
-          gh cache delete "${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}" --repo ${{ github.repository }} 2>/dev/null || true
-          gh cache delete "${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-latest" --repo ${{ github.repository }} 2>/dev/null || true
+          gh cache delete "${OVERUNITY_PROJECT_KEY}-${RUNNER_OS}-${{ github.sha }}" --repo ${{ github.repository }} 2>/dev/null || true
+          gh cache delete "${OVERUNITY_PROJECT_KEY}-${RUNNER_OS}-latest" --repo ${{ github.repository }} 2>/dev/null || true
       - name: Save project snapshot cache
         if: steps.snapshot-save.outputs.save == 'true'
         uses: actions/cache/save@v4
@@ -1036,12 +1044,6 @@ jobs:
         if: steps.result.outputs.build_ok != 'true' && steps.result.outputs.cancelled != 'true' && inputs.retry_count < 2
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
-          JOB_RESULTS: >-
-            level7=${{ needs.level7.result }}
-            level6=${{ needs.level6.result }}
-            level5=${{ needs.level5.result }}
-            level4=${{ needs.level4.result }}
-            level3=${{ needs.level3.result }}
-            level2=${{ needs.level2.result }}
-            level1=${{ needs.level1.result }}
-        run: bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.build_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}" "${{ inputs.source_run_id }}"
+        run: |
+          export JOB_RESULTS="level7=$L7_RESULT level6=$L6_RESULT level5=$L5_RESULT level4=$L4_RESULT level3=$L3_RESULT level2=$L2_RESULT level1=$L1_RESULT"
+          bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.build_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}" "${{ inputs.source_run_id }}"
