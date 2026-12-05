@@ -16,6 +16,11 @@
 set -euo pipefail
 
 CACHE_PATH="${OVERUNITY_CACHE_PATH:?ERROR: OVERUNITY_CACHE_PATH not set — check overunity.yaml build.cache-path}"
+if [ ! -d "$CACHE_PATH" ]; then
+  echo "=== Cache validation: skipped (cache dir does not exist yet) ==="
+  echo "  corrupt=0 missing=0 healed=0"
+  exit 0
+fi
 MANIFEST="$CACHE_PATH/.cache-manifest"
 HEAL=false
 VERBOSE=false
