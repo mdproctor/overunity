@@ -184,7 +184,7 @@ h1 { font-size: 18px; font-weight: 700; }
   var data;
   if (viewMode === 'topology') {
     data = await fetchTopologyProgress(params.topology);
-    document.querySelector('.subtitle').innerHTML = '<a href="#org=' + params.org + '" style="color:var(--muted);text-decoration:none">' + params.org + '</a> / ' + params.topology;
+    document.querySelector('.subtitle').innerHTML = '<a href="#org=' + params.org + '" style="color:var(--muted);text-decoration:underline;text-underline-offset:3px">&larr; ' + params.org + '</a> / ' + params.topology;
   } else {
     data = await fetchProgress();
   }
