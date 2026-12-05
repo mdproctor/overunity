@@ -1,0 +1,19 @@
+name: Bisect A (Minimal)
+
+on:
+  workflow_call:
+    inputs:
+      build_mode:
+        type: string
+        default: 'dry'
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        type: string
+        default: 'dry'
+
+jobs:
+  echo:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Bisect A passed — basic workflow_call works"

@@ -1,0 +1,928 @@
+name: Bisect B (No Levels)
+
+on:
+  workflow_call:
+    inputs:
+      config_path:
+        description: "Path to overunity.yaml"
+        type: string
+        default: 'overunity.yaml'
+      build_mode:
+        description: "dry = validate only, compile = compile (no tests), test = test only (from cache), full = compile + test"
+        type: string
+        default: 'compile'
+      source_run_id:
+        description: "Run ID of a compile build to test against (optional, for build_mode=test artifact fallback and dashboard linking)"
+        type: string
+        default: ''
+      build_args:
+        description: "Extra build args (escape hatch)"
+        type: string
+        default: ''
+      resume_from:
+        description: "Resume from level. Skips earlier levels — uses cache."
+        type: string
+        default: ''
+      resume_repos:
+        description: "Only rebuild these repos at the resume level (comma-separated)"
+        type: string
+        default: ''
+      submodule_update:
+        description: "pinned = use committed SHAs, all = pull latest main, list = named repos only"
+        type: string
+        default: 'pinned'
+      submodule_list:
+        description: "Comma-separated repo names to update (only when submodule_update=list)"
+        type: string
+        default: ''
+      if_running:
+        description: "abort = cancel this run if one is in progress, cancel_existing = stop existing"
+        type: string
+        default: 'abort'
+      retry_count:
+        description: "Auto-retry counter (0 = first attempt, max 2 retries)"
+        type: number
+        default: 0
+      pr_number:
+        description: "PR number for annotations (auto-detected from PR triggers, manual override for push triggers)"
+        type: string
+        default: ''
+    secrets:
+      DASHBOARD_TOKEN:
+        required: false
+      GH_PAT:
+        required: false
+      MAVEN_MIRROR_TOKEN:
+        required: false
+
+  workflow_dispatch:
+    inputs:
+      config_path:
+        description: "Path to overunity.yaml"
+        type: string
+        default: 'overunity.yaml'
+      build_mode:
+        description: "dry = validate only, compile = compile (no tests), test = test only (from cache), full = compile + test"
+        type: choice
+        options:
+          - dry
+          - compile
+          - test
+          - full
+        default: compile
+      source_run_id:
+        description: "Run ID of a compile build to test against (optional, for build_mode=test artifact fallback and dashboard linking)"
+        type: string
+        default: ''
+      build_args:
+        description: "Extra build args (escape hatch)"
+        type: string
+        default: ''
+      resume_from:
+        description: "Resume from level. Skips earlier levels — uses cache."
+        type: choice
+        options:
+          - ''
+          - L1
+          - L2
+          - L3
+          - L4
+          - L5
+          - L6
+        default: ''
+      resume_repos:
+        description: "Only rebuild these repos at the resume level (comma-separated). Empty = all repos at that level."
+        type: string
+        default: ''
+      submodule_update:
+        description: "pinned = use committed SHAs, all = pull latest main for all repos, list = pull latest only for named repos"
+        type: choice
+        options:
+          - pinned
+          - all
+          - list
+        default: pinned
+      submodule_list:
+        description: "Comma-separated repo names to update (only when submodule_update=list)"
+        type: string
+        default: ''
+      if_running:
+        description: "If a build is already running: cancel_existing = stop it and start this one, abort = cancel this run instead"
+        type: choice
+        options:
+          - abort
+          - cancel_existing
+        default: abort
+      retry_count:
+        description: "Auto-retry counter (0 = first attempt, max 2 retries)"
+        type: number
+        default: 0
+      pr_number:
+        description: "PR number for annotations (manual override)"
+        type: string
+        default: ''
+
+concurrency:
+  group: overunity-${{ github.repository }}-${{ inputs.build_mode }}
+  cancel-in-progress: ${{ inputs.if_running == 'cancel_existing' }}
+
+permissions:
+  contents: write
+  packages: read
+  actions: write
+  pull-requests: write
+  checks: write
+
+env:
+  RESUME_FROM: ${{ inputs.resume_from }}
+  DRY_RUN: ${{ inputs.build_mode == 'dry' }}
+
+jobs:
+
+  # Read overunity.yaml and export config values for all subsequent jobs
+  read-config:
+    name: "Read config"
+    runs-on: ubuntu-latest
+    outputs:
+      build-provider: ${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}
+      java-version: ${{ steps.config.outputs.OVERUNITY_JAVA_VERSION }}
+      node-version: ${{ steps.config.outputs.OVERUNITY_NODE_VERSION }}
+      base-modules: ${{ steps.config.outputs.OVERUNITY_BASE_MODULES }}
+      artifact-group: ${{ steps.config.outputs.OVERUNITY_ARTIFACT_GROUP }}
+      pipeline-path: ${{ steps.config.outputs.OVERUNITY_PIPELINE }}
+      dashboard-url: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_URL }}
+      dashboard-backend: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_BACKEND }}
+      dashboard-token-secret: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_TOKEN_SECRET }}
+      publish-target: ${{ steps.config.outputs.OVERUNITY_PUBLISH_TARGET }}
+      publish-repo: ${{ steps.config.outputs.OVERUNITY_PUBLISH_REPO }}
+      project-key: ${{ steps.config.outputs.project_key }}
+      cache-path: ${{ steps.config.outputs.OVERUNITY_CACHE_PATH }}
+      extra-cache-path: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_PATH }}
+      extra-cache-key: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_KEY }}
+      events-backend: ${{ steps.config.outputs.OVERUNITY_EVENTS_BACKEND }}
+      extra-warm-commands: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS }}
+      maven-proxy: ${{ steps.config.outputs.OVERUNITY_MAVEN_PROXY }}
+      maven-mirror: ${{ steps.config.outputs.OVERUNITY_MAVEN_MIRROR }}
+      mirror-seed: ${{ steps.config.outputs.OVERUNITY_MIRROR_SEED }}
+      mirror-prime: ${{ steps.config.outputs.OVERUNITY_MIRROR_PRIME }}
+      storage-backend: ${{ steps.config.outputs.OVERUNITY_STORAGE_BACKEND }}
+      storage-url: ${{ steps.config.outputs.OVERUNITY_STORAGE_URL }}
+      storage-token-secret: ${{ steps.config.outputs.OVERUNITY_STORAGE_TOKEN_SECRET }}
+      counter-backend: ${{ steps.config.outputs.OVERUNITY_COUNTER_BACKEND }}
+      counter-url: ${{ steps.config.outputs.OVERUNITY_COUNTER_URL }}
+      counter-token-secret: ${{ steps.config.outputs.OVERUNITY_COUNTER_TOKEN_SECRET }}
+      cache-key-pattern: ${{ steps.cache-pattern.outputs.pattern }}
+    steps:
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+      - id: config
+        run: |
+          pip install --user pyyaml 2>&1 || true
+          CONFIG="${{ inputs.config_path || 'overunity.yaml' }}"
+          echo "::notice::Looking for config at: $CONFIG"
+          ls -la "$CONFIG" 2>&1 || echo "::error::Config file not found: $CONFIG"
+          python3 .overunity/scripts/read-config.py --config "$CONFIG" >> "$GITHUB_OUTPUT"
+          echo "project_key=$(python3 .overunity/scripts/read-config.py --config "$CONFIG" --get ORG)" >> "$GITHUB_OUTPUT"
+      - name: Validate required config
+        run: |
+          if [ -z "${{ steps.config.outputs.OVERUNITY_CACHE_PATH }}" ]; then
+            echo "::error::cache-path not configured — check your provider setting in overunity.yaml"
+            exit 1
+          fi
+      - id: cache-pattern
+        run: |
+          case "${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}" in
+            maven|gradle) echo "pattern=**/*.xml" >> "$GITHUB_OUTPUT" ;;
+            npm) echo "pattern=**/package-lock.json" >> "$GITHUB_OUTPUT" ;;
+            rust) echo "pattern=**/Cargo.lock" >> "$GITHUB_OUTPUT" ;;
+            dotnet) echo "pattern=**/*.csproj" >> "$GITHUB_OUTPUT" ;;
+            *) echo "pattern=**/*.xml" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  # Gate: abort this run if another is already in progress (default)
+  gate:
+    name: "Concurrency gate"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for in-progress runs
+        if: inputs.if_running == 'abort'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Query by run ID context — works whether called directly or as reusable workflow
+          IN_PROGRESS=$(gh api repos/${{ github.repository }}/actions/runs \
+            --jq '[.workflow_runs[] | select(.status == "in_progress" and .id != ${{ github.run_id }} and .name == "${{ github.workflow }}")] | length' \
+            2>/dev/null || echo "0")
+          if [ "$IN_PROGRESS" -gt 0 ]; then
+            echo "::error::Another build is already in progress. This run will be cancelled (if_running=abort)."
+            gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+            sleep 5
+            exit 1
+          fi
+          echo "No other runs in progress — proceeding."
+
+  # Dependency cache — download all third-party deps once, cache between runs
+  warm-cache:
+    name: "Warm dependency cache"
+    needs: [read-config, gate]
+    if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.build_mode != 'dry' && inputs.build_mode != 'test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+      - if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          distribution: 'temurin'
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+      - name: Resolve provider
+        id: provider
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
+          echo "build_file=$(provider_build_file)" >> $GITHUB_OUTPUT
+        env:
+          OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
+      - name: Configure Maven settings
+        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
+        run: |
+          mkdir -p "$HOME/.m2"
+          SETTINGS="$HOME/.m2/settings.xml"
+          if [ ! -f "$SETTINGS" ]; then
+            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
+          fi
+          ARGS="$SETTINGS"
+          if [ -n "$MAVEN_MIRROR_URL" ]; then
+            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
+          fi
+          if [ -n "$MAVEN_PROXY_URL" ]; then
+            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
+          fi
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+      - name: Restore dependency cache
+        id: cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.provider.outputs.cache_path }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(format('**/{0}', steps.provider.outputs.build_file)) }}
+          restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
+      - name: Prime Maven mirror cache
+        if: needs.read-config.outputs.maven-mirror != '' && needs.read-config.outputs.mirror-prime != '' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        continue-on-error: true
+        run: |
+          bash .overunity/scripts/backends/cache/r2-mirror/prime-cache.sh "$MAVEN_MIRROR_URL" $MIRROR_PRIME_PATHS
+        env:
+          MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
+          MIRROR_PRIME_PATHS: ${{ needs.read-config.outputs.mirror-prime }}
+      - name: Verify and complete dependencies
+        id: download
+        if: steps.cache-restore.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        continue-on-error: true
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          START=$(date +%s)
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_SIZE_BEFORE=$(du -s "$CACHE_PATH" 2>/dev/null | cut -f1 || echo 0)
+          echo "Cache MISS — downloading dependencies..."
+          export OVERUNITY_BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
+          provider_install_base
+          BUILD_FILE="${{ steps.provider.outputs.build_file }}"
+          PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
+          if [ ! -f "$PIPELINE" ]; then
+            echo '{"levels": [{"id": "L1", "stacks": [["."]], "timeout": 30}]}' > "$PIPELINE"
+          fi
+          INIT_CMD=$(provider_warm_cache_init)
+          if [ -n "$INIT_CMD" ]; then
+            eval "$INIT_CMD" 2>/dev/null || true
+          fi
+          for repo in $(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in (_s['repos'] if isinstance(_s,dict) else _s)])))))"); do
+            if [ -f "$repo/$BUILD_FILE" ]; then
+              WARM_CMD=$(provider_warm_cache_repo "$repo" "$repo/$BUILD_FILE")
+              if [ -n "$WARM_CMD" ]; then
+                ( eval "$WARM_CMD" 2>/dev/null || true; echo "  ✓ $repo" ) &
+              fi
+            fi
+          done
+          wait
+          # Run extra warm commands (project-specific plugin resolution etc.)
+          EXTRA_WARM="${OVERUNITY_EXTRA_WARM_COMMANDS:-}"
+          if [ -n "$EXTRA_WARM" ]; then
+            echo "Running extra warm commands..."
+            echo "$EXTRA_WARM" | tr '|' '\n' | while read -r cmd; do
+              [ -z "$cmd" ] && continue
+              echo "  → $cmd"
+              eval "$cmd" 2>/dev/null || true
+            done
+          fi
+          ELAPSED=$(( $(date +%s) - START ))
+          CACHE_SIZE_AFTER=$(du -s "$CACHE_PATH" 2>/dev/null | cut -f1 || echo 0)
+          DELTA=$(( CACHE_SIZE_AFTER - CACHE_SIZE_BEFORE ))
+          echo "Dependencies resolved in ${ELAPSED}s (delta: ${DELTA}KB)"
+          echo "elapsed=$ELAPSED" >> "$GITHUB_OUTPUT"
+          echo "delta=$DELTA" >> "$GITHUB_OUTPUT"
+        env:
+          OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
+          OVERUNITY_EXTRA_WARM_COMMANDS: ${{ needs.read-config.outputs.extra-warm-commands || '' }}
+      - name: Strip project artifacts from cache
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          ARTIFACT_PATH=$(provider_artifact_paths)
+          if [ -d "$ARTIFACT_PATH" ]; then
+            SIZE=$(du -s "$ARTIFACT_PATH" 2>/dev/null | cut -f1 || echo 0)
+            rm -rf "$ARTIFACT_PATH"
+            echo "::notice::Stripped project artifacts from warm cache: ${SIZE}KB removed from $ARTIFACT_PATH"
+          fi
+        env:
+          OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
+      - name: Seed Maven artifact store
+        if: always() && needs.read-config.outputs.maven-proxy != '' && needs.read-config.outputs.mirror-seed != '' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        continue-on-error: true
+        run: |
+          bash .overunity/scripts/backends/cache/r2-mirror/seed-maven-mirror.sh "$MAVEN_PROXY_URL" "$MAVEN_MIRROR_TOKEN" $MIRROR_SEED_PATHS
+        env:
+          MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+          MIRROR_SEED_PATHS: ${{ needs.read-config.outputs.mirror-seed }}
+      - name: Save dependency cache
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.provider.outputs.cache_path }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(format('**/{0}', steps.provider.outputs.build_file)) }}
+      - name: Report cache status
+        if: always()
+        run: |
+          DELTA="${{ steps.download.outputs.delta }}"
+          if [ "${DELTA:-0}" -gt 10240 ]; then
+            echo "::notice::Cache grew by ${DELTA}KB — was incomplete, now saved for next run"
+          else
+            echo "::notice::Cache verified — delta ${DELTA:-0}KB"
+          fi
+
+  # Config: always runs (even on resume), reads pipeline.yaml, outputs matrices
+  config:
+    name: "Build config"
+    needs: [read-config, gate]
+    if: always() && !cancelled() && needs.gate.result == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      build-flags: ${{ steps.flags.outputs.build-flags }}
+      build-args: ${{ steps.flags.outputs.build-args }}
+      matrices: ${{ steps.matrices.outputs.matrices }}
+      timeouts: ${{ steps.matrices.outputs.timeouts }}
+      single-repo: ${{ steps.single-repo-check.outputs.single_repo || 'false' }}
+    steps:
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+      - name: Initialize CI dashboard
+        if: needs.read-config.outputs.dashboard-url != ''
+        env:
+          CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+          CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          curl -sf "$CI_DASHBOARD_URL/progress" 2>/dev/null > /tmp/old-progress.json || echo '{}' > /tmp/old-progress.json
+          pip install --user pyyaml 2>&1 || echo "::warning::pip install pyyaml failed — may already be available"
+          python3 .overunity/scripts/init-dashboard.py --run-id $GITHUB_RUN_ID --run-url "$RUN_URL" --commit "${GITHUB_SHA:0:7}" --resume-from "${{ inputs.resume_from }}" --retry-count ${{ inputs.retry_count || 0 }} --build-mode "${{ inputs.build_mode }}" --source-run-id "${{ inputs.source_run_id }}" --pipeline "${{ needs.read-config.outputs.pipeline-path }}" --old-progress /tmp/old-progress.json > /tmp/dashboard-init.json
+          echo "::notice::Dashboard init payload: $(wc -c < /tmp/dashboard-init.json) bytes, phases: $(python3 -c 'import json; d=json.load(open("/tmp/dashboard-init.json")); print(len(d["current"]["phases"]))' 2>/dev/null || echo 'parse error')"
+          curl -sf -X PUT "$CI_DASHBOARD_URL/progress" -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" -H "Content-Type: application/json" -H "X-Run-Id: ${GITHUB_RUN_ID}" -H "X-Init: true" -d @/tmp/dashboard-init.json || echo "::warning::Dashboard init PUT failed"
+        continue-on-error: true
+      - name: Auto-detect failed repos from previous run
+        if: inputs.resume_from != '' && inputs.resume_repos == ''
+        id: detect-failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LEVEL="${{ inputs.resume_from }}"
+          PREV_RUN=$(gh run list --workflow="${{ github.workflow }}" --repo ${{ github.repository }} --limit 10 --json databaseId,status --jq "[.[] | select(.status == \"completed\" and .databaseId != ${{ github.run_id }})][0].databaseId")
+          if [ -n "$PREV_RUN" ]; then
+            FAILED=$(gh run view "$PREV_RUN" --repo ${{ github.repository }} --json jobs --jq "[.jobs[] | select(.name | startswith(\"${LEVEL}:\")) | select(.conclusion != \"success\") | .name | split(\": \")[1]] | join(\",\")")
+            if [ -n "$FAILED" ]; then
+              echo "repos=$FAILED" >> "$GITHUB_OUTPUT"
+              echo "::notice::Auto-detected failed repos at $LEVEL: $FAILED"
+            else
+              echo "::notice::No failed jobs found at $LEVEL in previous run — rebuilding all"
+            fi
+          fi
+      - name: Extract timing data for slice rebalancing
+        id: timing
+        if: needs.read-config.outputs.dashboard-url != ''
+        run: |
+          python3 -c "
+          import json, sys
+          try:
+              data = json.load(open('/tmp/old-progress.json'))
+          except Exception:
+              sys.exit(0)
+          current = data.get('current', {})
+          history = data.get('history', [])
+          source = None
+          if current.get('phases'):
+              has_timing = any(p.get('all_module_times') for p in current['phases'])
+              if has_timing:
+                  source = current
+          if not source:
+              for entry in history:
+                  if any(p.get('all_module_times') for p in entry.get('phases', [])):
+                      source = entry
+                      break
+          if not source:
+              sys.exit(0)
+          import re
+          def to_dir_name(display_name):
+              s = display_name.strip().lower()
+              s = re.sub(r'[^a-z0-9]+', '-', s)
+              return s.strip('-')
+          timing = {}
+          for phase in source.get('phases', []):
+              mt = phase.get('all_module_times')
+              if mt:
+                  timing[phase['name']] = {to_dir_name(k): v for k, v in mt.items()}
+          if timing:
+              with open('/tmp/timing-data.json', 'w') as f:
+                  json.dump(timing, f)
+              print(f'::notice::Extracted timing data for {len(timing)} phase(s)')
+          "
+        continue-on-error: true
+      - name: Generate default pipeline for single-repo mode
+        id: single-repo-check
+        run: |
+          PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
+          if [ ! -f "$PIPELINE" ]; then
+            echo '{"levels": [{"id": "L1", "stacks": [["."]], "timeout": 30}]}' > "$PIPELINE"
+            echo "::notice::No pipeline file found — using single-repo mode"
+            echo "single_repo=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Compute matrices from pipeline.yaml
+        id: matrices
+        run: |
+          pip install --user pyyaml 2>&1 || true
+          RESUME_REPOS="${{ inputs.resume_repos || steps.detect-failed.outputs.repos }}"
+          TIMING_ARG=""
+          if [ -f /tmp/timing-data.json ]; then
+            TIMING_ARG="--timing-json /tmp/timing-data.json"
+          fi
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          BUILD_FILE=$(provider_build_file)
+          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" --build-file="$BUILD_FILE" --repo-name="${{ github.event.repository.name }}" $TIMING_ARG >> "$GITHUB_OUTPUT"
+      - name: Compute build flags
+        id: flags
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          SKIP_FLAG=$(provider_skip_tests_flag)
+          FLAGS=""
+          BUILD_MODE="${{ inputs.build_mode }}"
+          if [ "$BUILD_MODE" = "compile" ]; then
+            FLAGS="$SKIP_FLAG"
+          fi
+          echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
+          echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
+
+  # Phase 0: Prepare — checkout, submodule update, base module build
+  prepare:
+    name: "Prepare + base build"
+    needs: [read-config, gate, warm-cache]
+    if: ${{ always() && !cancelled() && needs.gate.result == 'success' && inputs.resume_from == '' && inputs.build_mode != 'test' }}
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
+      OVERUNITY_BUILD_PROVIDER: ${{ needs.read-config.outputs.build-provider }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
+      DRY_RUN: ${{ inputs.build_mode == 'dry' }}
+    steps:
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+      - name: Resolve provider
+        if: inputs.build_mode != 'dry'
+        id: provider
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
+          echo "build_file=$(provider_build_file)" >> $GITHUB_OUTPUT
+          echo "skip_tests_flag=$(provider_skip_tests_flag)" >> $GITHUB_OUTPUT
+        env:
+          OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
+      - name: Init submodules
+        run: |
+          if [ -f .gitmodules ]; then
+            BASE_MODS="${{ needs.read-config.outputs.base-modules }}"
+            if [ -n "$BASE_MODS" ]; then
+              git submodule update --init --depth=1 $BASE_MODS
+            fi
+            if [ "${{ inputs.submodule_update }}" = "all" ]; then
+              git submodule update --init --depth=1
+            fi
+          else
+            echo "::notice::No .gitmodules — skipping submodule init"
+          fi
+
+      - name: Check dependency graph for cycles
+        run: python3 .overunity/scripts/check-cycles.py
+        continue-on-error: true
+
+      - name: Validate pipeline consistency
+        run: python3 .overunity/scripts/check-pipeline-consistency.py --pipeline "${{ needs.read-config.outputs.pipeline-path }}" || echo "::warning::Pipeline consistency check found issues"
+        continue-on-error: true
+
+      - name: Update submodules
+        if: hashFiles('.gitmodules') != ''
+        run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        timeout-minutes: 5
+
+      - name: Record SHA manifest
+        if: hashFiles('.gitmodules') != ''
+        run: |
+          echo "::group::SHA manifest (pin these to reproduce this build)"
+          git submodule status | sort
+          echo "::endgroup::"
+
+      - name: Set up Java
+        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ needs.read-config.outputs.java-version }}
+          distribution: 'temurin'
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+
+      - name: Restore build cache
+        if: inputs.build_mode != 'dry'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.provider.outputs.cache_path }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(format('**/{0}', steps.provider.outputs.build_file)) }}
+          restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
+
+      - name: Install base modules
+        if: inputs.build_mode != 'dry'
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          export OVERUNITY_BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
+          provider_install_base
+
+      - name: "Base: build"
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          LAST_BASE=$(echo "${{ needs.read-config.outputs.base-modules }}" | awk '{print $NF}')
+          BUILD_FILE=$(provider_build_file)
+          if [ -n "$LAST_BASE" ] && [ -f "$LAST_BASE/$BUILD_FILE" ]; then
+            BUILD_CMD=$(provider_build_cmd "$LAST_BASE" "$LAST_BASE/$BUILD_FILE")
+            SKIP_FLAG=""
+            if [ "${{ inputs.build_mode }}" = "compile" ]; then
+              SKIP_FLAG="$(provider_skip_tests_flag)"
+            fi
+            export OVERUNITY_CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+            SKIP_VERIFY=true bash .overunity/scripts/run-with-progress.sh "$LAST_BASE" $BUILD_CMD $SKIP_FLAG ${{ inputs.build_args }}
+          fi
+        timeout-minutes: 20
+
+      - name: Validate produced artifacts
+        if: inputs.build_mode != 'dry'
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+          ARTIFACT_PATH="$CACHE_PATH/${{ needs.read-config.outputs.artifact-group }}"
+          if [ -d "$ARTIFACT_PATH" ]; then
+            provider_validate_artifacts "$ARTIFACT_PATH"
+          fi
+        env:
+          OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
+
+      - name: Upload base artifacts
+        if: inputs.build_mode != 'dry'
+        uses: actions/upload-artifact@v4
+        with:
+          name: m2-L0-base
+          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
+          retention-days: 1
+          compression-level: 1
+
+  # BISECT: level1-7 removed — testing whether nested workflow calls cause startup_failure
+  # Finalize — dashboard + pointer advance
+  finalize:
+    name: "Finalize"
+    needs: [read-config, config, prepare]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
+      OVERUNITY_BUILD_PROVIDER: ${{ needs.read-config.outputs.build-provider }}
+      OVERUNITY_PUBLISH_REPO: ${{ needs.read-config.outputs.publish-repo }}
+      OVERUNITY_PUBLISH_TARGET: ${{ needs.read-config.outputs.publish-target }}
+      OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
+      OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
+      OVERUNITY_EVENTS_BACKEND: ${{ needs.read-config.outputs.events-backend }}
+      OVERUNITY_EVENT_SUBSCRIBERS: ${{ needs.read-config.outputs.event-subscribers }}
+      OVERUNITY_PROJECT_KEY: ${{ needs.read-config.outputs.project-key }}
+      PREPARE_RESULT: ${{ needs.prepare.result }}
+      L1_RESULT: skipped
+      L2_RESULT: skipped
+      L3_RESULT: skipped
+      L4_RESULT: skipped
+      L5_RESULT: skipped
+      L6_RESULT: skipped
+      L7_RESULT: skipped
+    steps:
+      - name: Checkout caller repo
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          path: .overunity
+      - name: Resolve provider
+        id: provider
+        run: |
+          source .overunity/scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh
+          echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
+          echo "artifact_extensions=$(provider_artifact_extensions 2>/dev/null || echo '.jar .pom')" >> $GITHUB_OUTPUT
+        env:
+          OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
+      - name: Configure git
+        run: |
+          git config user.email "github-actions@github.com"
+          git config user.name "GitHub Actions"
+      - name: Update submodules
+        if: hashFiles('.gitmodules') != ''
+        run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        timeout-minutes: 5
+      - name: Compute build result
+        id: result
+        if: always()
+        run: |
+          BUILD_OK=true
+          CANCELLED=false
+          for result in "$PREPARE_RESULT" "$L1_RESULT" "$L2_RESULT" "$L3_RESULT" "$L4_RESULT" "$L5_RESULT" "$L6_RESULT" "$L7_RESULT"; do
+            if [ "$result" = "failure" ]; then
+              BUILD_OK=false
+              break
+            fi
+            if [ "$result" = "cancelled" ]; then
+              CANCELLED=true
+              BUILD_OK=false
+            fi
+          done
+          echo "build_ok=$BUILD_OK" >> "$GITHUB_OUTPUT"
+          echo "cancelled=$CANCELLED" >> "$GITHUB_OUTPUT"
+          echo "Build result: build_ok=$BUILD_OK cancelled=$CANCELLED"
+      - name: Count succeeded levels
+        if: always()
+        id: levels
+        run: |
+          COUNT=0
+          for result in "$L1_RESULT" "$L2_RESULT" "$L3_RESULT" "$L4_RESULT" "$L5_RESULT" "$L6_RESULT" "$L7_RESULT"; do
+            if [ "$result" = "success" ]; then
+              COUNT=$((COUNT + 1))
+            fi
+          done
+          echo "succeeded=$COUNT" >> "$GITHUB_OUTPUT"
+      - name: Classify cascade
+        id: cascade
+        if: steps.result.outputs.build_ok == 'true'
+        run: |
+          BEFORE="${{ github.event.before }}"
+          SHA="${{ github.sha }}"
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
+            CHANGED_FILES=$(git diff --name-only "$BEFORE"..."$SHA" 2>/dev/null || echo "")
+          else
+            MERGE_BASE=$(git merge-base HEAD origin/main 2>/dev/null || echo "")
+            if [ -n "$MERGE_BASE" ]; then
+              CHANGED_FILES=$(git diff --name-only "$MERGE_BASE"..HEAD 2>/dev/null || echo "")
+            else
+              CHANGED_FILES=$(git diff --name-only HEAD~1..HEAD 2>/dev/null || echo "")
+            fi
+          fi
+          export CHANGED_FILES
+          export COMMIT_MESSAGES=$(git log --format=%B "$BEFORE"..."$SHA" 2>/dev/null || git log -1 --format=%B)
+          CASCADE=$(bash .overunity/scripts/classify-cascade.sh)
+          echo "::notice::Cascade classification: $CASCADE"
+          echo "cascade=$CASCADE" >> "$GITHUB_OUTPUT"
+      - name: Finalize build
+        if: always()
+        run: |
+          if [ "${{ steps.result.outputs.cancelled }}" = "true" ]; then
+            bash .overunity/scripts/update-progress.sh finish cancelled || true
+          elif [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
+            bash .overunity/scripts/update-progress.sh finish success || true
+          else
+            bash .overunity/scripts/update-progress.sh finish failure || true
+          fi
+        env:
+          OVERUNITY_CASCADE: ${{ steps.cascade.outputs.cascade }}
+      - name: Flush storage
+        if: always() && needs.read-config.outputs.storage-backend != 'none' && needs.read-config.outputs.storage-backend != ''
+        env:
+          OVERUNITY_STORAGE_BACKEND: ${{ needs.read-config.outputs.storage-backend }}
+          OVERUNITY_STORAGE_URL: ${{ needs.read-config.outputs.storage-url }}
+          OVERUNITY_STORAGE_TOKEN: ${{ secrets[needs.read-config.outputs.storage-token-secret] }}
+        run: |
+          source .overunity/scripts/backends/storage/${OVERUNITY_STORAGE_BACKEND}/backend.sh
+          FINISHED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          source .overunity/scripts/backends/dashboard/${OVERUNITY_DASHBOARD_BACKEND}/backend.sh
+          dashboard_read_progress > /tmp/progress.json
+          CANCELLED_FLAG=""
+          if [ "${{ steps.result.outputs.cancelled }}" = "true" ]; then
+            CANCELLED_FLAG="--cancelled"
+          fi
+          python3 .overunity/scripts/assemble-storage-payload.py \
+            --progress /tmp/progress.json --finished "$FINISHED" $CANCELLED_FLAG > /tmp/storage-payload.json
+          storage_flush "$(cat /tmp/storage-payload.json)" || true
+      - name: Flush counters
+        if: always() && needs.read-config.outputs.counter-backend != 'none' && needs.read-config.outputs.counter-backend != ''
+        env:
+          OVERUNITY_COUNTER_BACKEND: ${{ needs.read-config.outputs.counter-backend }}
+          OVERUNITY_COUNTER_URL: ${{ needs.read-config.outputs.counter-url }}
+          OVERUNITY_COUNTER_TOKEN: ${{ secrets[needs.read-config.outputs.counter-token-secret] }}
+        run: |
+          source .overunity/scripts/backends/counter/${OVERUNITY_COUNTER_BACKEND}/backend.sh
+          source .overunity/scripts/backends/dashboard/${OVERUNITY_DASHBOARD_BACKEND}/backend.sh
+          dashboard_read_progress > /tmp/counter-progress.json
+          CANCELLED_FLAG=""
+          if [ "${{ steps.result.outputs.cancelled }}" = "true" ]; then
+            CANCELLED_FLAG="--cancelled"
+          fi
+          PAYLOAD=$(python3 .overunity/scripts/assemble-storage-payload.py --progress /tmp/counter-progress.json --finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" $CANCELLED_FLAG)
+          counter_record_build "$PAYLOAD" || true
+          counter_record_heal "$(python3 -c 'import json,sys; p=json.loads(sys.stdin.read()); print(json.dumps({"run_id":p["run_id"],"started":p["started"],"heal_events":p.get("heal_events",[])}))' <<< "$PAYLOAD")" || true
+          counter_record_tests "$(python3 -c 'import json,sys; p=json.loads(sys.stdin.read()); tt=p.get("total_tests",0); tf=p.get("total_failed",0); r=1.0 if tt==0 else round(1.0-tf/tt,4); fl=p.get("total_flaky",0); fr=round(fl/tt,4) if tt>0 else 0.0; print(json.dumps({"run_id":p["run_id"],"started":p["started"],"total_tests":tt,"total_failed":tf,"total_flaky":fl,"test_pass_rate":r,"flaky_rate":fr}))' <<< "$PAYLOAD")" || true
+      - name: Advance submodule pointers
+        if: steps.result.outputs.build_ok == 'true' && hashFiles('.gitmodules') != ''
+        run: |
+          git add -u
+          git diff --staged --quiet || {
+            git commit -m "chore: advance pointers to verified main SHAs (overunity)"
+            git pull --rebase origin main || true
+            git push
+          }
+      - name: Restore snapshot cache baseline
+        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
+      - name: Count baseline artifacts
+        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
+        id: baseline
+        run: |
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+          ARTIFACT_PATH="$CACHE_PATH/$OVERUNITY_ARTIFACT_GROUP"
+          COUNT=$(find "$ARTIFACT_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')
+          echo "artifact_count=$COUNT" >> "$GITHUB_OUTPUT"
+      - name: Download all build artifacts for cache
+        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "m2-*"
+          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
+          merge-multiple: true
+        continue-on-error: true
+      - name: Count merged artifacts
+        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
+        id: artifacts
+        run: |
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+          ARTIFACT_PATH="$CACHE_PATH/$OVERUNITY_ARTIFACT_GROUP"
+          COUNT=$(find "$ARTIFACT_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')
+          echo "artifact_count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "::notice::Artifact count: $COUNT files in cache"
+      - name: Evaluate snapshot save
+        if: always() && inputs.build_mode != 'test'
+        id: snapshot-save
+        env:
+          BUILD_OK: ${{ steps.result.outputs.build_ok }}
+          LEVELS_SUCCEEDED: ${{ steps.levels.outputs.succeeded }}
+          BUILD_MODE: ${{ inputs.build_mode }}
+          ARTIFACT_COUNT_BEFORE: ${{ steps.baseline.outputs.artifact_count }}
+          ARTIFACT_COUNT_AFTER: ${{ steps.artifacts.outputs.artifact_count }}
+        run: |
+          source .overunity/scripts/save-snapshot-cache.sh
+          if should_save_snapshot; then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "save=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Delete old snapshot cache
+        if: steps.snapshot-save.outputs.save == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          gh cache delete "${OVERUNITY_PROJECT_KEY}-${RUNNER_OS}-${{ github.sha }}" --repo ${{ github.repository }} 2>/dev/null || true
+          gh cache delete "${OVERUNITY_PROJECT_KEY}-${RUNNER_OS}-latest" --repo ${{ github.repository }} 2>/dev/null || true
+      - name: Save project snapshot cache
+        if: steps.snapshot-save.outputs.save == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+      - name: Publish artifacts
+        if: steps.result.outputs.build_ok == 'true' && inputs.build_mode != 'test' && needs.read-config.outputs.publish-target != 'none' && needs.read-config.outputs.publish-target != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: bash .overunity/scripts/publish-packages.sh
+        continue-on-error: true
+      - name: Build summary
+        if: always()
+        run: |
+          {
+            echo "# Overunity Reactor"
+            echo ""
+            echo "_$(date -u '+%Y-%m-%d %H:%M UTC') | Tests: \`${{ inputs.build_mode }}\` | Resume: \`${{ inputs.resume_from || 'none' }}\`_"
+            echo ""
+            if [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
+              echo "✅ **Reactor build passed — pointers advanced.**"
+            else
+              echo "❌ **Reactor build failed — pointers unchanged.**"
+            fi
+            echo ""
+            if [ -f .gitmodules ]; then
+              echo "## SHA Manifest"
+              echo '```'
+              git submodule status | sort
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Resolve PR number
+        id: pr
+        if: always()
+        run: |
+          PR="${{ inputs.pr_number }}"
+          if [ -z "$PR" ]; then
+            PR="${{ github.event.pull_request.number }}"
+          fi
+          echo "number=${PR}" >> "$GITHUB_OUTPUT"
+      - name: Annotate PR
+        if: always() && steps.pr.outputs.number != ''
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          STORAGE_PAYLOAD: /tmp/storage-payload.json
+          OVERUNITY_STORAGE_BACKEND: ${{ needs.read-config.outputs.storage-backend }}
+          OVERUNITY_STORAGE_URL: ${{ needs.read-config.outputs.storage-url }}
+          OVERUNITY_STORAGE_TOKEN: ${{ secrets[needs.read-config.outputs.storage-token-secret] }}
+          CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+        run: bash .overunity/scripts/annotate-pr.sh
+        continue-on-error: true
+      - name: Auto-retry on transient failure
+        if: steps.result.outputs.build_ok != 'true' && steps.result.outputs.cancelled != 'true' && inputs.retry_count < 2
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          export JOB_RESULTS="level7=$L7_RESULT level6=$L6_RESULT level5=$L5_RESULT level4=$L4_RESULT level3=$L3_RESULT level2=$L2_RESULT level1=$L1_RESULT"
+          bash .overunity/scripts/auto-retry.sh "${{ inputs.retry_count }}" "${{ inputs.build_mode }}" "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}" "${{ inputs.source_run_id }}"
