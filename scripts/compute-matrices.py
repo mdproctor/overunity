@@ -138,11 +138,12 @@ def load_pipeline(path='pipeline.yaml'):
         return yaml.safe_load(f)
 
 
-def build_matrix(level):
+def build_matrix(level, repo_name=''):
     """Build a GitHub Actions matrix JSON for a level.
 
     Sliced levels (slices > 0) get a slice matrix: {slice: [a, b, c, ...]}.
     Non-sliced levels get an include matrix from their stacks.
+    When repo_name is set, '.' entries get that name for display.
     """
     level_id = level['id']
     stacks = level.get('stacks', [])
@@ -173,6 +174,8 @@ def build_matrix(level):
         else:
             repos_str = ' '.join(stack)
             display_parts = [name_overrides.get(r, r) for r in stack]
+            if repo_name:
+                display_parts = [repo_name if r == '.' else r for r in display_parts]
             name = ', '.join(display_parts)
             entry = {'name': name, 'repos': repos_str}
 
@@ -300,6 +303,8 @@ def main():
                         help='Path to JSON with per-module timing data (repo → {module → seconds})')
     parser.add_argument('--build-file', default='',
                         help='Default build file name from provider (required for auto test_slices)')
+    parser.add_argument('--repo-name', default='',
+                        help='Display name for single-repo mode (replaces . in matrix name)')
     args = parser.parse_args()
 
     pipeline = load_pipeline(args.pipeline)
@@ -326,9 +331,9 @@ def main():
         key = level_id.lower()
 
         if level.get('slices') and level_id != 'L0':
-            matrices[key] = build_matrix(level)
+            matrices[key] = build_matrix(level, repo_name=args.repo_name)
         elif not level.get('slices'):
-            matrix = build_matrix(level)
+            matrix = build_matrix(level, repo_name=args.repo_name)
 
             # When build_mode=full and a stack has test_slices, compile-only at this level
             if args.build_mode == 'full':

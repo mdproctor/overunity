@@ -4393,6 +4393,49 @@ def _():
         assert '"l0"' not in result.stdout and 'l0=' not in result.stdout, \
             'default pipeline should NOT produce l0 matrix key'
 
+@test('single-repo: --repo-name maps . to display name in matrix')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        result = subprocess.run(
+            [sys.executable, COMPUTE_MATRICES,
+             '--pipeline', os.path.join(tmpdir, 'nonexistent.yaml'),
+             '--repo-name', 'my-project',
+             '--preview'],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+        assert 'my-project' in result.stdout, \
+            'matrix entry name should be my-project, not .'
+        assert '"name": "."' not in result.stdout, \
+            'matrix entry should not use . as display name when --repo-name is set'
+
+@test('single-repo: --repo-name does not affect named repos in pipeline')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES,
+         '--pipeline', PIPELINE_PATH,
+         '--repo-name', 'should-not-appear',
+         '--preview'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    assert 'should-not-appear' not in result.stdout, \
+        '--repo-name should only affect . repos, not named repos'
+    assert 'platform' in result.stdout, 'named repos should keep their names'
+
+@test('single-repo: read-config with minimal config produces valid output')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        f.write('build:\n  provider: maven\n  java-version: "22"\n')
+        f.flush()
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True, timeout=10)
+        os.unlink(f.name)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_BUILD_PROVIDER'] == 'maven'
+    assert config['OVERUNITY_JAVA_VERSION'] == '22'
+    assert config['OVERUNITY_PIPELINE'] == 'pipeline.yaml'
+
 
 # ── Save snapshot cache tests ────────────────────────────────────
 

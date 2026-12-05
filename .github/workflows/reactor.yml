@@ -495,7 +495,7 @@ jobs:
           fi
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           BUILD_FILE=$(provider_build_file)
-          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" --build-file="$BUILD_FILE" $TIMING_ARG >> "$GITHUB_OUTPUT"
+          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" --build-file="$BUILD_FILE" --repo-name="${{ github.event.repository.name }}" $TIMING_ARG >> "$GITHUB_OUTPUT"
       - name: Compute build flags
         id: flags
         run: |
