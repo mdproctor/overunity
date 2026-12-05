@@ -18,7 +18,13 @@ h1 { font-size: 18px; font-weight: 700; }
 .subtitle { color: var(--muted); font-size: 11px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 12px; }
 .card h2 { font-size: 11px; font-weight: 600; margin-bottom: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
-.metrics-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stats { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.stat { text-align: center; min-width: 70px; }
+.stat .value { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.stat .label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.stat .value.green { color: #22c55e; }
+.stat .value.red { color: #ef4444; }
+.stat .value.yellow { color: #f59e0b; }
 .charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
 @media (max-width: 768px) { .charts-row { grid-template-columns: 1fr; } }
 #loading { color: var(--muted); padding: 40px; text-align: center; }
@@ -35,8 +41,8 @@ h1 { font-size: 18px; font-weight: 700; }
 
 <div id="loading">Loading dashboard data...</div>
 
-<div id="stats-section" style="display:none">
-  <div class="metrics-row" id="metrics"></div>
+<div id="stats-section" class="card" style="display:none">
+  <div class="stats" id="metrics"></div>
 </div>
 
 <div id="charts-section" style="display:none">
@@ -99,23 +105,24 @@ h1 { font-size: 18px; font-weight: 700; }
   document.getElementById('stats-section').style.display = '';
   document.getElementById('charts-section').style.display = '';
 
-  // Stat tiles using pages-metric
-  const metricsEl = document.getElementById('metrics');
   const totalDuration = (current.phases || []).reduce((s, p) => s + (p.duration_s || 0), 0);
+  const statusColor = current.status === 'success' ? 'green' : current.status === 'failure' ? 'red' : '';
+  const failColor = (current.tests_failed || 0) > 0 ? 'red' : 'green';
   const stats = [
-    { label: 'Build Mode', value: current.build_mode || '—' },
-    { label: 'Status', value: current.status || '—' },
+    { label: 'Mode', value: current.build_mode || '—' },
+    { label: 'Status', value: current.status || '—', color: statusColor },
     { label: 'Duration', value: totalDuration > 60 ? Math.round(totalDuration/60) + 'm' : totalDuration + 's' },
-    { label: 'Tests Run', value: current.tests_run || 0 },
-    { label: 'Tests Failed', value: current.tests_failed || 0 },
+    { label: 'Tests', value: (current.tests_run || 0).toLocaleString() },
+    { label: 'Failed', value: current.tests_failed || 0, color: failColor },
     { label: 'Levels', value: (current.phases || []).length },
   ];
 
+  const metricsEl = document.getElementById('metrics');
   for (const s of stats) {
-    const metric = document.createElement('pages-metric');
-    metric.props = { title: s.label, value: String(s.value), variant: 'card' };
-    metric.dataSet = { columns: [], rows: [] };
-    metricsEl.appendChild(metric);
+    const stat = document.createElement('div');
+    stat.className = 'stat';
+    stat.innerHTML = `<div class="value ${s.color || ''}">${s.value}</div><div class="label">${s.label}</div>`;
+    metricsEl.appendChild(stat);
   }
 
   function makeDataSet(columns, rows) {
