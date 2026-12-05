@@ -13,6 +13,15 @@
 DASHBOARD_BRANCH="${DASHBOARD_BRANCH:-gh-pages}"
 DASHBOARD_WORK_DIR=""
 
+_scope_dir() {
+  local base="$DASHBOARD_WORK_DIR"
+  if [ -n "${OVERUNITY_TOPOLOGY_ID:-}" ]; then
+    base="$base/t/${OVERUNITY_TOPOLOGY_ID}"
+    mkdir -p "$base"
+  fi
+  echo "$base"
+}
+
 _ensure_workdir() {
   if [ -z "$DASHBOARD_WORK_DIR" ]; then
     DASHBOARD_WORK_DIR=$(mktemp -d)
@@ -37,8 +46,10 @@ _push() {
 
 dashboard_read_progress() {
   _ensure_workdir
-  if [ -f "$DASHBOARD_WORK_DIR/progress.json" ]; then
-    cat "$DASHBOARD_WORK_DIR/progress.json"
+  local dir
+  dir=$(_scope_dir)
+  if [ -f "$dir/progress.json" ]; then
+    cat "$dir/progress.json"
   else
     echo '{}'
   fi
@@ -46,15 +57,19 @@ dashboard_read_progress() {
 
 dashboard_write_progress() {
   _ensure_workdir
-  echo "$1" > "$DASHBOARD_WORK_DIR/progress.json"
+  local dir
+  dir=$(_scope_dir)
+  echo "$1" > "$dir/progress.json"
   _push
 }
 
 dashboard_read_phase() {
   _ensure_workdir
   local phase_key="$1"
-  if [ -f "$DASHBOARD_WORK_DIR/${phase_key}.json" ]; then
-    cat "$DASHBOARD_WORK_DIR/${phase_key}.json"
+  local dir
+  dir=$(_scope_dir)
+  if [ -f "$dir/${phase_key}.json" ]; then
+    cat "$dir/${phase_key}.json"
   else
     echo '{}'
   fi
@@ -63,7 +78,9 @@ dashboard_read_phase() {
 dashboard_write_phase() {
   _ensure_workdir
   local phase_key="$1"
-  echo "$2" > "$DASHBOARD_WORK_DIR/${phase_key}.json"
+  local dir
+  dir=$(_scope_dir)
+  echo "$2" > "$dir/${phase_key}.json"
   _push
 }
 

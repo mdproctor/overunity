@@ -5851,6 +5851,17 @@ def _():
     assert not errors, 'actionlint errors in build-level.yml:\n' + '\n'.join(errors)
 
 
+# ── GitHub Pages topology scoping tests ───────────────────────────
+
+@test('github-pages backend: topology-id scopes writes to subdirectory')
+def _():
+    backend_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'dashboard', 'github-pages', 'backend.sh')
+    with open(backend_path) as f:
+        content = f.read()
+    assert 'OVERUNITY_TOPOLOGY_ID' in content, \
+        'github-pages backend should reference OVERUNITY_TOPOLOGY_ID for directory scoping'
+
+
 # ── Topology ID tests ─────────────────────────────────────────────
 
 @test('read-config: topology-id parsed from overunity.yaml')

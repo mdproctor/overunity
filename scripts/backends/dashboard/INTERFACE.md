@@ -30,9 +30,15 @@ source "scripts/backends/dashboard/${OVERUNITY_DASHBOARD_BACKEND}/backend.sh"
 
 Backends can read these env vars set by the orchestration layer:
 
-- `CI_DASHBOARD_URL` — from `dashboard.url` in overunity.yaml
+- `CI_DASHBOARD_URL` — from `dashboard.url` in overunity.yaml.
+  For multi-topology deployments, includes the topology prefix
+  (e.g. `https://worker.dev/t/casehub-all`). HTTP backends get
+  topology scoping transparently via this URL.
 - `CI_DASHBOARD_TOKEN` — from the secret named in `dashboard.token-secret`
 - `GITHUB_RUN_ID` — current GitHub Actions run ID
+- `OVERUNITY_TOPOLOGY_ID` — topology identifier for multi-topology scoping.
+  Non-HTTP backends (GitHub Pages) should use this for directory/key
+  scoping. Empty when not in a multi-topology deployment.
 
 ## Existing Backends
 
