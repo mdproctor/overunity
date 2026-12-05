@@ -1,0 +1,21 @@
+levels:
+  - id: L0
+    stacks:
+      - [platform]
+  - id: L1
+    resume: true
+    stacks:
+      - [connectors]
+      - [ledger, eidos]
+  - id: L2
+    resume: true
+    stacks:
+      - [engine]
+  - id: L3
+    resume: true
+    stacks:
+      - [worker, pages]
+  - id: L4
+    resume: true
+    stacks:
+      - [qhorus-api]
