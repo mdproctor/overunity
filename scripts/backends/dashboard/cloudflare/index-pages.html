@@ -73,6 +73,8 @@ h1 { font-size: 18px; font-weight: 700; }
   </div>
 </div>
 
+<div id="nav-pills" style="display:none;margin-bottom:16px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
+
 <div id="loading">Loading dashboard data...</div>
 
 <div id="current-section" class="card" style="display:none">
@@ -171,11 +173,32 @@ h1 { font-size: 18px; font-weight: 700; }
   window.setHash = setHash;
   window.renderRepoList = renderRepoList;
 
+  async function buildNavPills(org, activeTopology) {
+    var pillsEl = document.getElementById('nav-pills');
+    var summary = await fetchOrgSummary(org);
+    if (!summary) { pillsEl.style.display = 'none'; return; }
+    pillsEl.style.display = 'flex';
+
+    var html = '<a href="#org=' + org + '" class="badge" style="cursor:pointer;padding:3px 10px;font-size:10px;text-decoration:none;border:1px solid var(--border);' + (!activeTopology ? 'background:rgba(255,255,255,0.1);color:var(--text)' : 'color:var(--muted)') + '">' + org + '</a>';
+    summary.topologies.forEach(function(t) {
+      var isActive = t.id === activeTopology;
+      var dotColor = { failure: '#ef4444', success: '#22c55e', in_progress: '#f59e0b' };
+      var ps = (t.current && t.current.phases_summary) || {};
+      var status = ps.failure ? 'failure' : ps.in_progress ? 'in_progress' : ps.success ? 'success' : 'pending';
+      var dot = dotColor[status] || 'var(--muted)';
+      html += '<a href="#org=' + org + '&topology=' + t.id + '" class="badge" style="cursor:pointer;padding:3px 10px;font-size:10px;text-decoration:none;border:1px solid ' + (isActive ? dot : 'var(--border)') + ';' + (isActive ? 'background:rgba(255,255,255,0.1);color:var(--text)' : 'color:var(--muted)') + '"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:' + dot + ';margin-right:4px"></span>' + t.id + '</a>';
+    });
+    pillsEl.innerHTML = html;
+  }
+
+  window.addEventListener('hashchange', function() { location.reload(); });
+
   var params = parseHash();
   var viewMode = params.org ? (params.topology ? 'topology' : 'org') : 'legacy';
 
   if (viewMode === 'org') {
     document.getElementById('loading').style.display = 'none';
+    await buildNavPills(params.org, null);
     await renderOrgLanding(params.org);
     return;
   }
@@ -184,7 +207,8 @@ h1 { font-size: 18px; font-weight: 700; }
   var data;
   if (viewMode === 'topology') {
     data = await fetchTopologyProgress(params.topology);
-    document.querySelector('.subtitle').innerHTML = '<a href="#org=' + params.org + '" style="color:var(--muted);text-decoration:underline;text-underline-offset:3px">&larr; ' + params.org + '</a> / ' + params.topology;
+    await buildNavPills(params.org, params.topology);
+    document.querySelector('.subtitle').innerHTML = params.topology;
   } else {
     data = await fetchProgress();
   }
@@ -199,8 +223,6 @@ h1 { font-size: 18px; font-weight: 700; }
   var current = data.current;
   document.getElementById('current-section').style.display = '';
   document.getElementById('charts-section').style.display = '';
-
-  window.addEventListener('hashchange', function() { location.reload(); });
 
   // Run metadata
   function fmtAgo(iso) {

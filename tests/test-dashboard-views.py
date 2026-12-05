@@ -251,11 +251,13 @@ def _():
 
 # ── Navigation tests ─────────────────────────────────────────────
 
-@test('js: hashchange triggers reload')
+@test('js: hashchange listener registered before routing')
 def _():
     html = fetch_page(port, '/index-pages.html')
-    assert 'hashchange' in html
-    assert 'location.reload()' in html
+    hashchange_pos = html.find('hashchange')
+    viewmode_pos = html.find("var viewMode")
+    assert hashchange_pos < viewmode_pos, \
+        'hashchange listener must be registered before viewMode routing (otherwise org view skips it)'
 
 @test('js: setHash exposed on window')
 def _():
