@@ -912,15 +912,18 @@ if os.path.exists(WORKFLOW_PATH):
             assert prev in needs, f'{job_name} should depend on {prev}, needs: {needs}'
             assert 'config' in needs, f'{job_name} should depend on config, needs: {needs}'
 
-    @test('workflow: all level jobs have fail-fast false')
+    @test('workflow: build-level.yml has fail-fast false')
     def _():
         """Without fail-fast: false, one matrix entry failing cancels the others."""
-        jobs = workflow.get('jobs', {})
-        for name, job in jobs.items():
-            if name.startswith('level'):
-                strategy = job.get('strategy', {})
-                assert strategy.get('fail-fast') is False, \
-                    f'{name} should have fail-fast: false'
+        bl_path = os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')
+        if not os.path.exists(bl_path):
+            return
+        with open(bl_path) as f:
+            bl = yaml.safe_load(f)
+        build_job = bl['jobs']['build']
+        strategy = build_job.get('strategy', {})
+        assert strategy.get('fail-fast') is False, \
+            'build-level.yml build job should have fail-fast: false'
 
     @test('workflow: finalize depends on ALL level jobs')
     def _():
