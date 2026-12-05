@@ -67,8 +67,6 @@ h1 { font-size: 18px; font-weight: 700; }
     <div class="subtitle">reactor build dashboard</div>
   </div>
   <div style="display:flex;gap:8px;align-items:center">
-    <span class="badge" style="border:1px solid var(--red,#ef4444);color:var(--red,#ef4444);cursor:pointer;padding:4px 12px">Cancel</span>
-    <span class="badge" style="border:1px solid var(--green,#22c55e);color:var(--green,#22c55e);cursor:pointer;padding:4px 12px;background:rgba(34,197,94,0.1)">Build</span>
     <span style="font-size:9px;color:var(--muted)" id="refresh-info"></span>
   </div>
 </div>
@@ -78,7 +76,13 @@ h1 { font-size: 18px; font-weight: 700; }
 <div id="loading">Loading dashboard data...</div>
 
 <div id="current-section" class="card" style="display:none">
-  <h2>Current Build</h2>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+    <h2 style="margin-bottom:0">Current Build</h2>
+    <div id="build-actions" style="display:flex;gap:6px">
+      <span id="cancel-btn" class="badge" style="border:1px solid var(--red,#ef4444);color:var(--red,#ef4444);cursor:pointer;padding:3px 10px;font-size:10px">Cancel</span>
+      <span id="build-btn" class="badge" style="border:1px solid var(--green,#22c55e);color:var(--green,#22c55e);cursor:pointer;padding:3px 10px;font-size:10px;background:rgba(34,197,94,0.1)">Build</span>
+    </div>
+  </div>
   <div class="run-meta" id="run-meta"></div>
   <div class="loc-summary" id="loc-summary"></div>
   <overunity-pipeline id="pipeline-viz"></overunity-pipeline>
@@ -198,6 +202,7 @@ h1 { font-size: 18px; font-weight: 700; }
 
   if (viewMode === 'org') {
     document.getElementById('loading').style.display = 'none';
+    document.getElementById('build-actions').style.display = 'none';
     await buildNavPills(params.org, null);
     await renderOrgLanding(params.org);
     return;
@@ -209,6 +214,7 @@ h1 { font-size: 18px; font-weight: 700; }
     data = await fetchTopologyProgress(params.topology);
     await buildNavPills(params.org, params.topology);
     document.querySelector('.subtitle').innerHTML = params.topology;
+    // Build/Cancel state is set after data loads (below)
   } else {
     data = await fetchProgress();
   }
@@ -223,6 +229,22 @@ h1 { font-size: 18px; font-weight: 700; }
   var current = data.current;
   document.getElementById('current-section').style.display = '';
   document.getElementById('charts-section').style.display = '';
+
+  // Build/Cancel button state — only the valid action is active
+  var isBuilding = (current.phases || []).some(function(p) { return p.status === 'in_progress'; });
+  var cancelBtn = document.getElementById('cancel-btn');
+  var buildBtn = document.getElementById('build-btn');
+  if (isBuilding) {
+    buildBtn.style.opacity = '0.3';
+    buildBtn.style.pointerEvents = 'none';
+    cancelBtn.style.opacity = '1';
+    cancelBtn.style.pointerEvents = 'auto';
+  } else {
+    cancelBtn.style.opacity = '0.3';
+    cancelBtn.style.pointerEvents = 'none';
+    buildBtn.style.opacity = '1';
+    buildBtn.style.pointerEvents = 'auto';
+  }
 
   // Run metadata
   function fmtAgo(iso) {
