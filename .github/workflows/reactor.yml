@@ -675,7 +675,7 @@ jobs:
 
   level2:
     needs: [read-config, config, prepare, level1]
-    if: always() && !cancelled() && (needs.level1.result == 'success' || inputs.resume_from == 'L2')
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l2 != null && (needs.level1.result == 'success' || inputs.resume_from == 'L2')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L2
@@ -693,7 +693,7 @@ jobs:
 
   level3:
     needs: [read-config, config, prepare, level2]
-    if: always() && !cancelled() && (needs.level2.result == 'success' || inputs.resume_from == 'L3')
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l3 != null && (needs.level2.result == 'success' || inputs.resume_from == 'L3')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L3
@@ -711,7 +711,7 @@ jobs:
 
   level4:
     needs: [read-config, config, prepare, level3]
-    if: always() && !cancelled() && (needs.level3.result == 'success' || inputs.resume_from == 'L4')
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && (needs.level3.result == 'success' || inputs.resume_from == 'L4')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L4
@@ -729,7 +729,7 @@ jobs:
 
   level5:
     needs: [read-config, config, prepare, level4]
-    if: always() && !cancelled() && (needs.level4.result == 'success' || inputs.resume_from == 'L5')
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l5 != null && (needs.level4.result == 'success' || inputs.resume_from == 'L5')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L5
@@ -747,7 +747,7 @@ jobs:
 
   level6:
     needs: [read-config, config, prepare, level5]
-    if: always() && !cancelled() && (needs.level5.result == 'success' || inputs.resume_from == 'L6')
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l6 != null && (needs.level5.result == 'success' || inputs.resume_from == 'L6')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L6
@@ -765,7 +765,7 @@ jobs:
 
   level7:
     needs: [read-config, config, prepare, level6]
-    if: always() && !cancelled() && needs.level6.result == 'success'
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l7 != null && needs.level6.result == 'success'
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L7
@@ -851,6 +851,7 @@ jobs:
               CANCELLED=true
               BUILD_OK=false
             fi
+            # skipped levels (single-repo mode or fewer levels) are not failures
           done
           echo "build_ok=$BUILD_OK" >> "$GITHUB_OUTPUT"
           echo "cancelled=$CANCELLED" >> "$GITHUB_OUTPUT"
