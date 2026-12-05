@@ -1,0 +1,57 @@
+name: Deploy Dashboard
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/backends/dashboard/cloudflare/index*.html'
+      - '.github/workflows/deploy-dashboard.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout overunity
+        uses: actions/checkout@v4
+
+      - name: Checkout casehub-pages
+        uses: actions/checkout@v4
+        with:
+          repository: casehubio/casehub-pages
+          path: .pages
+          token: ${{ secrets.GH_PAT }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Build pages dashboard bundle
+        run: |
+          cd .pages
+          yarn install --immutable
+          yarn build:packages
+          cd examples
+          npx webpack --config webpack.config.js --env prod 2>&1 | grep dashboard-bundle
+          echo "::notice::Dashboard bundle built: $(ls -lh dist/dashboard-bundle.js | awk '{print $5}')"
+
+      - name: Assemble dashboard
+        run: |
+          mkdir -p dashboard-dist
+          cp scripts/backends/dashboard/cloudflare/index.html dashboard-dist/
+          cp scripts/backends/dashboard/cloudflare/index-pages.html dashboard-dist/
+          cp .pages/examples/dist/dashboard-bundle.js dashboard-dist/
+          echo "::notice::Dashboard contents: $(ls dashboard-dist/)"
+
+      - name: Deploy to Cloudflare
+        if: false
+        run: |
+          echo "TODO: wrangler pages deploy or KV upload"
+          echo "Dashboard files ready in dashboard-dist/"
