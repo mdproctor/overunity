@@ -57,6 +57,8 @@ def load_config(path):
 
 
 def resolve_config(raw):
+    import re
+
     build = raw.get('build', {})
     dashboard = raw.get('dashboard', {})
     publish = raw.get('publish', {})
@@ -65,8 +67,23 @@ def resolve_config(raw):
     counter = raw.get('counter', {})
     health = raw.get('health', {})
 
+    topology_id = raw.get('topology-id', '')
+    org = raw.get('org', '')
+
+    if topology_id:
+        if not org:
+            print('ERROR: topology-id requires org to be set', file=sys.stderr)
+            sys.exit(1)
+        if not re.match(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$', topology_id):
+            print(f'ERROR: topology-id must be a DNS label (lowercase alphanumeric + hyphens, 1-63 chars, no leading/trailing hyphen): {topology_id!r}', file=sys.stderr)
+            sys.exit(1)
+
+    dashboard_url = dashboard.get('url', '').rstrip('/')
+    if topology_id and dashboard_url:
+        dashboard_url = f'{dashboard_url}/t/{topology_id}'
+
     return {
-        'OVERUNITY_ORG': raw.get('org', ''),
+        'OVERUNITY_ORG': org,
         'OVERUNITY_BUILD_PROVIDER': build.get('provider', 'maven'),
         'OVERUNITY_JAVA_VERSION': str(build.get('java-version', '22')),
         'OVERUNITY_NODE_VERSION': str(build.get('node-version', '22')),
@@ -75,7 +92,8 @@ def resolve_config(raw):
         'OVERUNITY_CACHE_PATH': build.get('cache-path', {'maven': '~/.m2/repository', 'gradle': '~/.gradle/caches', 'npm': 'node_modules', 'rust': '~/.cargo/registry', 'dotnet': '~/.nuget/packages'}.get(build.get('provider', 'maven'), '~/.m2/repository')),
         'OVERUNITY_PIPELINE': raw.get('pipeline', 'pipeline.yaml'),
         'OVERUNITY_DASHBOARD_BACKEND': dashboard.get('backend', 'none'),
-        'OVERUNITY_DASHBOARD_URL': dashboard.get('url', ''),
+        'OVERUNITY_TOPOLOGY_ID': topology_id,
+        'OVERUNITY_DASHBOARD_URL': dashboard_url,
         'OVERUNITY_DASHBOARD_TOKEN_SECRET': dashboard.get('token-secret', ''),
         'OVERUNITY_PUBLISH_TARGET': publish.get('target', 'none'),
         'OVERUNITY_PUBLISH_REPO': publish.get('repo', ''),

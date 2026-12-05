@@ -59,6 +59,12 @@ build:
 # Path to the pipeline topology file (relative to repo root)
 pipeline: pipeline.yaml
 
+# Topology identity — required for multi-topology dashboards.
+# DNS label format: [a-z0-9-], 1-63 characters, no leading/trailing hyphen.
+# When set, dashboard writes are scoped to /t/{topology-id}/.
+# Requires org to be set.
+topology-id: casehub-all
+
 # Dashboard — live build visualization
 dashboard:
   # Backend implementation

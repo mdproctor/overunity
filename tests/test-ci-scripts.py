@@ -5851,6 +5851,127 @@ def _():
     assert not errors, 'actionlint errors in build-level.yml:\n' + '\n'.join(errors)
 
 
+# ── Topology ID tests ─────────────────────────────────────────────
+
+@test('read-config: topology-id parsed from overunity.yaml')
+def _():
+    config = {
+        'org': 'casehubio',
+        'topology-id': 'casehub-all',
+        'dashboard': {'backend': 'cloudflare', 'url': 'https://example.workers.dev'},
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(config, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0, f'read-config failed: {result.stderr}'
+    parsed = json.loads(result.stdout)
+    assert parsed['OVERUNITY_TOPOLOGY_ID'] == 'casehub-all'
+
+
+@test('read-config: dashboard URL includes topology prefix for topology builds')
+def _():
+    config = {
+        'org': 'casehubio',
+        'topology-id': 'casehub-all',
+        'dashboard': {'backend': 'cloudflare', 'url': 'https://example.workers.dev'},
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(config, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    parsed = json.loads(result.stdout)
+    assert parsed['OVERUNITY_DASHBOARD_URL'] == 'https://example.workers.dev/t/casehub-all', \
+        f"got {parsed['OVERUNITY_DASHBOARD_URL']}"
+
+
+@test('read-config: no topology-id leaves dashboard URL unchanged')
+def _():
+    config = {
+        'org': 'casehubio',
+        'dashboard': {'backend': 'cloudflare', 'url': 'https://example.workers.dev'},
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(config, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0
+    parsed = json.loads(result.stdout)
+    assert parsed['OVERUNITY_DASHBOARD_URL'] == 'https://example.workers.dev', \
+        f"URL should be unchanged without topology-id, got {parsed['OVERUNITY_DASHBOARD_URL']}"
+    assert parsed['OVERUNITY_TOPOLOGY_ID'] == ''
+
+
+@test('read-config: topology-id validation rejects invalid formats')
+def _():
+    invalid_ids = ['CamelCase', 'has spaces', 'has:colon', '-leading-hyphen', 'trailing-hyphen-', 'a' * 64]
+    for bad_id in invalid_ids:
+        config = {
+            'org': 'casehubio',
+            'topology-id': bad_id,
+            'dashboard': {'backend': 'cloudflare', 'url': 'https://example.workers.dev'},
+        }
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+            yaml.dump(config, f)
+            f.flush()
+            result = subprocess.run(
+                ['python3', READ_CONFIG, '--config', f.name, '--json'],
+                capture_output=True, text=True
+            )
+            os.unlink(f.name)
+        assert result.returncode != 0, f'should reject topology-id={bad_id!r}'
+
+
+@test('read-config: topology-id validation accepts valid formats')
+def _():
+    valid_ids = ['a', 'casehub-all', 'my-topology-123', 'a' * 63]
+    for good_id in valid_ids:
+        config = {
+            'org': 'casehubio',
+            'topology-id': good_id,
+            'dashboard': {'backend': 'cloudflare', 'url': 'https://example.workers.dev'},
+        }
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+            yaml.dump(config, f)
+            f.flush()
+            result = subprocess.run(
+                ['python3', READ_CONFIG, '--config', f.name, '--json'],
+                capture_output=True, text=True
+            )
+            os.unlink(f.name)
+        assert result.returncode == 0, f'should accept topology-id={good_id!r}: {result.stderr}'
+
+
+@test('read-config: topology-id requires org')
+def _():
+    config = {
+        'topology-id': 'casehub-all',
+        'dashboard': {'backend': 'cloudflare', 'url': 'https://example.workers.dev'},
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(config, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode != 0, 'should fail when topology-id set without org'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
