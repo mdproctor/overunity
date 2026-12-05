@@ -168,6 +168,9 @@ h1 { font-size: 18px; font-weight: 700; }
     } catch { return null; }
   }
 
+  window.setHash = setHash;
+  window.renderRepoList = renderRepoList;
+
   var params = parseHash();
   var viewMode = params.org ? (params.topology ? 'topology' : 'org') : 'legacy';
 
@@ -453,8 +456,6 @@ h1 { font-size: 18px; font-weight: 700; }
   window.repoSortBy = 'name';
   window.repoFilter = 'all';
   window._repoData = [];
-  window.setHash = setHash;
-  window.renderRepoList = renderRepoList;
 
   function renderRepoList(repos, org) {
     window._repoData = repos;
@@ -471,9 +472,9 @@ h1 { font-size: 18px; font-weight: 700; }
     if (window.repoFilter !== 'all') {
       sorted = sorted.filter(function(r) {
         var phases = (r.current && r.current.phases) || [];
-        if (repoFilter === 'passed') return phases.length && phases.every(function(p) { return p.status === 'success'; });
-        if (repoFilter === 'failed') return phases.some(function(p) { return p.status === 'failure'; });
-        if (repoFilter === 'building') return phases.some(function(p) { return p.status === 'in_progress'; });
+        if (window.repoFilter === 'passed') return phases.length && phases.every(function(p) { return p.status === 'success'; });
+        if (window.repoFilter === 'failed') return phases.some(function(p) { return p.status === 'failure'; });
+        if (window.repoFilter === 'building') return phases.some(function(p) { return p.status === 'in_progress'; });
         return true;
       });
     }
