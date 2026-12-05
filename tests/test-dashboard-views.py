@@ -178,10 +178,10 @@ def _():
     html = fetch_page(port, '/index-pages.html')
     assert 'async function renderOrgLanding(' in html
 
-@test('js: renderTopologyFocus function defined')
+@test('js: topology mode uses shared rendering pipeline')
 def _():
     html = fetch_page(port, '/index-pages.html')
-    assert 'async function renderTopologyFocus(' in html
+    assert 'fetchTopologyProgress(params.topology)' in html
 
 @test('js: renderRepoList function defined')
 def _():
@@ -191,9 +191,10 @@ def _():
 @test('js: viewMode routing covers org, topology, legacy')
 def _():
     html = fetch_page(port, '/index-pages.html')
-    assert "viewMode === 'org'" in html or "viewMode === 'topology'" in html
+    assert "viewMode === 'org'" in html
+    assert "viewMode === 'topology'" in html
     assert 'renderOrgLanding' in html
-    assert 'renderTopologyFocus' in html
+    assert 'fetchTopologyProgress' in html
 
 # ── API endpoint tests ───────────────────────────────────────────
 
@@ -274,7 +275,7 @@ def _():
 @test('js: topology focus shows breadcrumb back link')
 def _():
     html = fetch_page(port, '/index-pages.html')
-    assert 'href="#org=' in html or "href=\\'#org=" in html or 'href=\"#org=' in html
+    assert 'href="#org=' in html or "href=\\'#org=" in html or 'href=\\"#org=' in html
 
 # ── Summary ──────────────────────────────────────────────────────
 

@@ -177,25 +177,28 @@ h1 { font-size: 18px; font-weight: 700; }
   if (viewMode === 'org') {
     document.getElementById('loading').style.display = 'none';
     await renderOrgLanding(params.org);
-  } else if (viewMode === 'topology') {
-    document.getElementById('loading').style.display = 'none';
-    await renderTopologyFocus(params.org, params.topology);
-  } else {
-    var data = await fetchProgress();
-    document.getElementById('loading').style.display = 'none';
-
-    if (!data || !data.current) {
-      document.getElementById('loading').style.display = '';
-      document.getElementById('loading').textContent = 'No dashboard data available. Run a build first.';
-      return;
-    }
-
-    var current = data.current;
-    document.getElementById('current-section').style.display = '';
-    document.getElementById('charts-section').style.display = '';
+    return;
   }
 
-  if (viewMode !== 'legacy') return;
+  // Topology and legacy share the same rendering pipeline — different data source
+  var data;
+  if (viewMode === 'topology') {
+    data = await fetchTopologyProgress(params.topology);
+    document.querySelector('.subtitle').innerHTML = '<a href="#org=' + params.org + '" style="color:var(--muted);text-decoration:none">' + params.org + '</a> / ' + params.topology;
+  } else {
+    data = await fetchProgress();
+  }
+  document.getElementById('loading').style.display = 'none';
+
+  if (!data || !data.current) {
+    document.getElementById('loading').style.display = '';
+    document.getElementById('loading').textContent = viewMode === 'topology' ? 'No data for topology ' + params.topology : 'No dashboard data available. Run a build first.';
+    return;
+  }
+
+  var current = data.current;
+  document.getElementById('current-section').style.display = '';
+  document.getElementById('charts-section').style.display = '';
 
   window.addEventListener('hashchange', function() { location.reload(); });
 
@@ -494,35 +497,6 @@ h1 { font-size: 18px; font-weight: 700; }
     }).join('');
   }
 
-  async function renderTopologyFocus(org, topology) {
-    document.getElementById('org-landing').style.display = 'none';
-    document.getElementById('current-section').style.display = '';
-    document.getElementById('charts-section').style.display = '';
-    document.querySelector('.subtitle').innerHTML = '<a href="#org=' + org + '" style="color:var(--muted);text-decoration:none">' + org + '</a> / ' + topology;
-
-    var data = await fetchTopologyProgress(topology);
-    if (!data || !data.current) {
-      document.getElementById('loading').style.display = '';
-      document.getElementById('loading').textContent = 'No data for topology ' + topology;
-      return;
-    }
-
-    current = data.current;
-    var metaEl = document.getElementById('run-meta');
-    var runUrl = current.run_url || '#';
-    var metaHtml = '<a href="' + runUrl + '" target="_blank">Run #' + (current.run_id || '?') + '</a>';
-    metaHtml += '<span style="color:var(--muted)">' + (current.commit || '') + '</span>';
-    var hasFailed = (current.phases || []).some(function(p) { return p.status === 'failure'; });
-    if (hasFailed) metaHtml += '<span class="badge failed">FAILED</span>';
-    metaEl.innerHTML = metaHtml;
-
-    if (current.phases && current.phases.length) {
-      var pipeEl = document.getElementById('pipeline-viz');
-      pipeEl.phases = current.phases;
-      pipeEl.pipeline = data.pipeline || { levels: current.phases.map(function(p, i) { return { id: 'L' + (i + 1), stacks: [[p.name]] }; }) };
-      pipeEl.run = current;
-    }
-  }
 })();
 </script>
 
