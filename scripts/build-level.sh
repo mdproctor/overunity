@@ -181,6 +181,9 @@ TIMING_BUILD_END=$(date +%s)
 if [ "$TEST_ONLY" != "true" ]; then
   mkdir -p /tmp/m2-upload
   for repo in $REPOS; do
+    if [ "$repo" = "." ]; then
+      continue
+    fi
     for prefix in "${ARTIFACT_GROUP##*/}-${repo}" "${repo}"; do
       for dir in "$ARTIFACT_PATH"/${prefix}*/; do
         [ -d "$dir" ] || continue

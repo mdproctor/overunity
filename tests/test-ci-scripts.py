@@ -4363,6 +4363,36 @@ def _():
     config = json.loads(result.stdout)
     assert config['OVERUNITY_BUILD_PROVIDER'] == 'maven'
 
+@test('single-repo: default pipeline uses L1 not L0')
+def _():
+    """When no pipeline file exists, the fallback should use L1
+    so level1 job picks up the matrix entry."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('cm', COMPUTE_MATRICES)
+    cm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm)
+    pipeline = cm.load_pipeline('/nonexistent/path/pipeline.yaml')
+    assert len(pipeline['levels']) == 1
+    assert pipeline['levels'][0]['id'] == 'L1', \
+        f"expected L1, got {pipeline['levels'][0]['id']} — L0 is never consumed by any build job"
+    assert pipeline['levels'][0]['stacks'] == [['.']]
+
+@test('single-repo: compute-matrices default produces l1 matrix key')
+def _():
+    """The default pipeline should produce an l1 matrix key that
+    level1 job can consume, not an l0 key that nothing reads."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        result = subprocess.run(
+            [sys.executable, COMPUTE_MATRICES,
+             '--pipeline', os.path.join(tmpdir, 'nonexistent.yaml'),
+             '--preview'],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+        assert '"l1"' in result.stdout or 'l1=' in result.stdout, \
+            'default pipeline should produce l1 matrix key'
+        assert '"l0"' not in result.stdout and 'l0=' not in result.stdout, \
+            'default pipeline should NOT produce l0 matrix key'
+
 
 # ── Save snapshot cache tests ────────────────────────────────────
 

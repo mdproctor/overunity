@@ -312,7 +312,7 @@ jobs:
           BUILD_FILE="${{ steps.provider.outputs.build_file }}"
           PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
           if [ ! -f "$PIPELINE" ]; then
-            echo '{"levels": [{"id": "L0", "stacks": [["."]], "timeout": 30}]}' > "$PIPELINE"
+            echo '{"levels": [{"id": "L1", "stacks": [["."]], "timeout": 30}]}' > "$PIPELINE"
           fi
           INIT_CMD=$(provider_warm_cache_init)
           if [ -n "$INIT_CMD" ]; then
@@ -394,6 +394,7 @@ jobs:
       build-args: ${{ steps.flags.outputs.build-args }}
       matrices: ${{ steps.matrices.outputs.matrices }}
       timeouts: ${{ steps.matrices.outputs.timeouts }}
+      single-repo: ${{ steps.single-repo-check.outputs.single_repo || 'false' }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -475,11 +476,13 @@ jobs:
           "
         continue-on-error: true
       - name: Generate default pipeline for single-repo mode
+        id: single-repo-check
         run: |
           PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
           if [ ! -f "$PIPELINE" ]; then
-            echo '{"levels": [{"id": "L0", "stacks": [["."]], "timeout": 30}]}' > "$PIPELINE"
+            echo '{"levels": [{"id": "L1", "stacks": [["."]], "timeout": 30}]}' > "$PIPELINE"
             echo "::notice::No pipeline file found — using single-repo mode"
+            echo "single_repo=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Compute matrices from pipeline.yaml
         id: matrices
@@ -705,7 +708,7 @@ jobs:
       - name: Download build artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/download-artifact@v4
-        continue-on-error: ${{ inputs.resume_from != '' }}
+        continue-on-error: ${{ needs.config.outputs.single-repo == 'true' || inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
         if: inputs.build_mode != 'dry'
@@ -807,7 +810,7 @@ jobs:
       - name: Download build artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/download-artifact@v4
-        continue-on-error: ${{ inputs.resume_from != '' }}
+        continue-on-error: ${{ needs.config.outputs.single-repo == 'true' || inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
         if: inputs.build_mode != 'dry'
@@ -909,7 +912,7 @@ jobs:
       - name: Download build artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/download-artifact@v4
-        continue-on-error: ${{ inputs.resume_from != '' }}
+        continue-on-error: ${{ needs.config.outputs.single-repo == 'true' || inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
         if: inputs.build_mode != 'dry'
@@ -1011,7 +1014,7 @@ jobs:
       - name: Download build artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/download-artifact@v4
-        continue-on-error: ${{ inputs.resume_from != '' }}
+        continue-on-error: ${{ needs.config.outputs.single-repo == 'true' || inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
         if: inputs.build_mode != 'dry'
@@ -1113,7 +1116,7 @@ jobs:
       - name: Download build artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/download-artifact@v4
-        continue-on-error: ${{ inputs.resume_from != '' }}
+        continue-on-error: ${{ needs.config.outputs.single-repo == 'true' || inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
         if: inputs.build_mode != 'dry'
@@ -1215,7 +1218,7 @@ jobs:
       - name: Download build artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/download-artifact@v4
-        continue-on-error: ${{ inputs.resume_from != '' }}
+        continue-on-error: ${{ needs.config.outputs.single-repo == 'true' || inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
         if: inputs.build_mode != 'dry'
@@ -1317,7 +1320,7 @@ jobs:
       - name: Download build artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/download-artifact@v4
-        continue-on-error: ${{ inputs.resume_from != '' }}
+        continue-on-error: ${{ needs.config.outputs.single-repo == 'true' || inputs.resume_from != '' }}
         with: { pattern: "m2-*", path: '${{ needs.read-config.outputs.cache-path }}/${{ needs.read-config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
         if: inputs.build_mode != 'dry'
