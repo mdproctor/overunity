@@ -130,8 +130,6 @@ permissions:
   contents: write
   packages: read
   actions: write
-  pull-requests: write
-  checks: write
 
 env:
   RESUME_FROM: ${{ inputs.resume_from }}

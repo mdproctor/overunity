@@ -5591,6 +5591,30 @@ def _():
     }
 
 
+# ── Permissions compatibility tests ──────────────────────────────
+
+CONSUMER_SAFE_PERMISSIONS = {
+    'contents': 'write',
+    'packages': 'read',
+    'actions': 'write',
+}
+
+@test('permissions: reactor.yml top-level permissions are consumer-safe')
+def _():
+    """A consumer calling reactor.yml via workflow_call only needs to grant
+    basic permissions. If reactor.yml declares permissions the consumer
+    doesn't grant, GitHub rejects the workflow with startup_failure.
+    Any extra permissions (pull-requests, checks) must be declared at
+    job level, not workflow level."""
+    perms = workflow.get('permissions', {})
+    extra = {k: v for k, v in perms.items() if k not in CONSUMER_SAFE_PERMISSIONS}
+    assert not extra, (
+        f'reactor.yml declares top-level permissions not in the consumer-safe set: {extra}. '
+        f'Move these to job-level permissions or remove them. '
+        f'Consumer-safe set: {CONSUMER_SAFE_PERMISSIONS}'
+    )
+
+
 # ── Expression count regression tests ────────────────────────────
 
 @test('expressions: reactor.yml stays under 450 expressions')
