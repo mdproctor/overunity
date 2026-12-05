@@ -193,8 +193,8 @@ if [ "$TEST_ONLY" != "true" ]; then
     done
   done
   # Sweep for artifacts with irregular names missed by prefix matching
-  if [ -f /tmp/m2-snapshot.txt ]; then
-    find "$ARTIFACT_PATH" -type f -newer /tmp/m2-snapshot.txt | while IFS= read -r f; do
+  if [ -f /tmp/m2-snapshot.txt ] && [ -d "$ARTIFACT_PATH" ]; then
+    find "$ARTIFACT_PATH" -type f -newer /tmp/m2-snapshot.txt 2>/dev/null | while IFS= read -r f; do
       rel="${f#$ARTIFACT_PATH/}"
       dest="/tmp/m2-upload/$rel"
       [ -f "$dest" ] && continue
@@ -205,7 +205,7 @@ if [ "$TEST_ONLY" != "true" ]; then
   # Strip timestamped SNAPSHOT files (keep only *-SNAPSHOT.jar/pom)
   find /tmp/m2-upload -name '*-20*.jar' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.jar' 2>/dev/null | xargs rm -f 2>/dev/null || true
   find /tmp/m2-upload -name '*-20*.pom' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.pom' 2>/dev/null | xargs rm -f 2>/dev/null || true
-  NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l)
+  NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l || echo 0)
   echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
 else
   echo "::notice::[$LEVEL] Test-only mode — skipping artifact collection"

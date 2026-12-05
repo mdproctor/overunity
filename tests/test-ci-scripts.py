@@ -2468,6 +2468,28 @@ def _():
         )
 
 
+# ── Provider pipefail safety ──────────────────────────────────────
+
+@test('provider-maven: provider_clear_resolution_cache survives missing cache dir')
+def _():
+    """provider_clear_resolution_cache must not trip set -euo pipefail when
+    the cache directory does not exist. find on a non-existent path returns
+    exit 1, which pipefail propagates through wc -l, killing the script."""
+    result = subprocess.run(
+        ['bash', '-c',
+         'set -euo pipefail; '
+         'export OVERUNITY_CACHE_PATH=/tmp/overunity-test-nonexistent-$$; '
+         'source scripts/providers/maven/provider.sh; '
+         'provider_clear_resolution_cache; '
+         'echo "survived"'],
+        capture_output=True, text=True, cwd=REPO_ROOT, timeout=5)
+    assert result.returncode == 0, (
+        f'provider_clear_resolution_cache exits {result.returncode} when '
+        f'cache dir is missing. stderr: {result.stderr}'
+    )
+    assert 'survived' in result.stdout, 'script did not reach echo after function call'
+
+
 # ── Provider SPI: slice/verify functions ──────────────────────────
 
 @test('provider-maven: provider_discover_modules lists modules from pom.xml')

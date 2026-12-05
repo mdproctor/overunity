@@ -141,8 +141,9 @@ provider_artifact_extensions() {
 
 provider_clear_resolution_cache() {
   local cache_path="${OVERUNITY_CACHE_PATH:-$HOME/.m2/repository}"
+  [ -d "$cache_path" ] || return 0
   local count
-  count=$(find "$cache_path" -name "*.lastUpdated" 2>/dev/null | wc -l)
+  count=$(find "$cache_path" -name "*.lastUpdated" 2>/dev/null | wc -l || echo 0)
   if [ "$count" -gt 0 ]; then
     find "$cache_path" -name "*.lastUpdated" -delete 2>/dev/null || true
     echo "::notice::Cleared $count .lastUpdated marker(s) from resolution cache"
