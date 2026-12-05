@@ -365,3 +365,42 @@ Then define the remedy function in the same file with signature
 **Provider-specific rules:** Implement `provider_healing_rules()` in
 your provider's `provider.sh`. Return tab-separated rule lines on
 stdout. See `scripts/providers/INTERFACE.md` for the contract.
+
+## Stale Exclusion Detection
+
+Module exclusions in `extra-args` (e.g. `-pl !goal-adapter`) can go stale
+when modules are removed from a repo. `build-level.sh` automatically
+strips exclusions for modules that no longer exist:
+
+```
+::notice::Stripped stale exclusion: goal-adapter (module no longer exists)
+```
+
+This prevents exclusions from masking real issues — if the module was
+removed, the exclusion is silently dropped.
+
+## Complete Healing Rule Reference
+
+### Universal (all providers)
+
+| Class | Detect pattern | Remedy | Description |
+|-------|---------------|--------|-------------|
+| `corrupt_jar` | `Unexpected end of ZLIB`, `invalid LOC header`, `zip END header not found` | Delete corrupt JAR | Artifact transfer truncation |
+| `cdn_resolution` | `Could not find artifact`, `could not be resolved`, `Plugin not found` | Clear `.lastUpdated` markers | CDN 404/503 cached as permanent failure |
+| `network` | `Connection reset`, `Connection refused`, `SocketTimeoutException` | Clear resolution cache | Transient network failures |
+| `oom` | `OutOfMemoryError`, `Java heap space`, `GC overhead limit` | Purge target dirs | Free memory for retry |
+| `disk_full` | `No space left on device`, `Disk quota exceeded` | Purge target + temp | Free disk space |
+| `lock_contention` | `OverlappingFileLockException`, `Could not acquire lock` | Delete lock files | Stale locks from prior builds |
+| `tls_certificate` | `PKIX path`, `SSLHandshakeException`, `certificate verify failed` | Clear SSL sessions | Stale certificate cache |
+| `rate_limited` | `status code: 429`, `Too Many Requests` | Clear resolution cache | CDN rate limiting |
+| `docker_failure` | `docker: Error`, `Cannot connect to the Docker daemon` | Prune containers | Stale Docker state |
+| `git_corruption` | `fatal: bad object`, `index file corrupt` | Reset git index | Corrupted git state |
+| `runner_preemption` | `Runner is shutting down` | (detect only) | GitHub runner preempted |
+| `github_api_throttle` | `API rate limit exceeded` | (detect only) | GitHub API rate limit |
+
+### Maven provider
+
+| Class | Detect pattern | Remedy | Description |
+|-------|---------------|--------|-------------|
+| `lock_contention` | (class-reactive) | Delete Maven lock files | `.lock` files in `.m2` |
+| `corrupt_jandex` | `Corrupt Jandex`, `IllegalArgumentException.*jandex` | Purge Jandex indexes | Corrupt build-time indexes |

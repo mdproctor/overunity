@@ -153,6 +153,25 @@ cleanup_deferred() {
 }
 trap cleanup_deferred EXIT
 
+# Strip stale module exclusions — modules that no longer exist in the repo
+if echo "$BUILD_EXTRA" | grep -q '\-pl !'; then
+  CLEANED_EXTRA=""
+  for arg in $BUILD_EXTRA; do
+    if echo "$arg" | grep -q '^!'; then
+      MOD="${arg#!}"
+      REPO_DIR=$(echo $REPOS | awk '{print $1}')
+      if [ -f "$REPO_DIR/$MOD/pom.xml" ] || [ -f "$MOD/pom.xml" ]; then
+        CLEANED_EXTRA="$CLEANED_EXTRA $arg"
+      else
+        echo "::notice::Stripped stale exclusion: $MOD (module no longer exists)"
+      fi
+    else
+      CLEANED_EXTRA="$CLEANED_EXTRA $arg"
+    fi
+  done
+  BUILD_EXTRA="$CLEANED_EXTRA"
+fi
+
 for repo in $REPOS; do
   BF="$repo/$BUILD_FILE"
   if [ "$BUILD_FILE_OVERRIDES" != "{}" ]; then
