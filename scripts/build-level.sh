@@ -172,6 +172,23 @@ if echo "$BUILD_EXTRA" | grep -q '\-pl !'; then
   BUILD_EXTRA="$CLEANED_EXTRA"
 fi
 
+# Auto-detect cross-level dependency violations
+PIPELINE_PATH="${OVERUNITY_PIPELINE:-pipeline.yaml}"
+if [ -f "$PIPELINE_PATH" ] && [ -f "$SCRIPTS_PATH/detect-cross-level-deps.py" ]; then
+  CROSS_LEVEL_EXCL=$(python3 "$SCRIPTS_PATH/detect-cross-level-deps.py" \
+    --pipeline "$PIPELINE_PATH" --level "$LEVEL" --repos "$REPOS" \
+    --artifact-group "${ARTIFACT_GROUP:-}" --cache-path "$CACHE_PATH" || true)
+  if [ -n "$CROSS_LEVEL_EXCL" ]; then
+    if echo "$BUILD_EXTRA" | grep -q '\-pl'; then
+      EXISTING=$(echo "$BUILD_EXTRA" | grep -o '\-pl [^ ]*' | sed 's/-pl //')
+      NEW=$(echo "$CROSS_LEVEL_EXCL" | sed 's/-pl //')
+      BUILD_EXTRA=$(echo "$BUILD_EXTRA" | sed "s|-pl [^ ]*|-pl ${EXISTING},${NEW}|")
+    else
+      BUILD_EXTRA="$BUILD_EXTRA $CROSS_LEVEL_EXCL"
+    fi
+  fi
+fi
+
 for repo in $REPOS; do
   BF="$repo/$BUILD_FILE"
   if [ "$BUILD_FILE_OVERRIDES" != "{}" ]; then
