@@ -5591,6 +5591,148 @@ def _():
     }
 
 
+# ── Permissions compatibility tests ──────────────────────────────
+
+CONSUMER_SAFE_PERMISSIONS = {
+    'contents': 'write',
+    'packages': 'read',
+    'actions': 'write',
+}
+
+@test('permissions: reactor.yml top-level permissions are consumer-safe')
+def _():
+    """A consumer calling reactor.yml via workflow_call only needs to grant
+    basic permissions. If reactor.yml declares permissions the consumer
+    doesn't grant, GitHub rejects the workflow with startup_failure.
+    Any extra permissions (pull-requests, checks) must be declared at
+    job level, not workflow level."""
+    perms = workflow.get('permissions', {})
+    extra = {k: v for k, v in perms.items() if k not in CONSUMER_SAFE_PERMISSIONS}
+    assert not extra, (
+        f'reactor.yml declares top-level permissions not in the consumer-safe set: {extra}. '
+        f'Move these to job-level permissions or remove them. '
+        f'Consumer-safe set: {CONSUMER_SAFE_PERMISSIONS}'
+    )
+
+
+@test('permissions: build-level.yml permissions do not exceed reactor.yml')
+def _():
+    """In the nesting chain consumer → reactor → build-level, each level's
+    permissions must be ≤ the parent's. build-level.yml should either have
+    no permissions block (inherits from reactor) or a subset."""
+    bl_path = os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')
+    if not os.path.exists(bl_path):
+        return
+    with open(bl_path) as f:
+        bl = yaml.safe_load(f)
+    bl_perms = bl.get('permissions', {})
+    if not bl_perms:
+        return  # no permissions block = inherits from parent, always safe
+    reactor_perms = workflow.get('permissions', {})
+    PERM_LEVELS = {'none': 0, 'read': 1, 'write': 2}
+    for scope, level in bl_perms.items():
+        reactor_level = reactor_perms.get(scope, 'none')
+        assert PERM_LEVELS.get(level, 0) <= PERM_LEVELS.get(reactor_level, 0), (
+            f'build-level.yml declares {scope}: {level} but reactor.yml only grants '
+            f'{scope}: {reactor_level}. Nested workflows cannot escalate permissions.'
+        )
+
+
+@test('permissions: check-consumer.py validates a compatible consumer')
+def _():
+    """check-consumer.py should report no errors for a consumer whose
+    permissions are a superset of reactor.yml's."""
+    consumer = {
+        'name': 'Test CI',
+        'on': {'workflow_dispatch': None},
+        'permissions': {'contents': 'write', 'packages': 'read', 'actions': 'write'},
+        'jobs': {
+            'build': {
+                'uses': 'mdproctor/overunity/.github/workflows/reactor.yml@main',
+                'with': {'build_mode': 'dry'},
+                'secrets': {
+                    'DASHBOARD_TOKEN': '${{ secrets.TOKEN }}',
+                    'GH_PAT': '${{ secrets.PAT }}',
+                },
+            }
+        },
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yml', delete=False) as f:
+        yaml.dump(consumer, f)
+        consumer_path = f.name
+    try:
+        result = subprocess.run(
+            ['python3', os.path.join(REPO_ROOT, 'scripts', 'check-consumer.py'),
+             '--consumer', consumer_path,
+             '--reactor', WORKFLOW_PATH],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, f'check-consumer.py failed on valid consumer: {result.stdout}{result.stderr}'
+    finally:
+        os.unlink(consumer_path)
+
+
+@test('permissions: check-consumer.py catches permission escalation')
+def _():
+    """check-consumer.py should report an error when the consumer's
+    permissions are insufficient for reactor.yml."""
+    consumer = {
+        'name': 'Bad CI',
+        'on': {'workflow_dispatch': None},
+        'permissions': {'contents': 'read'},  # too restrictive
+        'jobs': {
+            'build': {
+                'uses': 'mdproctor/overunity/.github/workflows/reactor.yml@main',
+                'with': {'build_mode': 'dry'},
+            }
+        },
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yml', delete=False) as f:
+        yaml.dump(consumer, f)
+        consumer_path = f.name
+    try:
+        result = subprocess.run(
+            ['python3', os.path.join(REPO_ROOT, 'scripts', 'check-consumer.py'),
+             '--consumer', consumer_path,
+             '--reactor', WORKFLOW_PATH],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode != 0, 'check-consumer.py should fail on permission mismatch'
+        assert 'permissions' in result.stdout.lower() or 'permissions' in result.stderr.lower(), \
+            f'Error output should mention permissions: {result.stdout}{result.stderr}'
+    finally:
+        os.unlink(consumer_path)
+
+
+@test('permissions: check-consumer.py catches missing required inputs')
+def _():
+    """check-consumer.py should warn when the consumer passes inputs
+    that reactor.yml does not accept."""
+    consumer = {
+        'name': 'Bad Inputs CI',
+        'on': {'workflow_dispatch': None},
+        'permissions': {'contents': 'write', 'packages': 'read', 'actions': 'write'},
+        'jobs': {
+            'build': {
+                'uses': 'mdproctor/overunity/.github/workflows/reactor.yml@main',
+                'with': {'build_mode': 'dry', 'nonexistent_input': 'value'},
+            }
+        },
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yml', delete=False) as f:
+        yaml.dump(consumer, f)
+        consumer_path = f.name
+    try:
+        result = subprocess.run(
+            ['python3', os.path.join(REPO_ROOT, 'scripts', 'check-consumer.py'),
+             '--consumer', consumer_path,
+             '--reactor', WORKFLOW_PATH],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode != 0, 'check-consumer.py should fail on unknown input'
+        assert 'nonexistent_input' in result.stdout or 'nonexistent_input' in result.stderr, \
+            f'Error should name the bad input: {result.stdout}{result.stderr}'
+    finally:
+        os.unlink(consumer_path)
+
+
 # ── Expression count regression tests ────────────────────────────
 
 @test('expressions: reactor.yml stays under 450 expressions')

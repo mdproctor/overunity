@@ -25,8 +25,6 @@ permissions:
   contents: write
   packages: read
   actions: write
-  pull-requests: write
-  checks: write
 
 jobs:
   build:
@@ -37,10 +35,20 @@ jobs:
 ```
 
 The `permissions` block is required — the reactor needs write access
-for artifact publishing and PR annotations. If your dashboard/publish
-secrets have different names than `DASHBOARD_TOKEN` and `GH_PAT`, map
-them explicitly instead of using `secrets: inherit`
+for artifact management. If your dashboard/publish secrets have different
+names than `DASHBOARD_TOKEN` and `GH_PAT`, map them explicitly instead
+of using `secrets: inherit`
 (see [configuration.md](configuration.md#secrets)).
+
+**Troubleshooting:** If your workflow fails with `startup_failure` (zero
+jobs, no error message), run the consumer validation check:
+
+```bash
+python3 scripts/check-consumer.py --consumer .github/workflows/ci.yml
+```
+
+This catches permissions mismatches, unknown inputs, and other issues
+that GitHub reports as opaque startup failures.
 
 ### 2. The config file
 
