@@ -65,6 +65,10 @@ export OVERUNITY_CACHE_PATH="$CACHE_PATH"
 export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
 export OVERUNITY_BUILD_FLAGS="$BUILD_FLAGS"
 export OVERUNITY_BUILD_EXTRA="$BUILD_ARGS"
+if [ "$BUILD_FILE_OVERRIDES" != "{}" ] && [ "$(echo $REPOS | wc -w)" -eq 1 ]; then
+  CUSTOM_BF=$(echo "$BUILD_FILE_OVERRIDES" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('$(echo $REPOS | xargs)',''))" 2>/dev/null || true)
+  [ -n "$CUSTOM_BF" ] && export OVERUNITY_BUILD_FILE="$CUSTOM_BF"
+fi
 
 # Source provider
 source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"

@@ -132,7 +132,7 @@ provider_check_test_ready() {
 }
 
 provider_build_file() {
-  echo "pom.xml"
+  echo "${OVERUNITY_BUILD_FILE:-pom.xml}"
 }
 
 provider_artifact_extensions() {
