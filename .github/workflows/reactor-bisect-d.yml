@@ -1,0 +1,74 @@
+name: Bisect D (Header Only)
+
+on:
+  workflow_call:
+    inputs:
+      config_path:
+        description: "Path to overunity.yaml"
+        type: string
+        default: 'overunity.yaml'
+      build_mode:
+        description: "Build mode"
+        type: string
+        default: 'compile'
+      source_run_id:
+        type: string
+        default: ''
+      build_args:
+        type: string
+        default: ''
+      resume_from:
+        type: string
+        default: ''
+      resume_repos:
+        type: string
+        default: ''
+      submodule_update:
+        type: string
+        default: 'pinned'
+      submodule_list:
+        type: string
+        default: ''
+      if_running:
+        type: string
+        default: 'abort'
+      retry_count:
+        type: number
+        default: 0
+      pr_number:
+        type: string
+        default: ''
+    secrets:
+      DASHBOARD_TOKEN:
+        required: false
+      GH_PAT:
+        required: false
+      MAVEN_MIRROR_TOKEN:
+        required: false
+
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        type: string
+        default: 'dry'
+
+concurrency:
+  group: overunity-${{ github.repository }}-${{ inputs.build_mode }}
+  cancel-in-progress: ${{ inputs.if_running == 'cancel_existing' }}
+
+permissions:
+  contents: write
+  packages: read
+  actions: write
+  pull-requests: write
+  checks: write
+
+env:
+  RESUME_FROM: ${{ inputs.resume_from }}
+  DRY_RUN: ${{ inputs.build_mode == 'dry' }}
+
+jobs:
+  echo:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Bisect D — full header, echo job only"
