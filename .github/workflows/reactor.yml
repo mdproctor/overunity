@@ -180,6 +180,7 @@ jobs:
       cache-key-pattern: ${{ steps.cache-pattern.outputs.pattern }}
       cascade: ${{ steps.config.outputs.OVERUNITY_CASCADE }}
       propagation: ${{ steps.config.outputs.OVERUNITY_PROPAGATION }}
+      topology-id: ${{ steps.config.outputs.OVERUNITY_TOPOLOGY_ID }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -532,6 +533,7 @@ jobs:
       OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       OVERUNITY_BUILD_PROVIDER: ${{ needs.read-config.outputs.build-provider }}
       OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
+      OVERUNITY_TOPOLOGY_ID: ${{ needs.read-config.outputs.topology-id }}
       DRY_RUN: ${{ inputs.build_mode == 'dry' }}
     steps:
       - name: Checkout caller repo
@@ -797,6 +799,7 @@ jobs:
       OVERUNITY_PUBLISH_TARGET: ${{ needs.read-config.outputs.publish-target }}
       OVERUNITY_PIPELINE: ${{ needs.read-config.outputs.pipeline-path }}
       OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
+      OVERUNITY_TOPOLOGY_ID: ${{ needs.read-config.outputs.topology-id }}
       OVERUNITY_EVENTS_BACKEND: ${{ needs.read-config.outputs.events-backend }}
       OVERUNITY_EVENT_SUBSCRIBERS: ${{ needs.read-config.outputs.event-subscribers }}
       OVERUNITY_PROJECT_KEY: ${{ needs.read-config.outputs.project-key }}
