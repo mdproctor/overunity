@@ -925,6 +925,55 @@ if os.path.exists(WORKFLOW_PATH):
         assert strategy.get('fail-fast') is False, \
             'build-level.yml build job should have fail-fast: false'
 
+    @test('workflow: build-level.yml restores cache before downloading artifacts')
+    def _():
+        """Snapshot cache must be restored BEFORE downloading build artifacts.
+        If reversed, the cache restore overwrites fresh artifacts from this
+        run's earlier levels with stale versions from a previous run."""
+        bl_path = os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')
+        if not os.path.exists(bl_path):
+            return
+        with open(bl_path) as f:
+            bl = yaml.safe_load(f)
+        steps = bl['jobs']['build']['steps']
+        step_names = [s.get('name', '') for s in steps]
+        cache_idx = next((i for i, n in enumerate(step_names)
+                          if 'snapshot cache' in n.lower()), None)
+        download_idx = next((i for i, n in enumerate(step_names)
+                             if 'download build artifacts' in n.lower()), None)
+        assert cache_idx is not None, 'build-level.yml must have a snapshot cache restore step'
+        assert download_idx is not None, 'build-level.yml must have a download build artifacts step'
+        assert cache_idx < download_idx, (
+            f'Snapshot cache restore (step {cache_idx}) must come BEFORE '
+            f'artifact download (step {download_idx}). '
+            f'Reversed order causes the cache to overwrite fresh artifacts '
+            f'from this run with stale versions from a previous run.'
+        )
+
+    @test('workflow: build-level.yml merges artifacts via staging directory')
+    def _():
+        """Artifacts must be downloaded to a staging directory and merged,
+        not downloaded directly into the cache with merge-multiple.
+        Direct download with merge-multiple causes path conflicts between
+        L0 (Prepare) and L1+ (build-level.sh) artifacts."""
+        bl_path = os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')
+        if not os.path.exists(bl_path):
+            return
+        with open(bl_path) as f:
+            bl = yaml.safe_load(f)
+        steps = bl['jobs']['build']['steps']
+        download_steps = [s for s in steps
+                          if 'download' in s.get('name', '').lower()
+                          and 'artifact' in s.get('name', '').lower()]
+        for step in download_steps:
+            with_block = step.get('with', {})
+            path = str(with_block.get('path', ''))
+            assert 'cache-path' not in path and 'artifact-group' not in path, (
+                f'Step "{step.get("name")}" downloads directly into the cache. '
+                f'Download to a staging directory (e.g. /tmp/m2-artifacts) and '
+                f'merge explicitly to avoid path conflicts.'
+            )
+
     @test('workflow: finalize depends on ALL level jobs')
     def _():
         fin = workflow['jobs']['finalize']

@@ -114,21 +114,6 @@ jobs:
           path: ${{ steps.config.outputs.extra-cache-path }}
           key: ${{ steps.config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ steps.config.outputs.extra-cache-key }}-${{ runner.os }}-
-      - name: Download source build artifacts
-        if: inputs.build_mode == 'test' && inputs.source_run_id != ''
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          pattern: "m2-*"
-          path: ${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}
-          merge-multiple: true
-          run-id: ${{ inputs.source_run_id }}
-          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
-      - name: Download build artifacts
-        if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
-        uses: actions/download-artifact@v4
-        continue-on-error: ${{ inputs.single_repo == 'true' || inputs.resume_from != '' }}
-        with: { pattern: "m2-*", path: '${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}', merge-multiple: true }
       - name: Restore snapshot cache
         if: inputs.build_mode != 'dry'
         uses: actions/cache/restore@v4
@@ -137,6 +122,32 @@ jobs:
           key: ${{ steps.config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             ${{ steps.config.outputs.project-key }}-${{ runner.os }}-
+      - name: Download source build artifacts
+        if: inputs.build_mode == 'test' && inputs.source_run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: "m2-*"
+          path: /tmp/m2-artifacts
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+      - name: Download build artifacts
+        if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
+        uses: actions/download-artifact@v4
+        continue-on-error: ${{ inputs.single_repo == 'true' || inputs.resume_from != '' }}
+        with:
+          pattern: "m2-*"
+          path: /tmp/m2-artifacts
+      - name: Merge artifacts into cache
+        if: inputs.build_mode != 'dry'
+        run: |
+          ARTIFACT_PATH="${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}"
+          mkdir -p "$ARTIFACT_PATH"
+          for dir in /tmp/m2-artifacts/m2-*/; do
+            [ -d "$dir" ] || continue
+            cp -r "$dir"* "$ARTIFACT_PATH/" 2>/dev/null || true
+          done
+          rm -rf /tmp/m2-artifacts
       - name: Configure Maven settings
         if: steps.config.outputs.build-provider == 'maven' || steps.config.outputs.build-provider == 'gradle'
         run: |
