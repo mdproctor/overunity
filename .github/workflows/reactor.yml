@@ -181,6 +181,7 @@ jobs:
       cascade: ${{ steps.config.outputs.OVERUNITY_CASCADE }}
       propagation: ${{ steps.config.outputs.OVERUNITY_PROPAGATION }}
       topology-id: ${{ steps.config.outputs.OVERUNITY_TOPOLOGY_ID }}
+      build-file: ${{ steps.config.outputs.OVERUNITY_BUILD_FILE }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -504,7 +505,10 @@ jobs:
           fi
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           BUILD_FILE=$(provider_build_file)
-          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" --build-file="$BUILD_FILE" --repo-name="${{ github.event.repository.name }}" $TIMING_ARG >> "$GITHUB_OUTPUT"
+          CUSTOM_BF="${{ needs.read-config.outputs.build-file }}"
+          CUSTOM_ARG=""
+          [ -n "$CUSTOM_BF" ] && CUSTOM_ARG="--custom-build-file=$CUSTOM_BF"
+          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" --build-file="$BUILD_FILE" --repo-name="${{ github.event.repository.name }}" $CUSTOM_ARG $TIMING_ARG >> "$GITHUB_OUTPUT"
       - name: Compute build flags
         id: flags
         run: |

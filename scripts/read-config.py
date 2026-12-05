@@ -89,6 +89,7 @@ def resolve_config(raw):
         'OVERUNITY_NODE_VERSION': str(build.get('node-version', '22')),
         'OVERUNITY_BASE_MODULES': ' '.join(build.get('base-modules', [])),
         'OVERUNITY_ARTIFACT_GROUP': build.get('artifact-group', ''),
+        'OVERUNITY_BUILD_FILE': build.get('build-file', ''),
         'OVERUNITY_CACHE_PATH': build.get('cache-path', {'maven': '~/.m2/repository', 'gradle': '~/.gradle/caches', 'npm': 'node_modules', 'rust': '~/.cargo/registry', 'dotnet': '~/.nuget/packages'}.get(build.get('provider', 'maven'), '~/.m2/repository')),
         'OVERUNITY_PIPELINE': raw.get('pipeline', 'pipeline.yaml'),
         'OVERUNITY_DASHBOARD_BACKEND': dashboard.get('backend', 'none'),

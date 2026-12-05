@@ -127,6 +127,7 @@ def auto_distribute_test_slices(repo_dir, repo_name, n_slices, pin=None, timing_
 def load_pipeline(path='pipeline.yaml'):
     if not os.path.isfile(path):
         return {'levels': [{'id': 'L1', 'stacks': [['.']], 'timeout': 30}]}
+    # custom_build_file is injected post-load for single-repo mode (see main())
 
     try:
         import yaml
@@ -311,9 +312,15 @@ def main():
                         help='Default build file name from provider (required for auto test_slices)')
     parser.add_argument('--repo-name', default='',
                         help='Display name for single-repo mode (replaces . in matrix name)')
+    parser.add_argument('--custom-build-file', default='',
+                        help='Custom build file path from overunity.yaml (single-repo mode)')
     args = parser.parse_args()
 
     pipeline = load_pipeline(args.pipeline)
+    if args.custom_build_file and len(pipeline.get('levels', [])) == 1:
+        level = pipeline['levels'][0]
+        if level.get('stacks') == [['.']] and 'build-file' not in level:
+            level['build-file'] = {'.': args.custom_build_file}
     resume_level = args.resume_from.lower() if args.resume_from else ''
     resume_repos = set(r.strip() for r in args.resume_repos.split(',') if r.strip()) if args.resume_repos else set()
 
