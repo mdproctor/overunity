@@ -99,10 +99,11 @@ print(find_heal_level('''$ERROR_TEXT''', '$FAILED_LEVEL', pipeline))
   echo "::warning::Build failed at $FAILED_LEVEL (attempt $RETRY/2). Resuming from $RESUME."
 fi
 
-gh workflow run reactor.yml \
-  -f build_mode="$BUILD_MODE" \
-  -f submodule_update="$SUBMODULE_UPDATE" \
-  -f submodule_list="$SUBMODULE_LIST" \
-  -f retry_count="$RETRY" \
-  -f resume_from="$RESUME" \
-  -f source_run_id="$SOURCE_RUN_ID"
+WORKFLOW="${GITHUB_WORKFLOW:-reactor.yml}"
+RETRY_ARGS="-f build_mode=$BUILD_MODE"
+if [ -n "$FAILED_LEVEL" ]; then
+  RETRY_ARGS="$RETRY_ARGS -f retry_count=$RETRY -f resume_from=$RESUME -f submodule_update=$SUBMODULE_UPDATE -f source_run_id=$SOURCE_RUN_ID"
+  [ -n "$SUBMODULE_LIST" ] && RETRY_ARGS="$RETRY_ARGS -f submodule_list=$SUBMODULE_LIST"
+fi
+echo "::notice::Dispatching retry: gh workflow run $WORKFLOW $RETRY_ARGS"
+gh workflow run "$WORKFLOW" $RETRY_ARGS 2>&1 || echo "::warning::Auto-retry dispatch failed — workflow may not accept all inputs. Manual dispatch needed."
