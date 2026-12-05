@@ -94,6 +94,15 @@ publish:
     - engine
     - work
 
+# Cascade — trigger downstream repos on success
+# Default: single (build this repo only, no cascade)
+propagation: eager    # single | eager
+
+# List of downstream repos to trigger (org/repo format)
+cascade:
+  - myorg/service-a
+  - myorg/service-b
+
 # Event system — push-based CI monitoring
 events:
   # Backend implementation
@@ -261,6 +270,32 @@ Per-repo overrides. Keys are repo directory names. Values:
 | `skip_tests` | boolean | Skip tests for this repo |
 | `timeout` | integer | Build timeout in minutes (default: 30) |
 
+### `propagation`
+
+**Type:** string
+**Default:** `single`
+
+How the reactor handles downstream repos after a successful build.
+
+| Value | Behavior |
+|-------|----------|
+| `single` | Build this repo only. No downstream triggers. |
+| `eager` | On success, dispatch `repository_dispatch` to all repos listed in `cascade`. Each downstream downloads this build's artifacts and starts immediately. |
+
+### `cascade`
+
+**Type:** list of strings
+**Default:** `[]`
+
+Downstream repos to trigger on successful build. Each entry is an
+`org/repo` reference (e.g. `myorg/platform`). Only used when
+`propagation` is not `single`.
+
+Downstream repos must:
+1. Have `repository_dispatch: types: [cascade]` in their workflow trigger
+2. Pass `source_run_id` and `source_repository` from the cascade payload
+3. Have `GH_PAT` secret configured (see Secrets section)
+
 ## Environment Variables
 
 `read-config.py` exports these variables for use by all jobs:
@@ -331,9 +366,20 @@ The reactor workflow declares these optional secrets:
 | `COUNTER_TOKEN` | Write auth for the counter backend | Only needed if `counter.backend` is set |
 | `MAVEN_MIRROR_TOKEN` | Write auth for the Worker artifact store | Only needed if `build.mirror-seed` is configured — used by seed-maven-mirror.sh to PUT artifacts |
 
-If using `secrets: inherit`, the caller's secrets are passed through
-directly. The reactor reads `secrets.DASHBOARD_TOKEN` and `secrets.GH_PAT`.
-If your secrets have different names, map them explicitly:
+**Important:** `secrets: inherit` does NOT reliably forward named
+secrets through `workflow_call`. Always pass secrets explicitly:
+
+**`GH_PAT` setup for cascade:** The PAT needs `repo` scope (classic PAT)
+to dispatch workflows on other repos. Set it on every repo in the chain:
+
+```bash
+TOKEN=$(gh auth token)
+for repo in myorg/repo-a myorg/repo-b myorg/repo-c; do
+  gh secret set GH_PAT --repo $repo --body "$TOKEN"
+done
+```
+
+Map secrets explicitly in your workflow:
 
 ```yaml
 jobs:

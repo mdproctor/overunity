@@ -64,6 +64,99 @@ auto-repair of infrastructure failures, and resume from failure.
 Add optional features as you need them — dashboard, health scoring,
 caching mirror — each is one line in the config.
 
+## Cascade — Trigger Downstream Repos
+
+When repo A depends on repo B, a successful build of B should trigger A.
+Overunity handles this with cascade propagation — no registry publish needed.
+
+### 1. Add cascade targets to the upstream repo
+
+```yaml
+# overunity.yaml (in repo B — the upstream)
+build:
+  provider: maven
+  java-version: '22'
+
+propagation: eager
+
+cascade:
+  - myorg/repo-a
+  - myorg/repo-c
+```
+
+### 2. Add cascade trigger to downstream workflows
+
+```yaml
+# .github/workflows/ci.yml (in repo A — the downstream)
+name: CI
+on:
+  push:
+    branches: [main]
+  repository_dispatch:
+    types: [cascade]
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        type: choice
+        options: [full, compile]
+        default: full
+
+permissions:
+  contents: write
+  packages: read
+  actions: write
+
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+    with:
+      build_mode: ${{ github.event.client_payload.build_mode || inputs.build_mode || 'full' }}
+      source_run_id: ${{ github.event.client_payload.source_run_id || '' }}
+      source_repository: ${{ github.event.client_payload.source_repository || '' }}
+    secrets:
+      GH_PAT: ${{ secrets.GH_PAT }}
+```
+
+### 3. Configure the GH_PAT secret
+
+Cascade dispatch requires a Personal Access Token with `repo` scope
+(classic PAT) to trigger workflows on other repos. Set it on **every
+repo in the cascade chain**:
+
+```bash
+# Get your CLI token (or use any PAT with repo scope)
+TOKEN=$(gh auth token)
+
+# Set on all repos in the cascade
+for repo in myorg/repo-a myorg/repo-b myorg/repo-c; do
+  gh secret set GH_PAT --repo $repo --body "$TOKEN"
+done
+```
+
+**Important:** `secrets: inherit` does NOT reliably forward secrets
+through `workflow_call`. Always pass `GH_PAT` explicitly:
+
+```yaml
+secrets:
+  GH_PAT: ${{ secrets.GH_PAT }}
+```
+
+### How it works
+
+1. Repo B builds successfully
+2. Finalize dispatches `repository_dispatch` to repo A with the run ID
+3. Repo A downloads B's build artifacts directly (seconds, not minutes)
+4. Repo A builds against B's fresh artifacts — no registry needed
+
+The cascade chains naturally: B → A → downstream of A → ...
+
+### Propagation modes
+
+| Mode | Behavior |
+|------|----------|
+| `single` (default) | Build this repo only, no cascade |
+| `eager` | Trigger downstream repos immediately on success |
+
 ## Scaling Up — Multiple Repos
 
 When your project spans multiple repos, add a `pipeline.yaml` to
