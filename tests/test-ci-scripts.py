@@ -5851,6 +5851,23 @@ def _():
     assert not errors, 'actionlint errors in build-level.yml:\n' + '\n'.join(errors)
 
 
+# ── Topology integration tests ────────────────────────────────────
+
+@test('reactor.yml: topology-id declared in read-config outputs')
+def _():
+    with open(WORKFLOW_PATH) as f:
+        wf = yaml.safe_load(f)
+    outputs = wf['jobs']['read-config']['outputs']
+    assert 'topology-id' in outputs, 'read-config job should output topology-id'
+
+
+@test('reactor.yml: topology-id passed to downstream jobs')
+def _():
+    with open(WORKFLOW_PATH) as f:
+        content = f.read()
+    assert 'OVERUNITY_TOPOLOGY_ID' in content, 'reactor.yml should pass OVERUNITY_TOPOLOGY_ID to jobs'
+
+
 # ── GitHub Pages topology scoping tests ───────────────────────────
 
 @test('github-pages backend: topology-id scopes writes to subdirectory')
