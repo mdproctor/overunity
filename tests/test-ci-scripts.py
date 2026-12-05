@@ -5588,6 +5588,53 @@ def _():
     }
 
 
+# ── Expression count regression tests ────────────────────────────
+
+@test('expressions: reactor.yml stays under 450 expressions')
+def _():
+    """GitHub Actions has an undocumented ~500 expression limit for
+    reusable workflows. 450 gives a 50-expression buffer."""
+    import re
+    reactor_path = os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')
+    with open(reactor_path) as f:
+        content = f.read()
+    exprs = re.findall(r'\$\{\{(.+?)\}\}', content, re.DOTALL)
+    count = len(exprs)
+    assert count <= 450, \
+        f'reactor.yml has {count} expressions (limit: 450). ' \
+        f'Extract repeated expressions into scripts or build-level.yml.'
+
+
+@test('expressions: actionlint passes on reactor.yml')
+def _():
+    result = subprocess.run(
+        ['actionlint', os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')],
+        capture_output=True, text=True, timeout=30)
+    error_lines = [line for line in result.stdout.splitlines()
+                   if line.startswith('.github/')]
+    errors = [e for e in error_lines
+              if 'shellcheck reported' not in e
+              and 'string should not be empty' not in e
+              and 'is not defined in object type' not in e]
+    assert not errors, 'actionlint errors:\n' + '\n'.join(errors)
+
+
+@test('expressions: actionlint passes on build-level.yml')
+def _():
+    bl_path = os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')
+    if not os.path.exists(bl_path):
+        return
+    result = subprocess.run(
+        ['actionlint', bl_path],
+        capture_output=True, text=True, timeout=30)
+    error_lines = [line for line in result.stdout.splitlines()
+                   if line.startswith('.github/')]
+    errors = [e for e in error_lines
+              if 'shellcheck reported' not in e
+              and 'is not defined in object type' not in e]
+    assert not errors, 'actionlint errors in build-level.yml:\n' + '\n'.join(errors)
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
