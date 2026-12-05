@@ -1,47 +1,75 @@
 const CHECKPOINT_INTERVAL = 5;
 
-async function readCurrentState(url, env) {
+function parseScope(url, env) {
+  const path = url.pathname;
+  const org = env.ORG_ID || 'default';
+
+  const topoMatch = path.match(/^\/t\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\/(.+)$/);
+  if (topoMatch) {
+    return { type: 'topology', id: topoMatch[1], key: topoMatch[2], prefix: `org:${org}:topology:${topoMatch[1]}:` };
+  }
+
+  const repoMatch = path.match(/^\/r\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\/(.+)$/);
+  if (repoMatch) {
+    return { type: 'repo', id: repoMatch[1], key: repoMatch[2], prefix: `org:${org}:repo:${repoMatch[1]}:` };
+  }
+
+  const orgMatch = path.match(/^\/org\/([^/]+)\/summary$/);
+  if (orgMatch) {
+    return { type: 'org-summary', id: orgMatch[1], key: 'summary', prefix: '' };
+  }
+
+  const rootKey = path.slice(1) || 'progress';
+  return { type: 'legacy', id: '', key: rootKey, prefix: '' };
+}
+
+async function readCurrentState(url, env, prefix) {
+  prefix = prefix || '';
   const cache = caches.default;
-  const cacheKey = new Request(new URL('/_/current', url.origin).toString());
+  const cacheKey = new Request(new URL(`/_/${prefix}current`, url.origin).toString());
   const cached = await cache.match(cacheKey);
   if (cached) return JSON.parse(await cached.text());
-  const raw = await env.KV.get('current');
+  const raw = await env.KV.get(prefix + 'current');
   return raw ? JSON.parse(raw) : null;
 }
 
-async function cacheCurrentState(url, current) {
+async function cacheCurrentState(url, current, prefix) {
+  prefix = prefix || '';
   const cache = caches.default;
-  const cacheKey = new Request(new URL('/_/current', url.origin).toString());
+  const cacheKey = new Request(new URL(`/_/${prefix}current`, url.origin).toString());
   await cache.put(cacheKey, new Response(JSON.stringify(current), {
     headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' }
   }));
 }
 
-async function refreshDashboardCache(url, env, current, historyData) {
+async function refreshDashboardCache(url, env, current, prefix, historyData) {
+  prefix = prefix || '';
   const cache = caches.default;
   let history, _archives;
   if (historyData !== undefined) {
     history = Array.isArray(historyData) ? historyData : (historyData.entries || []);
     _archives = Array.isArray(historyData) ? [] : (historyData._archives || []);
   } else {
-    const h = await readHistory(env);
+    const h = await readHistory(env, prefix);
     history = h.entries;
     _archives = h._archives;
   }
   const data = JSON.stringify({ current, history, _archives });
-  const cacheKey = new Request(new URL('/progress', url.origin).toString());
+  const cacheKey = new Request(new URL(`/${prefix}progress`, url.origin).toString());
   await cache.put(cacheKey, new Response(data, {
     headers: { ...corsHeaders(), 'content-type': 'application/json', 'cache-control': 'max-age=25' }
   }));
 }
 
-async function clearInternalCache(url) {
+async function clearInternalCache(url, prefix) {
+  prefix = prefix || '';
   const cache = caches.default;
-  await cache.delete(new Request(new URL('/_/current', url.origin).toString()));
+  await cache.delete(new Request(new URL(`/_/${prefix}current`, url.origin).toString()));
 }
 
-async function readHistory(env) {
-  const obj = await env.R2.get('history');
+async function readHistory(env, prefix) {
+  prefix = prefix || '';
+  const obj = await env.R2.get(prefix + 'history');
   if (!obj) return { entries: [], _archives: [] };
   const parsed = JSON.parse(await obj.text());
   return {
@@ -89,22 +117,28 @@ export default {
   async fetch(request, env) {
     try {
     const url = new URL(request.url);
-    const key = url.pathname.slice(1) || 'progress';
+    const scope = parseScope(url, env);
+    const key = scope.key;
+    const prefix = scope.prefix;
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { headers: corsHeaders() });
     }
 
     if (request.method === 'GET') {
+      if (scope.type === 'org-summary') {
+        return handleOrgSummary(url, env, scope.id);
+      }
+
       if (key === 'progress') {
         const cache = caches.default;
-        const cacheKey = new Request(url.toString(), { method: 'GET' });
+        const cacheKey = new Request(new URL(`/${prefix}progress`, url.origin).toString(), { method: 'GET' });
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
 
         const [currentRaw, historyResult] = await Promise.all([
-          env.KV.get('current'),
-          readHistory(env),
+          env.KV.get(prefix + 'current'),
+          readHistory(env, prefix),
         ]);
         const current = currentRaw ? JSON.parse(currentRaw) : null;
         const history = historyResult.entries;
@@ -121,7 +155,7 @@ export default {
       if (key === 'events') {
         const since = parseInt(url.searchParams.get('since') || '0');
         const filter = url.searchParams.get('filter') || '*';
-        const current = await readCurrentState(url, env) || {};
+        const current = await readCurrentState(url, env, prefix) || {};
         const events = current.events || [];
         const filtered = events.filter(e => {
           if (e.ts <= since) return false;
@@ -132,7 +166,7 @@ export default {
         });
       }
 
-      const value = await env.KV.get(key);
+      const value = await env.KV.get(prefix + key);
       if (!value) return new Response('{}', { headers: { ...corsHeaders(), 'content-type': 'application/json' } });
       return new Response(value, { headers: { ...corsHeaders(), 'content-type': 'application/json' } });
     }
@@ -152,7 +186,7 @@ export default {
       // All other writes with X-Run-Id must match the current owner.
       // This prevents cancelled/stale builds from corrupting the current build's data.
       if (runId && !isInit) {
-        const raw = await env.KV.get('current');
+        const raw = await env.KV.get(prefix + 'current');
         if (raw) {
           const current = JSON.parse(raw);
           const ownerRunId = current?.run_id || null;
@@ -171,33 +205,33 @@ export default {
       // Budget: 1 (init) + ~7 (36 transitions / 5) + 1 (finalize to KV) + 1 (history to R2) ≈ 9 KV writes/build.
       if (key === 'phases') {
         const phases = JSON.parse(body);
-        const current = await readCurrentState(url, env);
+        const current = await readCurrentState(url, env, prefix);
         if (current?.phases) {
           let transitionCount = 0;
           for (const phase of phases) {
             transitionCount += mergePhase(current, phase);
           }
-          await cacheCurrentState(url, current);
+          await cacheCurrentState(url, current, prefix);
           if (shouldCheckpoint(current, transitionCount)) {
-            await env.KV.put('current', JSON.stringify(current));
+            await env.KV.put(prefix + 'current', JSON.stringify(current));
           }
           if (transitionCount > 0) {
-            await refreshDashboardCache(url, env, current);
+            await refreshDashboardCache(url, env, current, prefix);
           }
         }
       } else if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
           if (phase.name) {
-            const current = await readCurrentState(url, env);
+            const current = await readCurrentState(url, env, prefix);
             if (current?.phases) {
               const transitionCount = mergePhase(current, phase);
-              await cacheCurrentState(url, current);
+              await cacheCurrentState(url, current, prefix);
               if (transitionCount > 0 && shouldCheckpoint(current, transitionCount)) {
-                await env.KV.put('current', JSON.stringify(current));
+                await env.KV.put(prefix + 'current', JSON.stringify(current));
               }
               if (transitionCount > 0) {
-                await refreshDashboardCache(url, env, current);
+                await refreshDashboardCache(url, env, current, prefix);
               }
             }
           }
@@ -207,36 +241,34 @@ export default {
         const current = data.current || {};
 
         if (data.current === null) {
-          // Finalize — read latest state from cache (has all transitions since
-          // last KV checkpoint), emit completion event, flush everything to KV.
           const conclusion = request.headers.get('X-Conclusion') || 'unknown';
-          const existing = await readCurrentState(url, env);
+          const existing = await readCurrentState(url, env, prefix);
           if (existing) {
             if (!existing.events) existing.events = [];
             existing.events.push({
               type: conclusion === 'success' ? 'build.success' : conclusion === 'cancelled' ? 'build.cancelled' : 'build.failure',
               run_id: existing.run_id, ts: Date.now()
             });
-            await env.KV.put('current', JSON.stringify(existing));
+            await env.KV.put(prefix + 'current', JSON.stringify(existing));
           }
           const historyPayload = { entries: data.history || [], _archives: data._archives || [] };
-          await env.R2.put('history', JSON.stringify(historyPayload));
-          await clearInternalCache(url);
-          await refreshDashboardCache(url, env, existing, historyPayload);
+          await env.R2.put(prefix + 'history', JSON.stringify(historyPayload));
+          await clearInternalCache(url, prefix);
+          await refreshDashboardCache(url, env, existing, prefix, historyPayload);
         } else if (isInit) {
           if (!current.events) current.events = [];
           current.events.push({ type: 'build.started', run_id: current.run_id, ts: Date.now() });
           current._transitionsSinceFlush = 0;
-          await env.KV.put('current', JSON.stringify(current));
-          await cacheCurrentState(url, current);
-          await refreshDashboardCache(url, env, current);
+          await env.KV.put(prefix + 'current', JSON.stringify(current));
+          await cacheCurrentState(url, current, prefix);
+          await refreshDashboardCache(url, env, current, prefix);
         } else {
-          await env.KV.put('current', JSON.stringify(current));
-          await cacheCurrentState(url, current);
-          await refreshDashboardCache(url, env, current);
+          await env.KV.put(prefix + 'current', JSON.stringify(current));
+          await cacheCurrentState(url, current, prefix);
+          await refreshDashboardCache(url, env, current, prefix);
         }
       } else {
-        await env.KV.put(key, body);
+        await env.KV.put(prefix + key, body);
       }
 
       return new Response('ok', { headers: corsHeaders() });
@@ -285,6 +317,67 @@ export default {
     }
   }
 };
+
+async function handleOrgSummary(url, env, orgId) {
+  const cache = caches.default;
+  const cacheKey = new Request(new URL(`/org/${orgId}/summary`, url.origin).toString());
+  const cached = await cache.match(cacheKey);
+  if (cached) return cached;
+
+  const [topoList, repoList] = await Promise.all([
+    env.KV.list({ prefix: `org:${orgId}:topology:` }),
+    env.KV.list({ prefix: `org:${orgId}:repo:` }),
+  ]);
+
+  const topoIds = new Set();
+  for (const k of topoList.keys) {
+    const m = k.name.match(/^org:[^:]+:topology:([^:]+):/);
+    if (m) topoIds.add(m[1]);
+  }
+  const repoIds = new Set();
+  for (const k of repoList.keys) {
+    const m = k.name.match(/^org:[^:]+:repo:([^:]+):/);
+    if (m) repoIds.add(m[1]);
+  }
+
+  const topologies = [];
+  for (const tid of topoIds) {
+    const raw = await env.KV.get(`org:${orgId}:topology:${tid}:current`);
+    const current = raw ? JSON.parse(raw) : null;
+    const phases = current?.phases || [];
+    const summary = { success: 0, failure: 0, pending: 0, in_progress: 0 };
+    for (const p of phases) summary[p.status] = (summary[p.status] || 0) + 1;
+    topologies.push({
+      id: tid,
+      current: current ? { run_id: current.run_id, started: current.started, phases_summary: summary } : null,
+      last_build: current ? { conclusion: phases.some(p => p.status === 'failure') ? 'failure' : 'success' } : null,
+    });
+  }
+
+  const repos = [];
+  for (const rid of repoIds) {
+    const raw = await env.KV.get(`org:${orgId}:repo:${rid}:current`);
+    const current = raw ? JSON.parse(raw) : null;
+    repos.push({ name: rid, current });
+  }
+
+  const totalRepos = topoIds.size + repoIds.size;
+  const passCount = topologies.filter(t => t.last_build?.conclusion === 'success').length +
+                    repos.filter(r => r.current?.phases?.every(p => p.status === 'success')).length;
+
+  const body = JSON.stringify({
+    org: orgId,
+    topologies,
+    repos,
+    stats: { total_repos: totalRepos, pass_rate: totalRepos ? passCount / totalRepos : 0, recent_failures: totalRepos - passCount },
+  });
+
+  const response = new Response(body, {
+    headers: { ...corsHeaders(), 'content-type': 'application/json', 'cache-control': 'max-age=25' }
+  });
+  await cache.put(cacheKey, response.clone());
+  return response;
+}
 
 function matchFilter(eventKey, filter) {
   return filter.split(',').some(pattern => {

@@ -3716,7 +3716,7 @@ def _():
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
     assert 'readCurrentState' in content, 'Missing readCurrentState helper'
-    assert "/_/current" in content, 'Missing internal cache key /_/current'
+    assert "/_/" in content and "current" in content, 'Missing internal cache key pattern /_/...current'
     phase_start = content.find("key.startsWith('phase-')")
     next_else = content.find('} else if (key ===', phase_start)
     phase_section = content[phase_start:next_else]
