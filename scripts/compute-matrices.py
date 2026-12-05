@@ -163,8 +163,14 @@ def build_matrix(level, repo_name=''):
             repos_str = ' '.join(repos)
             name = stack.get('name', ', '.join(repos))
             entry = {'name': name, 'repos': repos_str}
+            extras = []
             if stack.get('extra-args'):
-                entry['extra_args'] = stack['extra-args']
+                extras.append(stack['extra-args'])
+            for repo in repos:
+                if repo in extra_args:
+                    extras.append(extra_args[repo])
+            if extras:
+                entry['extra_args'] = ' '.join(extras)
             stack_bfs = {}
             for repo in repos:
                 if repo in build_file_overrides:
