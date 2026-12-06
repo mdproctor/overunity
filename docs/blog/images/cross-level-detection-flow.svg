@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#475569"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#16a34a"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="720" height="400" fill="#fafaf9" rx="8"/>
+
+  <!-- Title -->
+  <text x="360" y="30" text-anchor="middle" font-size="16" font-weight="600" fill="#1e293b">Cross-Level Dependency Detection Flow</text>
+
+  <!-- Prepare job box -->
+  <rect x="20" y="50" width="320" height="150" rx="6" fill="#f0f9ff" stroke="#93c5fd" stroke-width="1.5"/>
+  <text x="180" y="72" text-anchor="middle" font-weight="600" fill="#1e40af" font-size="14">Prepare Job</text>
+  <text x="180" y="90" text-anchor="middle" fill="#64748b" font-size="11">(runs once, skipped on resume)</text>
+
+  <rect x="40" y="105" width="130" height="34" rx="4" fill="#dbeafe" stroke="#93c5fd"/>
+  <text x="105" y="126" text-anchor="middle" fill="#1e40af" font-size="12">scan all POMs</text>
+
+  <line x1="170" y1="122" x2="190" y2="122" stroke="#475569" marker-end="url(#arrow)"/>
+
+  <rect x="192" y="105" width="130" height="34" rx="4" fill="#dbeafe" stroke="#93c5fd"/>
+  <text x="257" y="126" text-anchor="middle" fill="#1e40af" font-size="12">artifact-map.json</text>
+
+  <line x1="257" y1="139" x2="257" y2="162" stroke="#475569" marker-end="url(#arrow)"/>
+
+  <rect x="192" y="164" width="130" height="28" rx="4" fill="#e0e7ff" stroke="#818cf8"/>
+  <text x="257" y="183" text-anchor="middle" fill="#4338ca" font-size="11">cache save (SHA key)</text>
+
+  <!-- Arrow from prepare to level -->
+  <path d="M340,140 Q380,140 380,180 Q380,220 420,220" fill="none" stroke="#475569" stroke-dasharray="6,3" marker-end="url(#arrow)"/>
+  <text x="380" y="175" text-anchor="middle" fill="#64748b" font-size="10" transform="rotate(-90,380,175)">Actions cache</text>
+
+  <!-- Level job box -->
+  <rect x="380" y="50" width="320" height="210" rx="6" fill="#fefce8" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="540" y="72" text-anchor="middle" font-weight="600" fill="#92400e" font-size="14">Level Job (each level)</text>
+  <text x="540" y="90" text-anchor="middle" fill="#64748b" font-size="11">(self-sufficient cache key via git ls-tree)</text>
+
+  <rect x="420" y="105" width="130" height="28" rx="4" fill="#fef3c7" stroke="#fbbf24"/>
+  <text x="485" y="123" text-anchor="middle" fill="#92400e" font-size="11">cache restore</text>
+
+  <line x1="485" y1="133" x2="485" y2="148" stroke="#475569" marker-end="url(#arrow)"/>
+
+  <rect x="400" y="150" width="280" height="100" rx="4" fill="#fff" stroke="#d1d5db"/>
+  <text x="540" y="170" text-anchor="middle" font-weight="600" fill="#374151" font-size="12">detect-cross-level-deps.py</text>
+
+  <!-- Decision boxes inside detect -->
+  <text x="420" y="192" fill="#374151" font-size="11">for each module dependency:</text>
+  <text x="430" y="208" fill="#16a34a" font-size="11">✓ own repo → skip</text>
+  <text x="430" y="222" fill="#16a34a" font-size="11">✓ in .m2 cache → skip</text>
+  <text x="430" y="236" fill="#dc2626" font-size="11">✗ later level → exclude</text>
+  <text x="600" y="236" fill="#dc2626" font-size="11">✗ same level,</text>
+  <text x="608" y="248" fill="#dc2626" font-size="11">diff stack → exclude</text>
+
+  <!-- Output -->
+  <line x1="540" y1="260" x2="540" y2="290" stroke="#475569" marker-end="url(#arrow)"/>
+
+  <rect x="400" y="292" width="280" height="34" rx="4" fill="#f0fdf4" stroke="#86efac"/>
+  <text x="540" y="313" text-anchor="middle" fill="#166534" font-size="12" font-family="monospace">-pl !ras-adapter,!goal-adapter</text>
+
+  <!-- Bottom: merged into BUILD_EXTRA -->
+  <line x1="540" y1="326" x2="540" y2="356" stroke="#16a34a" marker-end="url(#arrow-green)"/>
+  <rect x="420" y="358" width="240" height="30" rx="4" fill="#dcfce7" stroke="#86efac"/>
+  <text x="540" y="378" text-anchor="middle" fill="#166534" font-size="12">merged into BUILD_EXTRA</text>
+</svg>
