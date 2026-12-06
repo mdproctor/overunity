@@ -561,36 +561,36 @@ jobs:
           echo "skip_tests_flag=$(provider_skip_tests_flag)" >> $GITHUB_OUTPUT
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
-      - name: Init submodules
-        run: |
-          if [ -f .gitmodules ]; then
-            BASE_MODS="${{ needs.read-config.outputs.base-modules }}"
-            if [ -n "$BASE_MODS" ]; then
-              git submodule update --init --depth=1 $BASE_MODS
-            fi
-            if [ "${{ inputs.submodule_update }}" = "all" ]; then
-              git submodule update --init --depth=1
-            fi
-          else
-            echo "::notice::No .gitmodules — skipping submodule init"
-          fi
-
-      - name: Check dependency graph for cycles
-        run: python3 .overunity/scripts/check-cycles.py
-        continue-on-error: true
-
-      - name: Init all submodules for artifact map
-        if: hashFiles('.gitmodules') != ''
-        run: git submodule update --init --depth=1
-
       - name: Compute artifact map cache key
         if: hashFiles('.gitmodules') != ''
         id: map-key
         run: |
           echo "hash=$(git ls-tree HEAD | grep '^160000' | awk '{print $3, $4}' | sort | sha256sum | cut -d' ' -f1)" >> $GITHUB_OUTPUT
 
+      - name: Restore artifact map from cache
+        if: steps.map-key.outputs.hash != ''
+        id: map-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/artifact-map.json
+          key: artifact-map-${{ steps.map-key.outputs.hash }}
+
+      - name: Init submodules
+        run: |
+          if [ ! -f .gitmodules ]; then
+            echo "::notice::No .gitmodules — skipping submodule init"
+            exit 0
+          fi
+          BASE_MODS="${{ needs.read-config.outputs.base-modules }}"
+          NEED_ALL="${{ steps.map-cache.outputs.cache-hit != 'true' || inputs.submodule_update != 'pinned' }}"
+          if [ "$NEED_ALL" = "true" ]; then
+            git submodule update --init --depth=1
+          elif [ -n "$BASE_MODS" ]; then
+            git submodule update --init --depth=1 $BASE_MODS
+          fi
+
       - name: Generate artifact map
-        if: hashFiles('.gitmodules') != '' && steps.map-key.outputs.hash != ''
+        if: hashFiles('.gitmodules') != '' && steps.map-cache.outputs.cache-hit != 'true'
         id: gen-map
         continue-on-error: true
         run: |
@@ -602,21 +602,25 @@ jobs:
           [ -f /tmp/artifact-map.json ] && echo "created=true" >> $GITHUB_OUTPUT
 
       - name: Save artifact map to cache
-        if: steps.gen-map.outputs.created == 'true' && steps.map-key.outputs.hash != ''
+        if: steps.gen-map.outputs.created == 'true'
         uses: actions/cache/save@v4
         with:
           path: /tmp/artifact-map.json
           key: artifact-map-${{ steps.map-key.outputs.hash }}
         continue-on-error: true
 
+      - name: Update submodules
+        if: hashFiles('.gitmodules') != '' && inputs.submodule_update != 'pinned'
+        run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
+        timeout-minutes: 5
+
+      - name: Check dependency graph for cycles
+        run: python3 .overunity/scripts/check-cycles.py
+        continue-on-error: true
+
       - name: Validate pipeline consistency
         run: python3 .overunity/scripts/check-pipeline-consistency.py --pipeline "${{ needs.read-config.outputs.pipeline-path }}" || echo "::warning::Pipeline consistency check found issues"
         continue-on-error: true
-
-      - name: Update submodules
-        if: hashFiles('.gitmodules') != ''
-        run: bash .overunity/scripts/update-submodules.sh "${{ inputs.submodule_update }}" "${{ inputs.submodule_list }}"
-        timeout-minutes: 5
 
       - name: Record SHA manifest
         if: hashFiles('.gitmodules') != ''
@@ -649,22 +653,6 @@ jobs:
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           export OVERUNITY_BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
           provider_install_base
-
-      - name: "Base: build"
-        run: |
-          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
-          LAST_BASE=$(echo "${{ needs.read-config.outputs.base-modules }}" | awk '{print $NF}')
-          BUILD_FILE=$(provider_build_file)
-          if [ -n "$LAST_BASE" ] && [ -f "$LAST_BASE/$BUILD_FILE" ]; then
-            BUILD_CMD=$(provider_build_cmd "$LAST_BASE" "$LAST_BASE/$BUILD_FILE")
-            SKIP_FLAG=""
-            if [ "${{ inputs.build_mode }}" = "compile" ]; then
-              SKIP_FLAG="$(provider_skip_tests_flag)"
-            fi
-            export OVERUNITY_CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
-            SKIP_VERIFY=true bash .overunity/scripts/run-with-progress.sh "$LAST_BASE" $BUILD_CMD $SKIP_FLAG ${{ inputs.build_args }}
-          fi
-        timeout-minutes: 20
 
       - name: Validate produced artifacts
         if: inputs.build_mode != 'dry'
