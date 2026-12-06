@@ -282,11 +282,70 @@ def main() -> int:
                         help='Root directory containing repo checkouts — scan POMs for actual deps')
     parser.add_argument('--group', default=MAVEN_GROUP,
                         help=f'Maven groupId to scan for (default: {MAVEN_GROUP})')
+    parser.add_argument('--output-map', metavar='PATH',
+                        help='Write artifact→repo→level JSON map to PATH')
+    parser.add_argument('--pipeline', metavar='PATH',
+                        help='Pipeline YAML (required with --output-map)')
     args = parser.parse_args()
 
     # For backward compat: positional arg = --scan-poms
     if not args.scan_poms and not args.csv and len(sys.argv) == 2 and not sys.argv[1].startswith('-'):
         args.scan_poms = sys.argv[1]
+
+    # --- Output map mode (no CSV dependency) ---
+    if args.output_map:
+        if not args.pipeline:
+            print('--output-map requires --pipeline', file=sys.stderr)
+            return 2
+        if not args.scan_poms:
+            print('--output-map requires --scan-poms', file=sys.stderr)
+            return 2
+
+        import json as json_mod
+        try:
+            import yaml as yaml_mod
+        except ImportError:
+            print('ERROR: PyYAML required for --output-map', file=sys.stderr)
+            return 2
+
+        with open(args.pipeline) as pf:
+            pipeline = yaml_mod.safe_load(pf)
+
+        repo_names = []
+        for level in pipeline.get('levels', []):
+            for stack in level.get('stacks', []):
+                if isinstance(stack, dict):
+                    repo_names.extend(stack.get('repos', []))
+                elif isinstance(stack, list):
+                    repo_names.extend(stack)
+                elif isinstance(stack, str):
+                    repo_names.append(stack)
+
+        root = Path(args.scan_poms).resolve()
+        group = args.group
+        if '/' in group:
+            group = group.replace('/', '.')
+
+        repos = discover_repos(root, repo_names)
+        art_to_repo, collisions = build_artifact_map(repos, group)
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent / 'providers' / 'maven'))
+        from heal_resume import find_repo_level
+
+        art_map = {}
+        for art_id, repo_name in art_to_repo.items():
+            level_id = find_repo_level(repo_name, pipeline)
+            if level_id:
+                art_map[art_id] = {'repo': repo_name, 'level': level_id}
+
+        map_path = Path(args.output_map)
+        map_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(map_path, 'w') as mf:
+            json_mod.dump(art_map, mf, indent=2, sort_keys=True)
+
+        print(f'Artifact map: {len(art_map)} artifacts from {len(repos)} repos → {args.output_map}',
+              file=sys.stderr)
+        return 0
 
     base = Path(__file__).resolve().parent.parent
 

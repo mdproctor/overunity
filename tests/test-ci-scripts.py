@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import yaml
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -6124,6 +6125,172 @@ def _():
         )
         assert result.returncode == 0, f'purge should succeed with no repos: {result.stderr}'
         assert os.path.exists(f'{cache}/casehub-pages-npm'), 'nothing should be purged with no repos'
+
+
+# ── Cross-level dependency detection tests ───────────────────────
+
+CHECK_CYCLES = os.path.join(REPO_ROOT, 'scripts', 'check-cycles.py')
+DETECT_DEPS = os.path.join(REPO_ROOT, 'scripts', 'detect-cross-level-deps.py')
+
+
+def create_mock_repo(parent_dir, repo_name, modules, group_id='io.test'):
+    """Create a mock Maven repo with modules.
+
+    modules: list of (module_name, artifact_id) tuples
+    Returns the repo directory path.
+    """
+    repo_dir = os.path.join(parent_dir, repo_name)
+    os.makedirs(repo_dir, exist_ok=True)
+    module_xml = '\n'.join(f'    <module>{m[0]}</module>' for m in modules)
+    with open(os.path.join(repo_dir, 'pom.xml'), 'w') as f:
+        f.write(f'''<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>{group_id}</groupId>
+  <artifactId>{repo_name}-parent</artifactId>
+  <version>1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <modules>
+{module_xml}
+  </modules>
+</project>''')
+    for mod_name, art_id in modules:
+        mod_dir = os.path.join(repo_dir, mod_name)
+        os.makedirs(mod_dir, exist_ok=True)
+        with open(os.path.join(mod_dir, 'pom.xml'), 'w') as f:
+            f.write(f'''<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>{group_id}</groupId>
+    <artifactId>{repo_name}-parent</artifactId>
+    <version>1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>{art_id}</artifactId>
+</project>''')
+    return repo_dir
+
+
+def create_pipeline_yaml(parent_dir, levels):
+    """Create a pipeline.yaml.
+
+    levels: list of (level_id, stacks) where stacks is list of list-of-repo-names
+    Returns the pipeline file path.
+    """
+    pipeline = {'levels': []}
+    for level_id, stacks in levels:
+        level = {'id': level_id, 'stacks': stacks}
+        pipeline['levels'].append(level)
+    path = os.path.join(parent_dir, 'pipeline.yaml')
+    with open(path, 'w') as f:
+        yaml.dump(pipeline, f)
+    return path
+
+
+def add_module_deps(repo_dir, module_name, deps, group_id='io.test'):
+    """Add dependencies to a module's pom.xml."""
+    mod_pom = os.path.join(repo_dir, module_name, 'pom.xml')
+    tree = ET.parse(mod_pom)
+    root = tree.getroot()
+    ns = 'http://maven.apache.org/POM/4.0.0'
+    deps_el = ET.SubElement(root, f'{{{ns}}}dependencies')
+    for dep_aid in deps:
+        dep_el = ET.SubElement(deps_el, f'{{{ns}}}dependency')
+        gid_el = ET.SubElement(dep_el, f'{{{ns}}}groupId')
+        gid_el.text = group_id
+        aid_el = ET.SubElement(dep_el, f'{{{ns}}}artifactId')
+        aid_el.text = dep_aid
+    tree.write(mod_pom, xml_declaration=True)
+
+
+@test('check-cycles: --output-map produces correct artifact-to-repo-level JSON')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        create_mock_repo(td, 'platform', [('platform-api', 'platform-api'), ('platform-core', 'platform-core')])
+        create_mock_repo(td, 'engine', [('engine-core', 'engine-core'), ('engine-api', 'engine-api')])
+        create_mock_repo(td, 'ras', [('ras-core', 'ras-core'), ('ras-api', 'ras-api')])
+        pipeline_path = create_pipeline_yaml(td, [
+            ('L0', [['platform']]),
+            ('L3', [['engine']]),
+            ('L4', [['ras']]),
+        ])
+        map_path = os.path.join(td, 'artifact-map.json')
+        result = subprocess.run(
+            ['python3', CHECK_CYCLES, '--scan-poms', td,
+             '--output-map', map_path,
+             '--pipeline', pipeline_path,
+             '--group', 'io.test'],
+            capture_output=True, text=True
+        )
+        assert os.path.isfile(map_path), f'map file not created: {result.stderr}'
+        with open(map_path) as f:
+            art_map = json.load(f)
+        assert art_map['platform-api'] == {'repo': 'platform', 'level': 'L0'}
+        assert art_map['engine-core'] == {'repo': 'engine', 'level': 'L3'}
+        assert art_map['ras-core'] == {'repo': 'ras', 'level': 'L4'}
+        assert len(art_map) == 9  # 2 modules + 1 parent per repo
+
+
+@test('check-cycles: --output-map collision excludes artifact from map')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        create_mock_repo(td, 'alpha', [('shared', 'common-utils')])
+        create_mock_repo(td, 'beta', [('shared', 'common-utils')])
+        pipeline_path = create_pipeline_yaml(td, [
+            ('L1', [['alpha']]),
+            ('L2', [['beta']]),
+        ])
+        map_path = os.path.join(td, 'artifact-map.json')
+        subprocess.run(
+            ['python3', CHECK_CYCLES, '--scan-poms', td,
+             '--output-map', map_path,
+             '--pipeline', pipeline_path,
+             '--group', 'io.test'],
+            capture_output=True, text=True
+        )
+        with open(map_path) as f:
+            art_map = json.load(f)
+        assert 'common-utils' not in art_map, 'colliding artifact should be excluded'
+
+
+@test('check-cycles: --output-map skips repos without pom.xml')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        create_mock_repo(td, 'valid', [('mod-a', 'valid-mod-a')])
+        os.makedirs(os.path.join(td, 'nopom'))
+        pipeline_path = create_pipeline_yaml(td, [
+            ('L1', [['valid', 'nopom']]),
+        ])
+        map_path = os.path.join(td, 'artifact-map.json')
+        subprocess.run(
+            ['python3', CHECK_CYCLES, '--scan-poms', td,
+             '--output-map', map_path,
+             '--pipeline', pipeline_path,
+             '--group', 'io.test'],
+            capture_output=True, text=True
+        )
+        with open(map_path) as f:
+            art_map = json.load(f)
+        assert 'valid-mod-a' in art_map
+        repo_artifacts = [k for k in art_map if not k.endswith('-parent')]
+        assert len(repo_artifacts) == 1
+
+
+@test('check-cycles: --output-map accepts slash-form group')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        create_mock_repo(td, 'myrepo', [('core', 'myrepo-core')], group_id='io.myorg')
+        pipeline_path = create_pipeline_yaml(td, [('L1', [['myrepo']])])
+        map_path = os.path.join(td, 'artifact-map.json')
+        result = subprocess.run(
+            ['python3', CHECK_CYCLES, '--scan-poms', td,
+             '--output-map', map_path,
+             '--pipeline', pipeline_path,
+             '--group', 'io/myorg'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'failed: {result.stderr}'
+        with open(map_path) as f:
+            art_map = json.load(f)
+        assert 'myrepo-core' in art_map
 
 
 # ── Summary ───────────────────────────────────────────────────────
