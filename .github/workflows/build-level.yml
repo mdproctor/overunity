@@ -195,6 +195,13 @@ jobs:
           path: /tmp/artifact-map.json
           key: artifact-map-${{ steps.map-key.outputs.hash }}
         continue-on-error: true
+      - name: Restore submodule cache
+        if: hashFiles('.gitmodules') != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: .git/modules
+          key: submodules-${{ runner.os }}-${{ steps.map-key.outputs.hash }}
+          restore-keys: submodules-${{ runner.os }}-
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}

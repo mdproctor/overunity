@@ -250,7 +250,7 @@ jobs:
       - name: Checkout caller repo
         uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
@@ -292,6 +292,21 @@ jobs:
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
+      - name: Compute submodule cache key
+        if: hashFiles('.gitmodules') != ''
+        id: sub-key
+        run: |
+          echo "hash=$(git ls-tree HEAD | grep '^160000' | awk '{print $3, $4}' | sort | sha256sum | cut -d' ' -f1)" >> $GITHUB_OUTPUT
+      - name: Restore submodule cache
+        if: hashFiles('.gitmodules') != ''
+        uses: actions/cache@v4
+        with:
+          path: .git/modules
+          key: submodules-${{ runner.os }}-${{ steps.sub-key.outputs.hash }}
+          restore-keys: submodules-${{ runner.os }}-
+      - name: Init submodules
+        if: hashFiles('.gitmodules') != ''
+        run: git submodule update --init --depth=1
       - name: Restore dependency cache
         id: cache-restore
         uses: actions/cache/restore@v4
