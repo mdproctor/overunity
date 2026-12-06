@@ -186,6 +186,9 @@ Schemas (from INTERFACE.md):
 | `events_emit` | exists | exit 0 | emit then query round-trip |
 | `events_query` | exists | returns list | query returns emitted event |
 
+Note: `webhook` backend is push-only (`events_query` returns empty). Level 3
+round-trip applies to `cloudflare-kv` and `github-artifacts` only.
+
 ### Publish (3 functions)
 
 | Function | Level 1 | Level 2 | Level 3 |
