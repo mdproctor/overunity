@@ -48,6 +48,47 @@ PROFILE_TEMPLATE = """\
 
 ACTIVE_PROFILE = '    <activeProfile>overunity-artifact-store</activeProfile>'
 
+OFFLINE_PROFILE_TEMPLATE = """\
+    <profile>
+      <id>overunity-offline</id>
+      <repositories>
+        <repository>
+          <id>github</id>
+          <url>https://maven.pkg.github.com/casehubio/*</url>
+          <releases><updatePolicy>never</updatePolicy></releases>
+          <snapshots><updatePolicy>never</updatePolicy></snapshots>
+        </repository>
+        <repository>
+          <id>casehub-public</id>
+          <url>https://casehub.org/packages/maven</url>
+          <releases><updatePolicy>never</updatePolicy></releases>
+          <snapshots><updatePolicy>never</updatePolicy></snapshots>
+        </repository>
+        <repository>
+          <id>central</id>
+          <url>https://repo.maven.apache.org/maven2</url>
+          <releases><updatePolicy>never</updatePolicy></releases>
+          <snapshots><updatePolicy>never</updatePolicy></snapshots>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>github</id>
+          <url>https://maven.pkg.github.com/casehubio/*</url>
+          <releases><updatePolicy>never</updatePolicy></releases>
+          <snapshots><updatePolicy>never</updatePolicy></snapshots>
+        </pluginRepository>
+        <pluginRepository>
+          <id>central</id>
+          <url>https://repo.maven.apache.org/maven2</url>
+          <releases><updatePolicy>never</updatePolicy></releases>
+          <snapshots><updatePolicy>never</updatePolicy></snapshots>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>"""
+
+OFFLINE_ACTIVE = '    <activeProfile>overunity-offline</activeProfile>'
+
 
 def _insert_into_section(content, section, fragment, settings_tag='</settings>'):
     close_tag = f'</{section}>'
@@ -75,8 +116,16 @@ def add_artifact_store(content, store_url):
     return content
 
 
+def add_offline_profile(content):
+    if 'overunity-offline' in content:
+        return content
+    content = _insert_into_section(content, 'profiles', OFFLINE_PROFILE_TEMPLATE)
+    content = _insert_into_section(content, 'activeProfiles', OFFLINE_ACTIVE)
+    return content
+
+
 def configure(settings_path, mirror_url=None, mirror_id='overunity-mirror',
-              mirror_of='central', proxy_url=None):
+              mirror_of='central', proxy_url=None, offline=False):
     path = Path(settings_path)
     content = path.read_text()
     if mirror_url:
@@ -84,6 +133,8 @@ def configure(settings_path, mirror_url=None, mirror_id='overunity-mirror',
         content = add_mirror(content, mirror_url, 'jboss-redirect', 'jboss-snapshots')
     if proxy_url:
         content = add_artifact_store(content, proxy_url)
+    if offline:
+        content = add_offline_profile(content)
     path.write_text(content)
 
 
@@ -94,6 +145,7 @@ if __name__ == '__main__':
     parser.add_argument('--mirror-id', default='overunity-mirror', help='Mirror ID')
     parser.add_argument('--mirror-of', default='central', help='mirrorOf value')
     parser.add_argument('--proxy-url', default='', help='Worker artifact store URL')
+    parser.add_argument('--offline', action='store_true', help='Set updatePolicy=never on all repos')
     args = parser.parse_args()
     configure(args.settings, args.mirror_url or None, args.mirror_id,
-              args.mirror_of, args.proxy_url or None)
+              args.mirror_of, args.proxy_url or None, offline=args.offline)
