@@ -6042,6 +6042,90 @@ def _():
     assert result.returncode != 0, 'should fail when topology-id set without org'
 
 
+# ── SNAPSHOT purge tests ──────────────────────────────────────────
+
+PURGE_SCRIPT = os.path.join(REPO_ROOT, 'scripts', 'purge-level-snapshots.sh')
+
+
+@test('purge: removes current-level repo artifacts')
+def _():
+    with tempfile.TemporaryDirectory() as cache:
+        os.makedirs(f'{cache}/casehub-pages-npm/0.4-SNAPSHOT', exist_ok=True)
+        os.makedirs(f'{cache}/casehub-pages-auth/0.4-SNAPSHOT', exist_ok=True)
+        os.makedirs(f'{cache}/casehub-pages-layout/0.4-SNAPSHOT', exist_ok=True)
+        open(f'{cache}/casehub-pages-npm/0.4-SNAPSHOT/casehub-pages-npm-0.4-SNAPSHOT.jar', 'w').close()
+        open(f'{cache}/casehub-pages-auth/0.4-SNAPSHOT/casehub-pages-auth-0.4-SNAPSHOT.jar', 'w').close()
+        open(f'{cache}/casehub-pages-layout/0.4-SNAPSHOT/casehub-pages-layout-0.4-SNAPSHOT.jar', 'w').close()
+        result = subprocess.run(
+            ['bash', PURGE_SCRIPT, cache, 'pages'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'purge failed: {result.stderr}'
+        assert not os.path.exists(f'{cache}/casehub-pages-npm'), 'casehub-pages-npm should be purged'
+        assert not os.path.exists(f'{cache}/casehub-pages-auth'), 'casehub-pages-auth should be purged'
+        assert not os.path.exists(f'{cache}/casehub-pages-layout'), 'casehub-pages-layout should be purged'
+
+
+@test('purge: preserves prior-level repo artifacts')
+def _():
+    with tempfile.TemporaryDirectory() as cache:
+        os.makedirs(f'{cache}/casehub-platform/0.4-SNAPSHOT', exist_ok=True)
+        os.makedirs(f'{cache}/casehub-engine/0.4-SNAPSHOT', exist_ok=True)
+        os.makedirs(f'{cache}/casehub-pages-npm/0.4-SNAPSHOT', exist_ok=True)
+        open(f'{cache}/casehub-platform/0.4-SNAPSHOT/casehub-platform-0.4-SNAPSHOT.jar', 'w').close()
+        open(f'{cache}/casehub-engine/0.4-SNAPSHOT/casehub-engine-0.4-SNAPSHOT.jar', 'w').close()
+        open(f'{cache}/casehub-pages-npm/0.4-SNAPSHOT/casehub-pages-npm-0.4-SNAPSHOT.jar', 'w').close()
+        result = subprocess.run(
+            ['bash', PURGE_SCRIPT, cache, 'pages'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'purge failed: {result.stderr}'
+        assert os.path.exists(f'{cache}/casehub-platform'), 'casehub-platform must survive'
+        assert os.path.exists(f'{cache}/casehub-engine'), 'casehub-engine must survive'
+        assert not os.path.exists(f'{cache}/casehub-pages-npm'), 'casehub-pages-npm should be purged'
+
+
+@test('purge: handles multiple repos in one level')
+def _():
+    with tempfile.TemporaryDirectory() as cache:
+        os.makedirs(f'{cache}/casehub-worker/0.4-SNAPSHOT', exist_ok=True)
+        os.makedirs(f'{cache}/casehub-pages-npm/0.4-SNAPSHOT', exist_ok=True)
+        os.makedirs(f'{cache}/casehub-platform/0.4-SNAPSHOT', exist_ok=True)
+        open(f'{cache}/casehub-worker/0.4-SNAPSHOT/casehub-worker-0.4-SNAPSHOT.jar', 'w').close()
+        open(f'{cache}/casehub-pages-npm/0.4-SNAPSHOT/casehub-pages-npm-0.4-SNAPSHOT.jar', 'w').close()
+        open(f'{cache}/casehub-platform/0.4-SNAPSHOT/casehub-platform-0.4-SNAPSHOT.jar', 'w').close()
+        result = subprocess.run(
+            ['bash', PURGE_SCRIPT, cache, 'worker', 'pages'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'purge failed: {result.stderr}'
+        assert not os.path.exists(f'{cache}/casehub-worker'), 'casehub-worker should be purged'
+        assert not os.path.exists(f'{cache}/casehub-pages-npm'), 'casehub-pages-npm should be purged'
+        assert os.path.exists(f'{cache}/casehub-platform'), 'casehub-platform must survive'
+
+
+@test('purge: no-op when cache dir is empty')
+def _():
+    with tempfile.TemporaryDirectory() as cache:
+        result = subprocess.run(
+            ['bash', PURGE_SCRIPT, cache, 'pages'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'purge should succeed on empty dir: {result.stderr}'
+
+
+@test('purge: no-op with no repos')
+def _():
+    with tempfile.TemporaryDirectory() as cache:
+        os.makedirs(f'{cache}/casehub-pages-npm/0.4-SNAPSHOT', exist_ok=True)
+        result = subprocess.run(
+            ['bash', PURGE_SCRIPT, cache],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'purge should succeed with no repos: {result.stderr}'
+        assert os.path.exists(f'{cache}/casehub-pages-npm'), 'nothing should be purged with no repos'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

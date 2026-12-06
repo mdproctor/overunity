@@ -517,7 +517,7 @@ jobs:
           FLAGS=""
           BUILD_MODE="${{ inputs.build_mode }}"
           if [ "$BUILD_MODE" = "compile" ]; then
-            FLAGS="$SKIP_FLAG -Dquarkus.build.skip=true"
+            FLAGS="$SKIP_FLAG -Dquarkus.build.skip=true -Dnative.provision.skip=true"
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"

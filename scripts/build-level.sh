@@ -128,6 +128,12 @@ fi
 
 TIMING_SETUP_END=$(date +%s)
 
+# Purge stale casehub SNAPSHOTs for repos at this level before the diff snapshot.
+# Ensures artifact collection captures fresh builds, not stale warm-cache copies.
+if [ "$BUILD_MODE" != "dry" ] && [ -n "$ARTIFACT_GROUP" ]; then
+  bash "$SCRIPTS_PATH/purge-level-snapshots.sh" "$CACHE_PATH/$ARTIFACT_GROUP" $REPOS
+fi
+
 # Snapshot marker for artifact collection — files newer than this are build products
 touch /tmp/m2-snapshot.txt
 

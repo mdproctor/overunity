@@ -81,6 +81,7 @@ def configure(settings_path, mirror_url=None, mirror_id='overunity-mirror',
     content = path.read_text()
     if mirror_url:
         content = add_mirror(content, mirror_url, mirror_id, mirror_of)
+        content = add_mirror(content, mirror_url, 'jboss-redirect', 'jboss-snapshots')
     if proxy_url:
         content = add_artifact_store(content, proxy_url)
     path.write_text(content)
