@@ -1,0 +1,10 @@
+{
+  "sources": [
+    {
+      "id": "my-org",
+      "url": "https://my-dashboard.workers.dev",
+      "org": "my-org",
+      "label": "My Org"
+    }
+  ]
+}

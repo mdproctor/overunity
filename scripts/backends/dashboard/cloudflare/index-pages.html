@@ -57,6 +57,16 @@ h1 { font-size: 18px; font-weight: 700; }
 .charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
 @media (max-width: 768px) { .charts-row { grid-template-columns: 1fr; } }
 #loading { color: var(--muted); padding: 40px; text-align: center; }
+.source-pill { padding: 3px 10px; border-radius: 10px; font-size: 10px; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--muted); transition: all 0.15s; font-family: inherit; }
+.source-pill:hover { border-color: var(--muted); }
+.source-pill.active { background: rgba(255,255,255,0.1); color: var(--text); border-color: var(--text); }
+.source-pill.error { opacity: 0.5; }
+.source-tag { font-size: 9px; color: var(--muted); margin-top: 2px; }
+.source-card-unreachable { opacity: 0.4; }
+.rankings-table { width: 100%; font-size: 11px; border-collapse: collapse; }
+.rankings-table th { text-align: left; padding: 4px 8px; color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+.rankings-table td { padding: 4px 8px; border-top: 1px solid var(--border); }
+.rankings-table th.right, .rankings-table td.right { text-align: right; }
 </style>
 </head>
 <body>
@@ -130,9 +140,68 @@ h1 { font-size: 18px; font-weight: 700; }
   </div>
 </div>
 
+<div id="sources-landing" style="display:none">
+  <div id="source-pills" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px"></div>
+  <div class="card">
+    <h2>Overview</h2>
+    <div class="stats" id="sources-stats"></div>
+  </div>
+  <div class="card">
+    <h2>Topologies</h2>
+    <div id="sources-topology-cards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px"></div>
+  </div>
+  <div class="card" id="sources-compare" style="display:none">
+    <h2>Comparison</h2>
+    <div id="sources-rankings"></div>
+    <div class="chart-grid" id="sources-charts" style="margin-top:16px"></div>
+  </div>
+</div>
+
 <script>
 (async function() {
-  const dashboardUrl = location.origin;
+  // ── Multi-source federation ──────────────────────────────────────
+  var _sources = null;
+  var _sourceData = {};
+
+  async function loadSources() {
+    try {
+      var r = await fetch('dashboard-sources.json');
+      if (r.ok) {
+        var cfg = await r.json();
+        if (cfg.sources && cfg.sources.length > 0) {
+          _sources = cfg.sources;
+          return;
+        }
+      }
+    } catch (e) {}
+    _sources = null;
+  }
+
+  function isFederated() { return _sources !== null && _sources.length > 1; }
+
+  function workerUrlForSource(sourceId) {
+    if (!_sources) return location.origin;
+    var s = _sources.find(function(x) { return x.id === sourceId; });
+    return s ? s.url : location.origin;
+  }
+
+  async function fetchSourcesSummary() {
+    if (!_sources) return {};
+    var results = await Promise.allSettled(
+      _sources.map(function(s) {
+        return fetch(s.url + '/org/' + s.org + '/summary')
+          .then(function(r) { return r.ok ? r.json() : null; });
+      })
+    );
+    _sourceData = {};
+    _sources.forEach(function(s, i) {
+      _sourceData[s.id] = results[i].status === 'fulfilled' ? results[i].value : null;
+    });
+    return _sourceData;
+  }
+
+  await loadSources();
+  var dashboardUrl = (_sources && _sources.length === 1) ? _sources[0].url : location.origin;
 
   function parseHash() {
     var params = {};
@@ -195,10 +264,254 @@ h1 { font-size: 18px; font-weight: 700; }
     pillsEl.innerHTML = html;
   }
 
+  // ── Source filter state ────────────────────────────────────────
+  var _sourceFilters = {};
+
+  function loadSourceFilters() {
+    try {
+      var saved = localStorage.getItem('overunity-source-filters');
+      if (saved) _sourceFilters = JSON.parse(saved);
+    } catch (e) {}
+    if (_sources) {
+      _sources.forEach(function(s) {
+        if (_sourceFilters[s.id] === undefined) _sourceFilters[s.id] = true;
+      });
+    }
+  }
+
+  function saveSourceFilters() {
+    try { localStorage.setItem('overunity-source-filters', JSON.stringify(_sourceFilters)); } catch (e) {}
+  }
+
+  function toggleSourceFilter(id) {
+    _sourceFilters[id] = !_sourceFilters[id];
+    saveSourceFilters();
+    renderSourcesLanding();
+  }
+  window.toggleSourceFilter = toggleSourceFilter;
+
+  // ── Sources landing renderer ─────────────────────────────────
+  async function renderSourcesLanding() {
+    document.getElementById('current-section').style.display = 'none';
+    document.getElementById('charts-section').style.display = 'none';
+    document.getElementById('org-landing').style.display = 'none';
+    document.getElementById('sources-landing').style.display = '';
+    document.querySelector('.subtitle').textContent = 'federated dashboard';
+
+    var pillsHtml = _sources.map(function(s) {
+      var isActive = _sourceFilters[s.id] !== false;
+      var hasError = _sourceData[s.id] === null;
+      return '<button class="source-pill' + (isActive ? ' active' : '') + (hasError ? ' error' : '') +
+        '" onclick="toggleSourceFilter(\'' + s.id + '\')">' + s.label +
+        (hasError ? ' ⚠' : '') + '</button>';
+    }).join('');
+    document.getElementById('source-pills').innerHTML = pillsHtml;
+
+    var allTopos = [];
+    var totalRepos = 0, totalPass = 0, totalFail = 0, activeBuilds = 0;
+    _sources.forEach(function(s) {
+      if (_sourceFilters[s.id] === false) return;
+      var data = _sourceData[s.id];
+      if (!data) return;
+      totalRepos += data.stats.total_repos || 0;
+      totalFail += data.stats.recent_failures || 0;
+      totalPass += Math.round((data.stats.pass_rate || 0) * (data.stats.total_repos || 0));
+      (data.topologies || []).forEach(function(t) {
+        allTopos.push({ topo: t, source: s });
+        var ps = (t.current && t.current.phases_summary) || {};
+        if (ps.in_progress) activeBuilds++;
+      });
+    });
+
+    var overallPassRate = totalRepos > 0 ? Math.round(totalPass / totalRepos * 100) : 0;
+    document.getElementById('sources-stats').innerHTML =
+      '<div class="stat"><div class="value">' + allTopos.length + '</div><div class="label">topologies</div></div>' +
+      '<div class="stat"><div class="value ' + (overallPassRate >= 80 ? 'green' : 'red') + '">' + overallPassRate + '%</div><div class="label">pass rate</div></div>' +
+      '<div class="stat"><div class="value ' + (activeBuilds > 0 ? 'yellow' : '') + '">' + activeBuilds + '</div><div class="label">building</div></div>' +
+      '<div class="stat"><div class="value ' + (totalFail > 0 ? 'red' : 'green') + '">' + totalFail + '</div><div class="label">failures</div></div>';
+
+    var cardsEl = document.getElementById('sources-topology-cards');
+    cardsEl.innerHTML = allTopos.map(function(item) {
+      var t = item.topo, s = item.source;
+      var ps = (t.current && t.current.phases_summary) || {};
+      var total = (ps.success || 0) + (ps.failure || 0) + (ps.pending || 0) + (ps.in_progress || 0);
+      var status = ps.failure ? 'failure' : ps.in_progress ? 'in_progress' : ps.success ? 'success' : 'pending';
+      var dotClass = { success: 'success', failure: 'failure', in_progress: 'in_progress' }[status] || '';
+      var stale = t.current && t.current.started && (Date.now() - new Date(t.current.started).getTime()) > 30 * 86400000;
+
+      return '<div class="card' + (stale ? ' source-card-unreachable' : '') + '" style="cursor:pointer" onclick="setHash({source:\'' + s.id + '\',topology:\'' + t.id + '\'})">' +
+        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">' +
+        '<span class="hdot ' + dotClass + '"></span>' +
+        '<strong>' + t.id + '</strong>' +
+        (stale ? '<span style="font-size:9px;color:var(--muted)">stale</span>' : '') +
+        '</div>' +
+        '<div class="source-tag">' + s.label + '</div>' +
+        (t.current ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">Run #' + t.current.run_id + ' · ' + (total ? (ps.success || 0) + '/' + total + ' passed' : 'pending') + '</div>' : '<div style="font-size:11px;color:var(--muted);margin-top:4px">No builds</div>') +
+        '</div>';
+    }).join('');
+  }
+
+  // ── Comparative analytics ────────────────────────────────────
+  async function fetchTopologyHistories() {
+    if (!_sources) return {};
+    var histories = {};
+    var fetches = [];
+    _sources.forEach(function(s) {
+      if (_sourceFilters[s.id] === false) return;
+      var data = _sourceData[s.id];
+      if (!data) return;
+      (data.topologies || []).forEach(function(t) {
+        var key = s.id + ':' + t.id;
+        fetches.push(
+          fetch(s.url + '/t/' + t.id + '/progress')
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(d) { histories[key] = d; })
+            .catch(function() { histories[key] = null; })
+        );
+      });
+    });
+    await Promise.allSettled(fetches);
+    return histories;
+  }
+
+  function renderRankingsTable(histories) {
+    var rows = [];
+    _sources.forEach(function(s) {
+      if (_sourceFilters[s.id] === false) return;
+      var data = _sourceData[s.id];
+      if (!data) return;
+      (data.topologies || []).forEach(function(t) {
+        var key = s.id + ':' + t.id;
+        var d = histories[key];
+        var hist = d ? (d.history || []) : [];
+        var completed = hist.filter(function(h) { return h.conclusion === 'success' || h.conclusion === 'failure'; });
+        var passed = completed.filter(function(h) { return h.conclusion === 'success'; }).length;
+        var passRate = completed.length > 0 ? Math.round(passed / completed.length * 100) : null;
+        var avgDur = completed.length > 0 ? Math.round(completed.reduce(function(a, h) { return a + (h.duration_s || 0); }, 0) / completed.length) : null;
+        var totalFlaky = completed.reduce(function(a, h) { return a + (h.total_flaky || 0); }, 0);
+        var flakyRate = completed.length > 0 ? (totalFlaky / completed.length).toFixed(1) : null;
+        var trend = null;
+        if (completed.length >= 10) {
+          var recent5 = completed.slice(0, 5).filter(function(h) { return h.conclusion === 'success'; }).length / 5;
+          var prev5 = completed.slice(5, 10).filter(function(h) { return h.conclusion === 'success'; }).length / 5;
+          trend = Math.round((recent5 - prev5) * 100);
+        }
+        rows.push({ topology: t.id, source: s.label, passRate: passRate, avgDur: avgDur, flakyRate: flakyRate, trend: trend });
+      });
+    });
+    if (rows.length === 0) { document.getElementById('sources-compare').style.display = 'none'; return; }
+    document.getElementById('sources-compare').style.display = '';
+    rows.sort(function(a, b) { return (b.passRate || 0) - (a.passRate || 0); });
+    var durFmt = function(s) { if (s === null) return '—'; if (s < 60) return s + 's'; return Math.floor(s / 60) + 'm'; };
+    var trendFmt = function(t) { if (t === null) return '—'; var cls = t > 0 ? 'green' : t < 0 ? 'red' : ''; return '<span class="value ' + cls + '">' + (t > 0 ? '+' : '') + t + '%</span>'; };
+    var html = '<table class="rankings-table"><tr><th>Topology</th><th>Source</th><th class="right">Pass Rate</th><th class="right">Avg Duration</th><th class="right">Flaky/Build</th><th class="right">Trend</th></tr>';
+    rows.forEach(function(r) {
+      var prColor = r.passRate === null ? '' : r.passRate >= 80 ? 'green' : r.passRate >= 50 ? 'yellow' : 'red';
+      html += '<tr><td style="font-weight:600">' + r.topology + '</td><td style="color:var(--muted)">' + r.source + '</td>' +
+        '<td class="right"><span class="value ' + prColor + '">' + (r.passRate !== null ? r.passRate + '%' : '—') + '</span></td>' +
+        '<td class="right" style="color:var(--muted)">' + durFmt(r.avgDur) + '</td>' +
+        '<td class="right" style="color:var(--muted)">' + (r.flakyRate !== null ? r.flakyRate : '—') + '</td>' +
+        '<td class="right">' + trendFmt(r.trend) + '</td></tr>';
+    });
+    html += '</table>';
+    document.getElementById('sources-rankings').innerHTML = html;
+  }
+
+  function renderComparativeCharts(histories) {
+    var chartsEl = document.getElementById('sources-charts');
+    chartsEl.innerHTML = '';
+    var series = [];
+    var colors = ['#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#06b6d4', '#ec4899', '#84cc16'];
+    var colorIdx = 0;
+    _sources.forEach(function(s) {
+      if (_sourceFilters[s.id] === false) return;
+      var data = _sourceData[s.id];
+      if (!data) return;
+      (data.topologies || []).forEach(function(t) {
+        var key = s.id + ':' + t.id;
+        var d = histories[key];
+        if (!d || !d.history || d.history.length < 2) return;
+        var completed = d.history.filter(function(h) { return h.conclusion === 'success' || h.conclusion === 'failure'; }).slice(0, 30).reverse();
+        if (completed.length < 2) return;
+        series.push({ label: t.id + ' (' + s.label + ')', color: colors[colorIdx++ % colors.length], runs: completed });
+      });
+    });
+    if (series.length === 0) return;
+    var monoFont = "'SF Mono','Cascadia Code','Fira Code',monospace";
+    var maxLen = Math.max.apply(null, series.map(function(s) { return s.runs.length; }));
+
+    function makeChartDataSet(cols, rows) {
+      return { columns: cols.map(function(name, i) { return { id: 'c' + i, name: name, type: 'string' }; }), rows: rows.map(function(cells) { return { cells: cells.map(function(v) { return { type: v === null ? 'NULL' : 'VALUE', value: v }; }) }; }) };
+    }
+
+    function addChart(title, valueFn) {
+      var card = document.createElement('div');
+      card.className = 'chart-card';
+      card.innerHTML = '<h3>' + title + '</h3>';
+      var chartEl = document.createElement('pages-line-chart');
+      card.appendChild(chartEl);
+      chartsEl.appendChild(card);
+      var columns = ['Build'].concat(series.map(function(s) { return s.label; }));
+      var rows = [];
+      for (var i = 0; i < maxLen; i++) {
+        var row = [String(i + 1)];
+        series.forEach(function(s) { row.push(i < s.runs.length ? valueFn(s.runs[i]) : null); });
+        rows.push(row);
+      }
+      chartEl.props = { height: 140, color: series.map(function(s) { return s.color; }), legend: { show: true }, animation: false, extra: { textStyle: { fontFamily: monoFont, fontSize: 8, color: '#7d8590' }, grid: { top: 20, bottom: 24, left: 32, right: 8 }, xAxis: { axisLabel: { show: false }, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false } }, yAxis: { min: 0, splitLine: { show: false }, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { fontSize: 8, fontFamily: monoFont } }, series: series.map(function() { return { smooth: true, symbol: 'none', lineStyle: { width: 1.5 } }; }) } };
+      chartEl.dataSet = makeChartDataSet(columns, rows);
+    }
+
+    addChart('Build Duration (min)', function(r) { return Math.round((r.duration_s || 0) / 60); });
+    addChart('Test Count', function(r) { return r.total_tests || (r.phases || []).reduce(function(a, p) { return a + (p.tests_run || 0); }, 0); });
+    addChart('Flaky Tests', function(r) { return r.total_flaky || (r.phases || []).reduce(function(a, p) { return a + (p.tests_flaky || 0); }, 0); });
+  }
+
   window.addEventListener('hashchange', function() { location.reload(); });
 
   var params = parseHash();
-  var viewMode = params.org ? (params.topology ? 'topology' : 'org') : 'legacy';
+  var viewMode;
+  if (params.source && params.topology) {
+    viewMode = 'federated-topology';
+  } else if (isFederated() && !params.org) {
+    viewMode = 'sources';
+  } else if (params.org) {
+    viewMode = params.topology ? 'topology' : 'org';
+  } else {
+    viewMode = 'legacy';
+  }
+
+  if (viewMode === 'sources') {
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('build-actions').style.display = 'none';
+    loadSourceFilters();
+    await fetchSourcesSummary();
+    await renderSourcesLanding();
+    var histories = await fetchTopologyHistories();
+    renderRankingsTable(histories);
+    renderComparativeCharts(histories);
+    setInterval(async function() {
+      await fetchSourcesSummary();
+      renderSourcesLanding();
+    }, 30000);
+    return;
+  }
+
+  var _federatedData = null;
+  if (viewMode === 'federated-topology') {
+    var sourceUrl = workerUrlForSource(params.source);
+    var topoResp = await fetch(sourceUrl + '/t/' + params.topology + '/topology').catch(function() { return null; });
+    var topoYaml = topoResp && topoResp.ok ? await topoResp.text() : null;
+    if (topoYaml) {
+      window._pipeline = jsyaml.load(topoYaml);
+    }
+    _federatedData = await fetch(sourceUrl + '/t/' + params.topology + '/progress')
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .catch(function() { return null; });
+    document.querySelector('.subtitle').innerHTML =
+      '<a href="#" style="color:var(--muted);text-decoration:underline" onclick="event.preventDefault();location.hash=\'\';location.reload()">All Sources</a> › ' +
+      params.source + ' › ' + params.topology;
+  }
 
   if (viewMode === 'org') {
     document.getElementById('loading').style.display = 'none';
@@ -208,13 +521,14 @@ h1 { font-size: 18px; font-weight: 700; }
     return;
   }
 
-  // Topology and legacy share the same rendering pipeline — different data source
+  // Topology, federated-topology, and legacy share the same rendering pipeline
   var data;
-  if (viewMode === 'topology') {
+  if (viewMode === 'federated-topology') {
+    data = _federatedData;
+  } else if (viewMode === 'topology') {
     data = await fetchTopologyProgress(params.topology);
     await buildNavPills(params.org, params.topology);
     document.querySelector('.subtitle').innerHTML = params.topology;
-    // Build/Cancel state is set after data loads (below)
   } else {
     data = await fetchProgress();
   }
