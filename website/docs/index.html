@@ -370,11 +370,16 @@ build:
 
   # Maven Central caching mirror URL.
   # Configured as a &lt;mirror&gt; in settings.xml — intercepts all Central traffic.
-  # Default: https://maven-cache.overunity.workers.dev/
+  # Default: https://maven-central.storage.googleapis.com/maven2
   # Set to &quot;&quot; to disable.
-  maven-mirror: https://maven-cache.overunity.workers.dev/
+  maven-mirror: https://maven-central.storage.googleapis.com/maven2
 
-  # Artifacts to pre-warm in the mirror before parallel builds.
+  # Artifacts to upload to the Worker artifact store during warm-cache.
+  # Requires maven-proxy and MAVEN_MIRROR_TOKEN secret.
+  mirror-seed:
+    - org/apache/maven/surefire/surefire-junit-platform/3.5.6/surefire-junit-platform-3.5.6.jar
+
+  # Artifacts to pre-warm on the CDN edge cache before parallel builds.
   # Each path is relative to Maven Central (e.g. org/apache/maven/surefire/...).
   mirror-prime: []
 
@@ -477,7 +482,16 @@ overrides:
   legacy-service:
     build-file: server/pom.xml  # non-standard build file path
     skip_tests: true          # exclude from test runs
-    timeout: 60               # needs more than the default 30 min</code></pre>
+    timeout: 60               # needs more than the default 30 min
+
+# Cascade — trigger downstream repos on success
+# Default: single (build this repo only, no cascade)
+propagation: eager    # single | eager
+
+# List of downstream repos to trigger (org/repo format)
+cascade:
+  - myorg/service-a
+  - myorg/service-b</code></pre>
 <h2 id="section-reference">Section Reference</h2>
 <h3 id="org"><code>org</code></h3>
 <p><strong>Type:</strong> string <strong>Required:</strong> yes</p>
@@ -494,13 +508,31 @@ overrides:
   <tr><td><code>extra-cache-path</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Additional directory to cache (e.g. native libraries)</td></tr>
   <tr><td><code>extra-cache-key</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Cache key prefix for the extra cache path</td></tr>
   <tr><td><code>extra-warm-commands</code></td><td>list</td><td><code>[]</code></td><td>Additional commands to run during warm-cache (project-specific plugin resolution)</td></tr>
-  <tr><td><code>maven-mirror</code></td><td>string</td><td><code>https://maven-cache.overunity.workers.dev/</code></td><td>URL of the Maven Central caching mirror. Configured as a <code>&lt;mirror&gt;</code> in settings.xml — intercepts all Central traffic including plugin resolution. Set to <code>&quot;&quot;</code> to disable.</td></tr>
+  <tr><td><code>maven-mirror</code></td><td>string</td><td><code>https://maven-central.storage.googleapis.com/maven2</code></td><td>URL of the Maven Central caching mirror. Configured as a <code>&lt;mirror&gt;</code> in settings.xml — intercepts all Central traffic including plugin resolution. Set to <code>&quot;&quot;</code> to disable.</td></tr>
   <tr><td><code>maven-proxy</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>URL of the org Maven proxy (Cloudflare Worker). When set, Maven resolves through the proxy before Central. Configured as a repository, not a mirror.</td></tr>
-  <tr><td><code>mirror-prime</code></td><td>list</td><td><code>[]</code></td><td>Maven Central artifact paths to pre-warm in the mirror before parallel builds</td></tr>
+  <tr><td><code>mirror-seed</code></td><td>list</td><td><code>[]</code></td><td>Maven Central artifact paths to upload to the Worker artifact store during warm-cache. Requires <code>maven-proxy</code> and <code>MAVEN_MIRROR_TOKEN</code> secret.</td></tr>
+  <tr><td><code>mirror-prime</code></td><td>list</td><td><code>[]</code></td><td>Maven Central artifact paths to pre-warm on the CDN edge cache before parallel builds. Requires <code>maven-mirror</code>. No token needed (read-only).</td></tr>
+  <tr><td><code>build-file</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Override build file path for single-repo mode (e.g. <code>server/pom.xml</code>). For multi-repo, use <code>build-file:</code> in pipeline.yaml levels.</td></tr>
 </table>
 <h3 id="pipeline"><code>pipeline</code></h3>
 <p><strong>Type:</strong> string <strong>Default:</strong> <code>pipeline.yaml</code></p>
 <p>Path to the pipeline topology file, relative to the repo root. See <a href="#pipeline-format">pipeline-format.md</a>.</p>
+<h3 id="topology-id"><code>topology-id</code></h3>
+<p><strong>Type:</strong> string <strong>Default:</strong> (none)</p>
+<p>Topology identity for multi-topology dashboards. DNS label format: <code>[a-z0-9-]</code>, 1-63 characters, must not start or end with hyphen. When set, dashboard writes are scoped to <code>/t/{topology-id}/</code>. Requires <code>org</code> to be set. Validated at build time — invalid format fails the <code>read-config</code> job early.</p>
+<h3 id="propagation-cascade"><code>propagation</code> and <code>cascade</code></h3>
+<p><strong>Type:</strong> string / list <strong>Default:</strong> <code>single</code> / <code>[]</code></p>
+<p>How the reactor handles downstream repos after a successful build.</p>
+<table>
+  <tr><th>Value</th><th>Behavior</th></tr>
+  <tr><td><code>single</code></td><td>Build this repo only. No downstream triggers.</td></tr>
+  <tr><td><code>eager</code></td><td>On success, dispatch <code>repository_dispatch</code> to all repos listed in <code>cascade</code>. Each downstream downloads this build's artifacts and starts immediately.</td></tr>
+</table>
+<pre><code>propagation: eager
+cascade:
+  - myorg/service-a
+  - myorg/service-b</code></pre>
+<p>Downstream repos must have <code>repository_dispatch: types: [cascade]</code> in their workflow trigger and a <code>GH_PAT</code> secret configured.</p>
 <h3 id="dashboard"><code>dashboard</code></h3>
 <table>
   <tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr>
@@ -575,6 +607,8 @@ overrides:
   <tr><td><code>OVERUNITY_BASE_MODULES</code></td><td><code>build.base-modules</code> (space-separated)</td></tr>
   <tr><td><code>OVERUNITY_ARTIFACT_GROUP</code></td><td><code>build.artifact-group</code></td></tr>
   <tr><td><code>OVERUNITY_PIPELINE</code></td><td><code>pipeline</code></td></tr>
+  <tr><td><code>OVERUNITY_TOPOLOGY_ID</code></td><td><code>topology-id</code></td></tr>
+  <tr><td><code>OVERUNITY_BUILD_FILE</code></td><td><code>build.build-file</code></td></tr>
   <tr><td><code>OVERUNITY_DASHBOARD_BACKEND</code></td><td><code>dashboard.backend</code></td></tr>
   <tr><td><code>OVERUNITY_DASHBOARD_URL</code></td><td><code>dashboard.url</code></td></tr>
   <tr><td><code>OVERUNITY_DASHBOARD_TOKEN_SECRET</code></td><td><code>dashboard.token-secret</code></td></tr>
@@ -588,7 +622,7 @@ overrides:
   <tr><td><code>OVERUNITY_EXTRA_CACHE_KEY</code></td><td><code>build.extra-cache-key</code></td></tr>
   <tr><td><code>OVERUNITY_EXTRA_WARM_COMMANDS</code></td><td><code>build.extra-warm-commands</code> (pipe-separated)</td></tr>
   <tr><td><code>OVERUNITY_MAVEN_PROXY</code></td><td><code>build.maven-proxy</code></td></tr>
-  <tr><td><code>OVERUNITY_MAVEN_MIRROR</code></td><td><code>build.maven-mirror</code> (defaults to shared URL)</td></tr>
+  <tr><td><code>OVERUNITY_MAVEN_MIRROR</code></td><td><code>build.maven-mirror</code> (defaults to Google Maven Central)</td></tr>
   <tr><td><code>OVERUNITY_EVENTS_BACKEND</code></td><td><code>events.backend</code></td></tr>
   <tr><td><code>OVERUNITY_EVENT_SUBSCRIBERS</code></td><td><code>events.subscribers</code> (JSON)</td></tr>
   <tr><td><code>OVERUNITY_STORAGE_BACKEND</code></td><td><code>storage.backend</code></td></tr>
@@ -597,6 +631,7 @@ overrides:
   <tr><td><code>OVERUNITY_COUNTER_BACKEND</code></td><td><code>counter.backend</code></td></tr>
   <tr><td><code>OVERUNITY_COUNTER_URL</code></td><td><code>counter.url</code></td></tr>
   <tr><td><code>OVERUNITY_COUNTER_TOKEN_SECRET</code></td><td><code>counter.token-secret</code></td></tr>
+  <tr><td><code>OVERUNITY_MIRROR_SEED</code></td><td><code>build.mirror-seed</code> (space-separated)</td></tr>
   <tr><td><code>OVERUNITY_MIRROR_PRIME</code></td><td><code>build.mirror-prime</code> (space-separated)</td></tr>
   <tr><td><code>OVERUNITY_PHASE_DEBOUNCE</code></td><td><code>dashboard.debounce</code></td></tr>
   <tr><td><code>OVERUNITY_HEALTH_WINDOW</code></td><td><code>health.window</code></td></tr>
@@ -621,6 +656,7 @@ overrides:
   <tr><td><code>STORAGE_TOKEN</code></td><td>Write auth for the storage backend</td><td>Only needed if <code>storage.backend</code> is set</td></tr>
   <tr><td><code>COUNTER_TOKEN</code></td><td>Write auth for the counter backend</td><td>Only needed if <code>counter.backend</code> is set</td></tr>
   <tr><td><code>MAVEN_PROXY_TOKEN</code></td><td>Auth for the org Maven proxy</td><td>Only needed if <code>build.maven-proxy</code> is set</td></tr>
+  <tr><td><code>MAVEN_MIRROR_TOKEN</code></td><td>Write auth for the Worker artifact store</td><td>Only needed if <code>build.mirror-seed</code> is configured — used by seed-maven-mirror.sh to PUT artifacts</td></tr>
 </table>
 <p>If using <code>secrets: inherit</code>, the caller&#x27;s secrets are passed through directly. The reactor reads <code>secrets.DASHBOARD_TOKEN</code> and <code>secrets.GH_PAT</code>. If your secrets have different names, map them explicitly:</p>
 <pre><code>jobs:
@@ -876,7 +912,7 @@ overrides:
 <pre><code>source &quot;.overunity/scripts/providers/${BUILD_PROVIDER}/provider.sh&quot;</code></pre>
 <p>The build logic for each level job is in <code>scripts/build-level.sh</code>, which sources the provider, calls its functions for setup/build/validate, and delegates to <code>run-with-progress.sh</code> for self-healing wrapping.</p>
 <h2 id="provider-interface">Provider Interface</h2>
-<p>Every provider must implement these 20 functions:</p>
+<p>Every provider must implement these 19 functions:</p>
 <table>
   <tr><th>Function</th><th>Args</th><th>Returns</th><th>Purpose</th></tr>
   <tr><td><code>provider_build_cmd</code></td><td><code>repo</code> <code>build_file</code></td><td>Command string</td><td>Build command for one repo (must use build_file)</td></tr>
