@@ -578,6 +578,36 @@ jobs:
         run: python3 .overunity/scripts/check-cycles.py
         continue-on-error: true
 
+      - name: Init all submodules for artifact map
+        if: hashFiles('.gitmodules') != ''
+        run: git submodule update --init --depth=1
+
+      - name: Compute artifact map cache key
+        if: hashFiles('.gitmodules') != ''
+        id: map-key
+        run: |
+          echo "hash=$(git ls-tree HEAD | grep '^160000' | awk '{print $3, $4}' | sort | sha256sum | cut -d' ' -f1)" >> $GITHUB_OUTPUT
+
+      - name: Generate artifact map
+        if: hashFiles('.gitmodules') != '' && steps.map-key.outputs.hash != ''
+        id: gen-map
+        continue-on-error: true
+        run: |
+          python3 .overunity/scripts/check-cycles.py \
+            --scan-poms . \
+            --output-map /tmp/artifact-map.json \
+            --pipeline "${{ needs.read-config.outputs.pipeline-path }}" \
+            --group "${{ needs.read-config.outputs.artifact-group }}"
+          [ -f /tmp/artifact-map.json ] && echo "created=true" >> $GITHUB_OUTPUT
+
+      - name: Save artifact map to cache
+        if: steps.gen-map.outputs.created == 'true' && steps.map-key.outputs.hash != ''
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/artifact-map.json
+          key: artifact-map-${{ steps.map-key.outputs.hash }}
+        continue-on-error: true
+
       - name: Validate pipeline consistency
         run: python3 .overunity/scripts/check-pipeline-consistency.py --pipeline "${{ needs.read-config.outputs.pipeline-path }}" || echo "::warning::Pipeline consistency check found issues"
         continue-on-error: true

@@ -189,11 +189,12 @@ if echo "$BUILD_EXTRA" | grep -q '\-pl !'; then
 fi
 
 # Auto-detect cross-level dependency violations
-PIPELINE_PATH="${OVERUNITY_PIPELINE:-pipeline.yaml}"
-if [ -f "$PIPELINE_PATH" ] && [ -f "$SCRIPTS_PATH/detect-cross-level-deps.py" ]; then
+ARTIFACT_MAP="${OVERUNITY_ARTIFACT_MAP:-}"
+if [ -f "$SCRIPTS_PATH/detect-cross-level-deps.py" ]; then
   CROSS_LEVEL_EXCL=$(python3 "$SCRIPTS_PATH/detect-cross-level-deps.py" \
-    --pipeline "$PIPELINE_PATH" --level "$LEVEL" --repos "$REPOS" \
-    --artifact-group "${ARTIFACT_GROUP:-}" --cache-path "$CACHE_PATH" || true)
+    --level "$LEVEL" --repos "$REPOS" \
+    --artifact-group "${ARTIFACT_GROUP:-}" --cache-path "$CACHE_PATH" \
+    --artifact-map "${ARTIFACT_MAP}" || true)
   if [ -n "$CROSS_LEVEL_EXCL" ]; then
     if echo "$BUILD_EXTRA" | grep -q '\-pl'; then
       EXISTING=$(echo "$BUILD_EXTRA" | grep -o '\-pl [^ ]*' | sed 's/-pl //')

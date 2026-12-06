@@ -182,15 +182,28 @@ jobs:
         env:
           MAVEN_MIRROR_URL: ${{ steps.config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ steps.config.outputs.maven-proxy }}
+      - name: Compute artifact map cache key
+        id: map-key
+        run: |
+          if [ -f .gitmodules ]; then
+            echo "hash=$(git ls-tree HEAD | grep '^160000' | awk '{print $3, $4}' | sort | sha256sum | cut -d' ' -f1)" >> $GITHUB_OUTPUT
+          fi
+      - name: Restore artifact map
+        if: steps.map-key.outputs.hash != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/artifact-map.json
+          key: artifact-map-${{ steps.map-key.outputs.hash }}
+        continue-on-error: true
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
-          OVERUNITY_BUILD_FILE_OVERRIDES: ${{ matrix.build_file_overrides || '{}' }}
+          OVERUNITY_ARTIFACT_MAP: /tmp/artifact-map.json
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.config.outputs.build-provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ inputs.build_flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}"
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.config.outputs.build-provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ inputs.build_flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --build-file-overrides '${{ matrix.build_file_overrides || '{}' }}'
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
