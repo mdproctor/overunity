@@ -575,19 +575,21 @@ jobs:
           path: /tmp/artifact-map.json
           key: artifact-map-${{ steps.map-key.outputs.hash }}
 
+      - name: Restore submodule cache
+        if: hashFiles('.gitmodules') != ''
+        uses: actions/cache@v4
+        with:
+          path: .git/modules
+          key: submodules-${{ runner.os }}-${{ steps.map-key.outputs.hash }}
+          restore-keys: submodules-${{ runner.os }}-
+
       - name: Init submodules
         run: |
           if [ ! -f .gitmodules ]; then
             echo "::notice::No .gitmodules — skipping submodule init"
             exit 0
           fi
-          BASE_MODS="${{ needs.read-config.outputs.base-modules }}"
-          NEED_ALL="${{ steps.map-cache.outputs.cache-hit != 'true' || inputs.submodule_update != 'pinned' }}"
-          if [ "$NEED_ALL" = "true" ]; then
-            git submodule update --init --depth=1
-          elif [ -n "$BASE_MODS" ]; then
-            git submodule update --init --depth=1 $BASE_MODS
-          fi
+          git submodule update --init --depth=1
 
       - name: Generate artifact map
         if: hashFiles('.gitmodules') != '' && steps.map-cache.outputs.cache-hit != 'true'
