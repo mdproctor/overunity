@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 280">
+  <style>
+    text { font-family: -apple-system, 'Segoe UI', sans-serif; }
+    .title { font-size: 13px; font-weight: 600; fill: #1a1a2e; }
+    .label { font-size: 11px; fill: #4a4a6a; }
+    .detail { font-size: 10px; fill: #6a6a8a; }
+    .level-box { rx: 6; ry: 6; }
+    .l1 { fill: #e8f5e9; stroke: #4caf50; stroke-width: 1.5; }
+    .l2 { fill: #e3f2fd; stroke: #2196f3; stroke-width: 1.5; }
+    .l3 { fill: #fce4ec; stroke: #e91e63; stroke-width: 1.5; }
+    .arrow { stroke: #999; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    .gate { font-size: 9px; fill: #888; font-style: italic; }
+  </style>
+  <defs>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#999"/>
+    </marker>
+  </defs>
+
+  <text x="340" y="24" text-anchor="middle" class="title">Backend TCK — Three Conformance Levels</text>
+
+  <!-- Level 1 -->
+  <rect x="20" y="50" width="200" height="130" class="level-box l1"/>
+  <text x="120" y="72" text-anchor="middle" class="title" fill="#2e7d32">Level 1: Existence</text>
+  <text x="35" y="95" class="label">source backend.sh</text>
+  <text x="35" y="112" class="label">type -t &lt;function&gt;</text>
+  <line x1="35" y1="122" x2="205" y2="122" stroke="#c8e6c9" stroke-width="1"/>
+  <text x="35" y="140" class="detail">Runs: always</text>
+  <text x="35" y="155" class="detail">Infra: none</text>
+  <text x="35" y="170" class="detail">Catches: missing functions</text>
+
+  <!-- Arrow 1→2 -->
+  <path d="M 220 115 L 240 115" class="arrow"/>
+
+  <!-- Level 2 -->
+  <rect x="240" y="50" width="200" height="130" class="level-box l2"/>
+  <text x="340" y="72" text-anchor="middle" class="title" fill="#1565c0">Level 2: Shape</text>
+  <text x="255" y="95" class="label">call with known inputs</text>
+  <text x="255" y="112" class="label">parse JSON, check keys+types</text>
+  <line x1="255" y1="122" x2="425" y2="122" stroke="#bbdefb" stroke-width="1"/>
+  <text x="255" y="140" class="detail">Runs: always</text>
+  <text x="255" y="155" class="detail">Infra: none (empty env vars)</text>
+  <text x="255" y="170" class="detail">Catches: schema drift</text>
+
+  <!-- Arrow 2→3 -->
+  <path d="M 440 115 L 460 115" class="arrow"/>
+  <text x="450" y="105" class="gate">reachable?</text>
+
+  <!-- Level 3 -->
+  <rect x="460" y="50" width="200" height="130" class="level-box l3"/>
+  <text x="560" y="72" text-anchor="middle" class="title" fill="#c2185b">Level 3: Semantics</text>
+  <text x="475" y="95" class="label">flush/write known data</text>
+  <text x="475" y="112" class="label">query back, verify content</text>
+  <line x1="475" y1="122" x2="645" y2="122" stroke="#f8bbd0" stroke-width="1"/>
+  <text x="475" y="140" class="detail">Runs: when infra reachable</text>
+  <text x="475" y="155" class="detail">Infra: Worker/DB/mirror</text>
+  <text x="475" y="170" class="detail">Catches: logic bugs</text>
+
+  <!-- Bottom summary -->
+  <rect x="20" y="210" width="640" height="50" rx="6" fill="#f5f5f5" stroke="#ddd" stroke-width="1"/>
+  <text x="340" y="232" text-anchor="middle" class="label">6 backend types  ·  16 implementations  ·  ~110 test cases</text>
+  <text x="340" y="248" text-anchor="middle" class="detail">Level 1-2 always in CI  ·  Level 3 when secrets configured  ·  2 types get Level 3 locally</text>
+</svg>
