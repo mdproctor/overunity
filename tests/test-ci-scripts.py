@@ -6293,6 +6293,180 @@ def _():
         assert 'myrepo-core' in art_map
 
 
+@test('detect-deps: module depending on later-level artifact is excluded')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        engine_dir = create_mock_repo(td, 'engine', [
+            ('engine-core', 'engine-core'),
+            ('ras-adapter', 'ras-adapter'),
+        ])
+        add_module_deps(engine_dir, 'ras-adapter', ['ras-core'])
+        art_map = {
+            'engine-core': {'repo': 'engine', 'level': 'L3'},
+            'ras-adapter': {'repo': 'engine', 'level': 'L3'},
+            'ras-core': {'repo': 'ras', 'level': 'L4'},
+        }
+        map_path = os.path.join(td, 'artifact-map.json')
+        with open(map_path, 'w') as f:
+            json.dump(art_map, f)
+        result = subprocess.run(
+            ['python3', DETECT_DEPS,
+             '--level', 'L3', '--repos', 'engine',
+             '--artifact-group', 'io/test',
+             '--artifact-map', map_path],
+            capture_output=True, text=True, cwd=td
+        )
+        assert result.returncode == 0
+        assert '-pl !ras-adapter' in result.stdout, f'got: {result.stdout!r}'
+
+
+@test('detect-deps: own-repo dependency not excluded')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        engine_dir = create_mock_repo(td, 'engine', [
+            ('engine-core', 'engine-core'),
+            ('engine-api', 'engine-api'),
+        ])
+        add_module_deps(engine_dir, 'engine-api', ['engine-core'])
+        art_map = {
+            'engine-core': {'repo': 'engine', 'level': 'L3'},
+            'engine-api': {'repo': 'engine', 'level': 'L3'},
+        }
+        map_path = os.path.join(td, 'artifact-map.json')
+        with open(map_path, 'w') as f:
+            json.dump(art_map, f)
+        result = subprocess.run(
+            ['python3', DETECT_DEPS,
+             '--level', 'L3', '--repos', 'engine',
+             '--artifact-group', 'io/test',
+             '--artifact-map', map_path],
+            capture_output=True, text=True, cwd=td
+        )
+        assert result.stdout.strip() == '', f'should not exclude own-repo: {result.stdout!r}'
+
+
+@test('detect-deps: prior-level dependency not excluded')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        engine_dir = create_mock_repo(td, 'engine', [
+            ('engine-core', 'engine-core'),
+        ])
+        add_module_deps(engine_dir, 'engine-core', ['platform-api'])
+        art_map = {
+            'engine-core': {'repo': 'engine', 'level': 'L3'},
+            'platform-api': {'repo': 'platform', 'level': 'L0'},
+        }
+        map_path = os.path.join(td, 'artifact-map.json')
+        with open(map_path, 'w') as f:
+            json.dump(art_map, f)
+        result = subprocess.run(
+            ['python3', DETECT_DEPS,
+             '--level', 'L3', '--repos', 'engine',
+             '--artifact-group', 'io/test',
+             '--artifact-map', map_path],
+            capture_output=True, text=True, cwd=td
+        )
+        assert result.stdout.strip() == '', f'should not exclude prior-level: {result.stdout!r}'
+
+
+@test('detect-deps: same-level different-stack dependency excluded')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        engine_dir = create_mock_repo(td, 'engine', [
+            ('engine-core', 'engine-core'),
+            ('work-bridge', 'work-bridge'),
+        ])
+        add_module_deps(engine_dir, 'work-bridge', ['work-api'])
+        art_map = {
+            'engine-core': {'repo': 'engine', 'level': 'L3'},
+            'work-bridge': {'repo': 'engine', 'level': 'L3'},
+            'work-api': {'repo': 'work', 'level': 'L3'},
+        }
+        map_path = os.path.join(td, 'artifact-map.json')
+        with open(map_path, 'w') as f:
+            json.dump(art_map, f)
+        result = subprocess.run(
+            ['python3', DETECT_DEPS,
+             '--level', 'L3', '--repos', 'engine',
+             '--artifact-group', 'io/test',
+             '--artifact-map', map_path],
+            capture_output=True, text=True, cwd=td
+        )
+        assert '-pl !work-bridge' in result.stdout, f'should exclude different-stack: {result.stdout!r}'
+
+
+@test('detect-deps: cached artifact skips exclusion')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        engine_dir = create_mock_repo(td, 'engine', [
+            ('ras-adapter', 'ras-adapter'),
+        ])
+        add_module_deps(engine_dir, 'ras-adapter', ['ras-core'])
+        cache_dir = os.path.join(td, 'cache')
+        os.makedirs(os.path.join(cache_dir, 'io', 'test', 'ras-core', '1.0'))
+        art_map = {
+            'ras-adapter': {'repo': 'engine', 'level': 'L3'},
+            'ras-core': {'repo': 'ras', 'level': 'L4'},
+        }
+        map_path = os.path.join(td, 'artifact-map.json')
+        with open(map_path, 'w') as f:
+            json.dump(art_map, f)
+        result = subprocess.run(
+            ['python3', DETECT_DEPS,
+             '--level', 'L3', '--repos', 'engine',
+             '--artifact-group', 'io/test',
+             '--cache-path', cache_dir,
+             '--artifact-map', map_path],
+            capture_output=True, text=True, cwd=td
+        )
+        assert result.stdout.strip() == '', f'should skip when cached: {result.stdout!r}'
+
+
+@test('detect-deps: missing artifact map produces no exclusions')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        create_mock_repo(td, 'engine', [('engine-core', 'engine-core')])
+        result = subprocess.run(
+            ['python3', DETECT_DEPS,
+             '--level', 'L3', '--repos', 'engine',
+             '--artifact-group', 'io/test',
+             '--artifact-map', '/nonexistent/path.json'],
+            capture_output=True, text=True, cwd=td
+        )
+        assert result.returncode == 0
+        assert result.stdout.strip() == ''
+
+
+@test('detect-deps: multiple modules excluded, sorted and comma-separated')
+def _():
+    with tempfile.TemporaryDirectory() as td:
+        engine_dir = create_mock_repo(td, 'engine', [
+            ('engine-core', 'engine-core'),
+            ('ras-adapter', 'ras-adapter'),
+            ('goal-adapter', 'goal-adapter'),
+        ])
+        add_module_deps(engine_dir, 'ras-adapter', ['ras-core'])
+        add_module_deps(engine_dir, 'goal-adapter', ['goal-api'])
+        art_map = {
+            'engine-core': {'repo': 'engine', 'level': 'L3'},
+            'ras-adapter': {'repo': 'engine', 'level': 'L3'},
+            'goal-adapter': {'repo': 'engine', 'level': 'L3'},
+            'ras-core': {'repo': 'ras', 'level': 'L4'},
+            'goal-api': {'repo': 'goal', 'level': 'L5'},
+        }
+        map_path = os.path.join(td, 'artifact-map.json')
+        with open(map_path, 'w') as f:
+            json.dump(art_map, f)
+        result = subprocess.run(
+            ['python3', DETECT_DEPS,
+             '--level', 'L3', '--repos', 'engine',
+             '--artifact-group', 'io/test',
+             '--artifact-map', map_path],
+            capture_output=True, text=True, cwd=td
+        )
+        assert result.stdout.strip() == '-pl !goal-adapter,!ras-adapter', f'got: {result.stdout!r}'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
