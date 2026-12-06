@@ -140,9 +140,9 @@ overunity.yaml               ← self-test config (for reactor.yml validation)
 Each level job executes this sequence via `build-level.sh`:
 
 ```
-submodule init (if .gitmodules exists)
-  → provider_install_base (parent/platform modules)
-  → provider_validate_artifacts (check prior level outputs)
+submodule init (level repos only, if .gitmodules exists)
+  → provider_check_base_cached (verify base module artifacts in cache)
+  → provider_validate_artifacts (opt-in via OVERUNITY_DEEP_VALIDATE)
   → snapshot before build
   → resolve build file per repo (default from provider, override from pipeline.yaml)
   → for each repo in level:

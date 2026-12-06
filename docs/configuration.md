@@ -50,6 +50,10 @@ build:
     - org/apache/maven/surefire/surefire-junit-platform/3.5.6/surefire-junit-platform-3.5.6.jar
     - org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar
 
+  # Git clone depth for submodule init at level jobs (default: 50).
+  # Reduce to 1 if no build plugins inspect git history.
+  submodule-depth: 50
+
   # Artifacts to pre-warm on the CDN before build jobs start.
   # Only requires maven-mirror (read-only — no token needed).
   mirror-prime:
@@ -370,9 +374,11 @@ Downstream repos must:
 | `OVERUNITY_MIRROR_SEED` | `build.mirror-seed` (space-separated) |
 | `OVERUNITY_MIRROR_PRIME` | `build.mirror-prime` (space-separated) |
 | `OVERUNITY_PHASE_DEBOUNCE` | `dashboard.debounce` |
+| `OVERUNITY_SUBMODULE_DEPTH` | `build.submodule-depth` (default: 50) |
 | `OVERUNITY_HEALTH_WINDOW` | `health.window` |
 | `OVERUNITY_HEALTH_WEIGHTS` | `health.weights` (JSON) |
 | `OVERUNITY_HEALTH_THRESHOLDS` | `health.thresholds` (JSON) |
+| `OVERUNITY_DEEP_VALIDATE` | Env var only — set `true` for full CRC artifact validation (diagnostic mode) |
 
 ## Caller Workflow Requirements
 

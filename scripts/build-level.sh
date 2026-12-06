@@ -4,8 +4,8 @@
 # Called by reactor.yml instead of the composite action (which can't be
 # referenced cross-repo from a reusable workflow).
 #
-# Handles: submodule init, provider resolution, base module install,
-# artifact validation, build, artifact collection.
+# Handles: submodule init, provider resolution, base module cache
+# verification, build, artifact collection.
 #
 # The caller (reactor.yml) handles the `uses:` steps (setup-java,
 # cache, download-artifact, upload-artifact) since those require
@@ -27,6 +27,7 @@
 #     --build-extra "" \
 #     --test-only "false" \
 #     --skip-tests "false" \
+#     [--submodule-depth "50"] \
 #     [--build-file-overrides '{}']
 
 set -euo pipefail
@@ -48,11 +49,13 @@ while [ $# -gt 0 ]; do
     --build-extra) BUILD_EXTRA="$2"; shift 2 ;;
     --test-only) TEST_ONLY="$2"; shift 2 ;;
     --skip-tests) SKIP_TESTS="$2"; shift 2 ;;
+    --submodule-depth) SUBMODULE_DEPTH="$2"; shift 2 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
 
 CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+SUBMODULE_DEPTH="${SUBMODULE_DEPTH:-50}"
 BUILD_FILE_OVERRIDES="$OVERUNITY_BUILD_FILE_OVERRIDES"
 if [ -z "$BUILD_FILE_OVERRIDES" ]; then BUILD_FILE_OVERRIDES="{}"; fi
 
@@ -81,10 +84,10 @@ source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
 
 # Init submodules (skip if no .gitmodules — not a submodule repo)
 if [ "$BUILD_MODE" != "dry" ] && [ -f .gitmodules ]; then
-  SUBMODULE_ARGS="$BASE_MODULES $REPOS"
+  SUBMODULE_ARGS="$REPOS"
   SUBMODULE_ARGS=$(echo "$SUBMODULE_ARGS" | xargs)
   if [ -n "$SUBMODULE_ARGS" ]; then
-    git submodule update --init --depth=50 $SUBMODULE_ARGS
+    git submodule update --init --depth="$SUBMODULE_DEPTH" $SUBMODULE_ARGS
   fi
 fi
 

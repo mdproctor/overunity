@@ -6469,6 +6469,59 @@ def _():
 
 # ── Performance parity (#105) ─────────────────────────────────────
 
+@test('build-level: submodule init uses REPOS only, not BASE_MODULES')
+def _():
+    bl_path = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')
+    with open(bl_path) as f:
+        content = f.read()
+    assert 'SUBMODULE_ARGS="$BASE_MODULES $REPOS"' not in content, \
+        'submodule init should not include BASE_MODULES'
+    assert 'SUBMODULE_ARGS="$REPOS"' in content, \
+        'submodule init should use only REPOS'
+
+
+@test('build-level: submodule depth is configurable via --submodule-depth')
+def _():
+    bl_path = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')
+    with open(bl_path) as f:
+        content = f.read()
+    assert '--submodule-depth' in content, \
+        'build-level.sh should accept --submodule-depth argument'
+
+
+@test('read-config: submodule-depth defaults to 50')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test'}, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0, f'read-config failed: {result.stderr}'
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_SUBMODULE_DEPTH'] == '50', \
+        f'Expected 50, got {config.get("OVERUNITY_SUBMODULE_DEPTH")}'
+
+
+@test('read-config: submodule-depth configurable')
+def _():
+    cfg = {'org': 'test', 'build': {'submodule-depth': 1}}
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(cfg, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True
+        )
+        os.unlink(f.name)
+    assert result.returncode == 0, f'read-config failed: {result.stderr}'
+    config = json.loads(result.stdout)
+    assert config['OVERUNITY_SUBMODULE_DEPTH'] == '1', \
+        f'Expected 1, got {config.get("OVERUNITY_SUBMODULE_DEPTH")}'
+
+
 @test('build-level: provider_validate_artifacts guarded by OVERUNITY_DEEP_VALIDATE')
 def _():
     bl_path = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')

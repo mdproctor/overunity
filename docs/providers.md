@@ -30,8 +30,9 @@ Every provider must implement these 20 functions:
 | `provider_cache_key_files` | — | File list | Files that determine cache freshness |
 | `provider_artifact_paths` | — | Path(s) | Directories containing build outputs |
 | `provider_artifact_extensions` | — | Extension list | File extensions to track |
-| `provider_validate_artifacts` | `path` | (side effects) | Validate outputs, delete corrupt ones |
-| `provider_install_base` | — | (side effects) | Install base/parent modules |
+| `provider_validate_artifacts` | `path` | (side effects) | Validate outputs, delete corrupt ones (opt-in at level jobs via `OVERUNITY_DEEP_VALIDATE`) |
+| `provider_install_base` | — | (side effects) | Install base/parent modules (prepare job only) |
+| `provider_check_base_cached` | `cache_path artifact_group` | exit code (0 = cached) | Verify base module artifacts exist in cache without reading source POMs (level jobs) |
 | `provider_code_failure_patterns` | — | Grep pattern | Patterns indicating real code failures |
 | `provider_test_failure_patterns` | — | Grep pattern | Patterns indicating test failures |
 | `provider_check_base_installed` | `module_dir cache_path` | exit code (0 = installed) | Check if base module artifacts are in the cache |
@@ -60,15 +61,15 @@ Each build job runs these phases, calling provider functions at each step:
 ```
 warm-cache:          provider_warm_cache_init → provider_warm_cache_repo (per repo)
                           │
-install-base:        provider_install_base
-                     provider_check_base_installed (verify)
+install-base:        [prepare job] provider_install_base
+                     [level jobs]  provider_check_base_cached (cache-only verify)
                           │
 build (per repo):    provider_build_cmd  or  provider_test_cmd
                      provider_check_test_ready (test mode)
                           │
 collect-artifacts:   provider_artifact_extensions (file patterns)
                           │
-validate:            provider_validate_artifacts
+validate:            provider_validate_artifacts (opt-in at level jobs via OVERUNITY_DEEP_VALIDATE)
                           │
 heal (on failure):   provider_code_failure_patterns (classify)
                      provider_test_failure_patterns (classify)

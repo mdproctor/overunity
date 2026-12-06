@@ -60,6 +60,22 @@ so corrupt JARs are correctly classified as infrastructure.
 If no code failure is detected, the error is infrastructure. The
 framework diagnoses the specific class and applies a targeted repair.
 
+## Artifact Validation
+
+Artifact integrity follows defense-in-depth. On the hot path, only
+cheap checks run:
+
+- **verify-artifacts.sh** — per-dependency magic byte check (~1s)
+- **validate-cache.sh** — manifest-aware magic byte scan (skips
+  already-validated JARs)
+
+Full CRC validation (`provider_validate_artifacts`) is opt-in via
+`OVERUNITY_DEEP_VALIDATE=true` for active infrastructure triage. It
+reads every byte of every JAR — expensive on large caches.
+
+If a corrupt JAR passes the magic byte checks, Maven hits it at build
+time and the self-healing rules below catch and repair it automatically.
+
 ## Universal Healing Rules
 
 These rules apply to all build providers. They are defined declaratively

@@ -182,6 +182,7 @@ jobs:
       propagation: ${{ steps.config.outputs.OVERUNITY_PROPAGATION }}
       topology-id: ${{ steps.config.outputs.OVERUNITY_TOPOLOGY_ID }}
       build-file: ${{ steps.config.outputs.OVERUNITY_BUILD_FILE }}
+      submodule-depth: ${{ steps.config.outputs.OVERUNITY_SUBMODULE_DEPTH }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4

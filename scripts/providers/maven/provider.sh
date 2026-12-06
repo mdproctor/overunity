@@ -149,9 +149,9 @@ provider_check_base_cached() {
     return 1
   fi
 
-  local pom_count
-  pom_count=$(find "$artifact_path" -name '*.pom' -type f 2>/dev/null | head -1)
-  if [ -z "$pom_count" ]; then
+  local first_pom
+  first_pom=$(find "$artifact_path" -name '*.pom' -type f 2>/dev/null | head -1)
+  if [ -z "$first_pom" ]; then
     echo "::error::Base module artifacts missing: no POM files found in $artifact_path"
     return 1
   fi
