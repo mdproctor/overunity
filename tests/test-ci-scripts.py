@@ -6469,6 +6469,26 @@ def _():
 
 # ── Performance parity (#105) ─────────────────────────────────────
 
+@test('build-level: does not call provider_install_base unconditionally')
+def _():
+    bl_path = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')
+    with open(bl_path) as f:
+        lines = f.readlines()
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped == 'provider_install_base':
+            assert False, f'line {i+1}: provider_install_base should not be called in level jobs'
+
+
+@test('build-level: calls provider_check_base_cached for base module verification')
+def _():
+    bl_path = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')
+    with open(bl_path) as f:
+        content = f.read()
+    assert 'provider_check_base_cached' in content, \
+        'build-level.sh should call provider_check_base_cached'
+
+
 @test('maven: provider_check_base_cached finds artifacts in cache')
 def _():
     with tempfile.TemporaryDirectory() as tmpdir:

@@ -88,18 +88,12 @@ if [ "$BUILD_MODE" != "dry" ] && [ -f .gitmodules ]; then
   fi
 fi
 
-# Install base modules
+# Verify base module artifacts are in cache (built by prepare job, downloaded by workflow)
 if [ "$BUILD_MODE" != "dry" ] && [ -n "$BASE_MODULES" ]; then
   export OVERUNITY_BASE_MODULES="$BASE_MODULES"
-  if [ "$TEST_ONLY" = "true" ]; then
-    for mod in $BASE_MODULES; do
-      if ! provider_check_base_installed "$mod" "$CACHE_PATH"; then
-        echo "::error::[$LEVEL] Base module '$mod' not found in cache. Run a compile build first."
-        exit 1
-      fi
-    done
-  else
-    provider_install_base
+  if ! provider_check_base_cached "$CACHE_PATH" "$ARTIFACT_GROUP"; then
+    echo "::error::[$LEVEL] Base module artifacts missing from cache. The prepare job may have failed or artifacts were not downloaded."
+    exit 1
   fi
 fi
 
