@@ -67,8 +67,10 @@ export OVERUNITY_BUILD_FLAGS="$BUILD_FLAGS"
 export OVERUNITY_BUILD_EXTRA="$BUILD_ARGS"
 if [ "$BUILD_FILE_OVERRIDES" != "{}" ] && [ "$(echo $REPOS | wc -w)" -eq 1 ]; then
   REPO_KEY=$(echo $REPOS | xargs)
-  CUSTOM_BF=$(BUILD_FILE_JSON="$BUILD_FILE_OVERRIDES" REPO="$REPO_KEY" python3 -c 'import json,os; d=json.loads(os.environ["BUILD_FILE_JSON"]); print(d.get(os.environ["REPO"],""))' 2>/dev/null || true)
-  if [ -n "$CUSTOM_BF" ]; then
+  echo "::notice::Build-file override: JSON=$BUILD_FILE_OVERRIDES REPO_KEY=$REPO_KEY"
+  CUSTOM_BF=$(BUILD_FILE_JSON="$BUILD_FILE_OVERRIDES" REPO="$REPO_KEY" python3 -c 'import json,os; d=json.loads(os.environ["BUILD_FILE_JSON"]); print(d.get(os.environ["REPO"],""))' 2>&1 || true)
+  echo "::notice::Build-file resolved: CUSTOM_BF=$CUSTOM_BF"
+  if [ -n "$CUSTOM_BF" ] && [[ ! "$CUSTOM_BF" == *"Traceback"* ]]; then
     export OVERUNITY_BUILD_FILE="$CUSTOM_BF"
     echo "::notice::Custom build file: $CUSTOM_BF (from overunity.yaml)"
   fi
