@@ -26,3 +26,4 @@
 | [2026-12-04-mdp01-declarative-healing-rules.md](2026-12-04-mdp01-declarative-healing-rules.md) | 2026-12-04 | Declarative healing rule engine replacing 200 lines of if/grep blocks with tab-delimited rules and a two-phase evaluation loop |
 | [2026-12-04-mdp02-otel-semantic-conventions.md](2026-12-04-mdp02-otel-semantic-conventions.md) | 2026-12-04 | OTel CI/CD semantic convention attributes added to events, dashboard, and storage — interoperable with Grafana/Datadog/Elastic |
 | [2026-12-04-mdp03-maven-mirror-eliminates-429s.md](2026-12-04-mdp03-maven-mirror-eliminates-429s.md) | 2026-12-04 | R2-backed Maven Central caching mirror eliminates 429 rate-limit failures — zero consumer config |
+| [2026-12-06-mdp01-federated-dashboard-views.md](2026-12-06-mdp01-federated-dashboard-views.md) | 2026-12-06 | Federated dashboard: one static HTML page aggregates builds from multiple Cloudflare Workers across orgs, with comparative analytics |

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380" font-family="SF Mono, Cascadia Code, monospace" font-size="11">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 7" refX="10" refY="3.5" markerWidth="8" markerHeight="6" orient="auto-start-auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#7d8590"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="720" height="380" fill="#0d1117" rx="8"/>
+
+  <!-- Title -->
+  <text x="360" y="28" fill="#e6edf3" font-size="13" font-weight="700" text-anchor="middle">Federated Dashboard Architecture</text>
+
+  <!-- GitHub Actions boxes -->
+  <rect x="20" y="50" width="200" height="45" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="120" y="68" fill="#e6edf3" font-size="10" font-weight="600" text-anchor="middle">GitHub Actions (Org A)</text>
+  <text x="120" y="83" fill="#7d8590" font-size="9" text-anchor="middle">casehubio builds</text>
+
+  <rect x="260" y="50" width="200" height="45" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="360" y="68" fill="#e6edf3" font-size="10" font-weight="600" text-anchor="middle">GitHub Actions (Org B)</text>
+  <text x="360" y="83" fill="#7d8590" font-size="9" text-anchor="middle">oss-projects builds</text>
+
+  <rect x="500" y="50" width="200" height="45" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="600" y="68" fill="#e6edf3" font-size="10" font-weight="600" text-anchor="middle">GitHub Actions (Org C)</text>
+  <text x="600" y="83" fill="#7d8590" font-size="9" text-anchor="middle">client-x builds</text>
+
+  <!-- Arrows down to Workers -->
+  <line x1="120" y1="95" x2="120" y2="140" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="360" y1="95" x2="360" y2="140" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="600" y1="95" x2="600" y2="140" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Worker boxes -->
+  <rect x="20" y="145" width="200" height="55" rx="6" fill="#161b22" stroke="#3b82f6"/>
+  <text x="120" y="163" fill="#3b82f6" font-size="10" font-weight="600" text-anchor="middle">Worker A</text>
+  <text x="120" y="178" fill="#7d8590" font-size="9" text-anchor="middle">casehubio-ci.workers.dev</text>
+  <text x="120" y="192" fill="#22c55e" font-size="8" text-anchor="middle">/progress  /topology  /events</text>
+
+  <rect x="260" y="145" width="200" height="55" rx="6" fill="#161b22" stroke="#3b82f6"/>
+  <text x="360" y="163" fill="#3b82f6" font-size="10" font-weight="600" text-anchor="middle">Worker B</text>
+  <text x="360" y="178" fill="#7d8590" font-size="9" text-anchor="middle">oss-builds.workers.dev</text>
+  <text x="360" y="192" fill="#22c55e" font-size="8" text-anchor="middle">/progress  /topology  /events</text>
+
+  <rect x="500" y="145" width="200" height="55" rx="6" fill="#161b22" stroke="#3b82f6"/>
+  <text x="600" y="163" fill="#3b82f6" font-size="10" font-weight="600" text-anchor="middle">Worker C</text>
+  <text x="600" y="178" fill="#7d8590" font-size="9" text-anchor="middle">client-ci.workers.dev</text>
+  <text x="600" y="192" fill="#22c55e" font-size="8" text-anchor="middle">/progress  /topology  /events</text>
+
+  <!-- CORS label -->
+  <text x="360" y="225" fill="#f59e0b" font-size="9" font-weight="600" text-anchor="middle">CORS: *  (direct browser fetch)</text>
+
+  <!-- Arrows down to dashboard -->
+  <line x1="120" y1="200" x2="260" y2="260" stroke="#7d8590" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+  <line x1="360" y1="200" x2="360" y2="260" stroke="#7d8590" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+  <line x1="600" y1="200" x2="460" y2="260" stroke="#7d8590" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+  <!-- Dashboard box -->
+  <rect x="200" y="265" width="320" height="95" rx="8" fill="#161b22" stroke="#22c55e" stroke-width="2"/>
+  <text x="360" y="287" fill="#22c55e" font-size="12" font-weight="700" text-anchor="middle">Federated Dashboard</text>
+  <text x="360" y="303" fill="#7d8590" font-size="9" text-anchor="middle">username.github.io/my-dashboard</text>
+
+  <!-- Dashboard internals -->
+  <rect x="215" y="312" width="90" height="22" rx="4" fill="#1c2128" stroke="#30363d"/>
+  <text x="260" y="327" fill="#e6edf3" font-size="8" text-anchor="middle">Filter Pills</text>
+
+  <rect x="315" y="312" width="90" height="22" rx="4" fill="#1c2128" stroke="#30363d"/>
+  <text x="360" y="327" fill="#e6edf3" font-size="8" text-anchor="middle">Topology Grid</text>
+
+  <rect x="415" y="312" width="90" height="22" rx="4" fill="#1c2128" stroke="#30363d"/>
+  <text x="460" y="327" fill="#e6edf3" font-size="8" text-anchor="middle">Analytics</text>
+
+  <!-- Config file -->
+  <rect x="555" y="285" width="145" height="45" rx="6" fill="#1c2128" stroke="#30363d"/>
+  <text x="627" y="303" fill="#a855f7" font-size="9" font-weight="600" text-anchor="middle">dashboard-sources.json</text>
+  <text x="627" y="318" fill="#7d8590" font-size="8" text-anchor="middle">3 source URLs</text>
+
+  <line x1="555" y1="307" x2="520" y2="307" stroke="#a855f7" stroke-width="1" marker-end="url(#arrow)"/>
+</svg>
