@@ -48,13 +48,12 @@ while [ $# -gt 0 ]; do
     --build-extra) BUILD_EXTRA="$2"; shift 2 ;;
     --test-only) TEST_ONLY="$2"; shift 2 ;;
     --skip-tests) SKIP_TESTS="$2"; shift 2 ;;
-    --build-file-overrides) BUILD_FILE_OVERRIDES="$2"; shift 2 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
 
 CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
-BUILD_FILE_OVERRIDES="${BUILD_FILE_OVERRIDES:-{}}"
+BUILD_FILE_OVERRIDES="${OVERUNITY_BUILD_FILE_OVERRIDES:-{}}"
 
 # Timing breakdown — capture wall-clock seconds at each lifecycle boundary
 TIMING_LEVEL_START=$(date +%s)
