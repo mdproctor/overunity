@@ -139,6 +139,27 @@ provider_artifact_extensions() {
   echo ".jar .pom .xml .module"
 }
 
+provider_check_base_cached() {
+  local cache_path="$1"
+  local artifact_group="$2"
+  local artifact_path="$cache_path${artifact_group:+/$artifact_group}"
+
+  if [ ! -d "$artifact_path" ]; then
+    echo "::error::Base module artifacts missing: $artifact_path does not exist"
+    return 1
+  fi
+
+  local pom_count
+  pom_count=$(find "$artifact_path" -name '*.pom' -type f 2>/dev/null | head -1)
+  if [ -z "$pom_count" ]; then
+    echo "::error::Base module artifacts missing: no POM files found in $artifact_path"
+    return 1
+  fi
+
+  echo "::notice::Base module artifacts verified in cache: $artifact_path"
+  return 0
+}
+
 provider_clear_resolution_cache() {
   local cache_path="${OVERUNITY_CACHE_PATH:-$HOME/.m2/repository}"
   [ -d "$cache_path" ] || return 0

@@ -24,6 +24,7 @@ source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
 | `provider_code_failure_patterns` | — | Grep pattern | Patterns that indicate real code failures |
 | `provider_test_failure_patterns` | — | Grep pattern | Patterns that indicate test failures |
 | `provider_check_base_installed` | `module_dir` `cache_path` | exit code (0 = installed) | Check if a base module's artifacts are installed in the local cache |
+| `provider_check_base_cached` | `cache_path` `artifact_group` | exit code (0 = cached) | Verify base module artifacts exist in the local cache without reading source POMs |
 | `provider_check_test_ready` | `repo_dir` `cache_path` | exit code (0 = ready) | Check if compiled artifacts exist for a repo, sufficient to run tests |
 | `provider_clear_resolution_cache` | — | (side effects) | Clear cached resolution failures before build |
 | `provider_warm_cache_init` | — | Command string | One-time global warm-cache setup (called once before per-repo loop) |

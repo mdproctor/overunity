@@ -105,6 +105,10 @@ print(json.dumps(stats))
 " || echo '{}'
 }
 
+provider_check_base_cached() {
+  return 0
+}
+
 provider_clear_resolution_cache() {
   :
 }

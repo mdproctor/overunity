@@ -6467,6 +6467,58 @@ def _():
         assert result.stdout.strip() == '-pl !goal-adapter,!ras-adapter', f'got: {result.stdout!r}'
 
 
+# ── Performance parity (#105) ─────────────────────────────────────
+
+@test('maven: provider_check_base_cached finds artifacts in cache')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        artifact_dir = os.path.join(tmpdir, 'io', 'casehub', 'casehub-parent')
+        os.makedirs(artifact_dir)
+        open(os.path.join(artifact_dir, 'casehub-parent-1.0.pom'), 'w').close()
+        provider = os.path.join(REPO_ROOT, 'scripts', 'providers', 'maven', 'provider.sh')
+        result = subprocess.run(
+            ['bash', '-c', f'source {provider} && provider_check_base_cached "{tmpdir}" "io/casehub"'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'Expected success, got rc={result.returncode}: {result.stderr}'
+
+
+@test('maven: provider_check_base_cached fails when cache empty')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        artifact_dir = os.path.join(tmpdir, 'io', 'casehub')
+        os.makedirs(artifact_dir)
+        provider = os.path.join(REPO_ROOT, 'scripts', 'providers', 'maven', 'provider.sh')
+        result = subprocess.run(
+            ['bash', '-c', f'source {provider} && provider_check_base_cached "{tmpdir}" "io/casehub"'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 1, f'Expected failure, got rc={result.returncode}'
+
+
+@test('maven: provider_check_base_cached fails when artifact path missing')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        provider = os.path.join(REPO_ROOT, 'scripts', 'providers', 'maven', 'provider.sh')
+        result = subprocess.run(
+            ['bash', '-c', f'source {provider} && provider_check_base_cached "{tmpdir}" "io/casehub"'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 1, f'Expected failure, got rc={result.returncode}'
+
+
+@test('provider interface: all providers implement provider_check_base_cached')
+def _():
+    providers_dir = os.path.join(REPO_ROOT, 'scripts', 'providers')
+    for name in os.listdir(providers_dir):
+        provider_sh = os.path.join(providers_dir, name, 'provider.sh')
+        if os.path.isfile(provider_sh):
+            with open(provider_sh) as f:
+                content = f.read()
+            assert 'provider_check_base_cached' in content, \
+                f'{name}/provider.sh missing provider_check_base_cached'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
