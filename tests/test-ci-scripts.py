@@ -6469,6 +6469,19 @@ def _():
 
 # ── Performance parity (#105) ─────────────────────────────────────
 
+@test('build-level: provider_validate_artifacts guarded by OVERUNITY_DEEP_VALIDATE')
+def _():
+    bl_path = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')
+    with open(bl_path) as f:
+        content = f.read()
+    assert 'OVERUNITY_DEEP_VALIDATE' in content, \
+        'build-level.sh should guard provider_validate_artifacts behind OVERUNITY_DEEP_VALIDATE'
+    guard_pos = content.index('OVERUNITY_DEEP_VALIDATE')
+    validate_pos = content.index('provider_validate_artifacts')
+    assert guard_pos < validate_pos, \
+        'OVERUNITY_DEEP_VALIDATE guard must appear before provider_validate_artifacts call'
+
+
 @test('build-level: does not call provider_install_base unconditionally')
 def _():
     bl_path = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')

@@ -97,8 +97,9 @@ if [ "$BUILD_MODE" != "dry" ] && [ -n "$BASE_MODULES" ]; then
   fi
 fi
 
-# Validate artifacts
-if [ "$BUILD_MODE" != "dry" ]; then
+# Deep artifact validation — opt-in diagnostic mode only
+# Magic byte checks in verify-artifacts.sh and validate-cache.sh cover the hot path
+if [ "$BUILD_MODE" != "dry" ] && [ "${OVERUNITY_DEEP_VALIDATE:-}" = "true" ]; then
   ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
   if [ -d "$ARTIFACT_PATH" ]; then
     provider_validate_artifacts "$ARTIFACT_PATH"
