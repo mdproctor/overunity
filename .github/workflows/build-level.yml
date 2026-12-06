@@ -156,6 +156,7 @@ jobs:
         if: inputs.build_mode != 'dry'
         run: |
           ARTIFACT_PATH="${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}"
+          ARTIFACT_PATH="${ARTIFACT_PATH/#\~/$HOME}"
           mkdir -p "$ARTIFACT_PATH"
           for dir in /tmp/m2-artifacts/m2-*/; do
             [ -d "$dir" ] || continue
