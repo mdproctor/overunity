@@ -28,3 +28,4 @@
 | [2026-12-04-mdp03-maven-mirror-eliminates-429s.md](2026-12-04-mdp03-maven-mirror-eliminates-429s.md) | 2026-12-04 | R2-backed Maven Central caching mirror eliminates 429 rate-limit failures — zero consumer config |
 | [2026-12-06-mdp01-federated-dashboard-views.md](2026-12-06-mdp01-federated-dashboard-views.md) | 2026-12-06 | Federated dashboard: one static HTML page aggregates builds from multiple Cloudflare Workers across orgs, with comparative analytics |
 | [2026-12-06-mdp02-cross-level-dep-detection.md](2026-12-06-mdp02-cross-level-dep-detection.md) | 2026-12-06 | Auto-detect cross-level Maven module dependencies — pre-computed artifact maps replace manual pipeline.yaml exclusions |
+| [2026-12-06-mdp03-perf-parity-setup-overhead.md](2026-12-06-mdp03-perf-parity-setup-overhead.md) | 2026-12-06 | Found and fixed 13 min of redundant setup per CI level job — base module rebuild, triple JAR validation, unnecessary submodule init |

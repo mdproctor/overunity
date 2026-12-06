@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400">
+  <style>
+    text { font-family: -apple-system, 'Segoe UI', sans-serif; }
+    .title { font-size: 14px; font-weight: 600; fill: #1a1a2e; }
+    .label { font-size: 11px; fill: #4a4a6a; }
+    .value { font-size: 11px; font-weight: 600; fill: #1a1a2e; }
+    .time { font-size: 10px; fill: #6a6a8a; }
+    .bar-setup { fill: #e74c3c; }
+    .bar-build { fill: #2ecc71; }
+    .bar-artifact { fill: #3498db; }
+    .bar-setup-new { fill: #f39c12; }
+    .divider { stroke: #ccc; stroke-width: 1; stroke-dasharray: 4,4; }
+    .section { font-size: 12px; font-weight: 600; fill: #2c3e50; }
+  </style>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" class="title">build-level.sh Timing: Before vs After</text>
+
+  <!-- BEFORE section -->
+  <text x="20" y="60" class="section">BEFORE (L5 drafthouse — 926s total)</text>
+
+  <!-- Before bar -->
+  <rect x="20" y="72" width="547" height="32" rx="4" class="bar-setup" opacity="0.85"/>
+  <text x="290" y="93" text-anchor="middle" style="font-size:11px;fill:#fff;font-weight:600">Setup: 802s (87%)</text>
+
+  <rect x="567" y="72" width="84" height="32" rx="4" class="bar-build" opacity="0.85"/>
+  <text x="609" y="93" text-anchor="middle" style="font-size:10px;fill:#fff;font-weight:600">Build: 123s</text>
+
+  <rect x="651" y="72" width="4" height="32" rx="2" class="bar-artifact" opacity="0.85"/>
+
+  <!-- Before breakdown -->
+  <text x="20" y="128" class="label">Setup breakdown:</text>
+  <rect x="20" y="138" width="390" height="24" rx="3" fill="#e74c3c" opacity="0.6"/>
+  <text x="25" y="155" style="font-size:10px;fill:#fff">provider_install_base — rebuild parent+platform from source (~500-600s)</text>
+
+  <rect x="410" y="138" width="90" height="24" rx="3" fill="#e74c3c" opacity="0.5"/>
+  <text x="415" y="155" style="font-size:10px;fill:#fff">3x JAR validation</text>
+
+  <rect x="500" y="138" width="52" height="24" rx="3" fill="#e74c3c" opacity="0.4"/>
+  <text x="505" y="155" style="font-size:10px;fill:#fff">submodule</text>
+
+  <rect x="552" y="138" width="15" height="24" rx="3" fill="#e74c3c" opacity="0.3"/>
+
+  <!-- Divider -->
+  <line x1="20" y1="185" x2="700" y2="185" class="divider"/>
+
+  <!-- AFTER section -->
+  <text x="20" y="210" class="section">AFTER (estimated — ~150s total)</text>
+
+  <!-- After bar -->
+  <rect x="20" y="222" width="20" height="32" rx="4" class="bar-setup-new" opacity="0.85"/>
+  <rect x="40" y="222" width="84" height="32" rx="4" class="bar-build" opacity="0.85"/>
+  <text x="82" y="243" text-anchor="middle" style="font-size:10px;fill:#fff;font-weight:600">Build: 123s</text>
+  <rect x="124" y="222" width="4" height="32" rx="2" class="bar-artifact" opacity="0.85"/>
+
+  <!-- After labels -->
+  <text x="30" y="270" class="time">~25s</text>
+  <text x="20" y="285" class="label">setup</text>
+
+  <!-- After breakdown -->
+  <text x="20" y="310" class="label">Setup breakdown:</text>
+  <rect x="20" y="320" width="10" height="20" rx="2" fill="#f39c12" opacity="0.7"/>
+  <text x="35" y="335" style="font-size:10px;fill:#4a4a6a">submodule init (repos only) ~15s</text>
+
+  <rect x="250" y="320" width="5" height="20" rx="2" fill="#f39c12" opacity="0.6"/>
+  <text x="260" y="335" style="font-size:10px;fill:#4a4a6a">cache check ~2s</text>
+
+  <rect x="380" y="320" width="5" height="20" rx="2" fill="#f39c12" opacity="0.5"/>
+  <text x="390" y="335" style="font-size:10px;fill:#4a4a6a">magic byte validation ~1s</text>
+
+  <!-- Legend -->
+  <rect x="20" y="365" width="12" height="12" rx="2" class="bar-setup"/>
+  <text x="37" y="376" class="time">Setup (before)</text>
+  <rect x="130" y="365" width="12" height="12" rx="2" class="bar-setup-new"/>
+  <text x="147" y="376" class="time">Setup (after)</text>
+  <rect x="240" y="365" width="12" height="12" rx="2" class="bar-build"/>
+  <text x="257" y="376" class="time">Build</text>
+  <rect x="310" y="365" width="12" height="12" rx="2" class="bar-artifact"/>
+  <text x="327" y="376" class="time">Artifact collection</text>
+</svg>
