@@ -1171,6 +1171,48 @@ def _():
     assert result[0]['status'] == 'pending'
 
 
+# ── Topology endpoint ─────────────────────────────────────────────
+
+@test('init-dashboard: topology_yaml included in output')
+def _():
+    """init-dashboard.py should include raw pipeline.yaml content in output."""
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        f.write('levels:\n- id: L1\n  stacks:\n  - [platform]\n')
+        pipeline_path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, INIT_SCRIPT,
+             '--run-id', '999', '--run-url', 'https://x', '--commit', 'abc',
+             '--pipeline', pipeline_path],
+            capture_output=True, text=True)
+        data = json.loads(result.stdout)
+        assert 'topology_yaml' in data, 'output should include topology_yaml key'
+        assert 'levels:' in data['topology_yaml'], 'topology_yaml should contain raw YAML'
+        assert 'L1' in data['topology_yaml'], 'topology_yaml should contain level ID'
+    finally:
+        os.unlink(pipeline_path)
+
+
+@test('init-dashboard: topology_yaml is raw string not parsed object')
+def _():
+    """topology_yaml should be a raw YAML string, not a parsed dict."""
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml_content = 'levels:\n- id: L1\n  stacks:\n  - [platform]\n- id: L2\n  stacks:\n  - [engine]\n'
+        f.write(yaml_content)
+        pipeline_path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, INIT_SCRIPT,
+             '--run-id', '999', '--run-url', 'https://x', '--commit', 'abc',
+             '--pipeline', pipeline_path],
+            capture_output=True, text=True)
+        data = json.loads(result.stdout)
+        assert isinstance(data['topology_yaml'], str), 'topology_yaml should be a string'
+        assert data['topology_yaml'] == yaml_content, f'topology_yaml should be raw YAML text'
+    finally:
+        os.unlink(pipeline_path)
+
+
 # ── Auto-distributed test slices ─────────────────────────────────
 
 def make_temp_repo(tmpdir, repo_name, modules):

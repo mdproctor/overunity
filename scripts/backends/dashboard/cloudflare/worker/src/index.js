@@ -136,6 +136,14 @@ export default {
         return handleOrgSummary(url, env, scope.id);
       }
 
+      if (key === 'topology') {
+        const raw = await env.KV.get(prefix + 'topology');
+        if (!raw) return new Response('', { status: 404, headers: corsHeaders() });
+        return new Response(raw, {
+          headers: { ...corsHeaders(), 'content-type': 'text/yaml', 'cache-control': 'max-age=300' }
+        });
+      }
+
       if (key === 'progress') {
         const cache = caches.default;
         const cacheKey = new Request(new URL(`/${prefix}progress`, url.origin).toString(), { method: 'GET' });
@@ -267,6 +275,9 @@ export default {
           current.events.push({ type: 'build.started', run_id: current.run_id, ts: Date.now() });
           current._transitionsSinceFlush = 0;
           await env.KV.put(prefix + 'current', JSON.stringify(current));
+          if (data.topology_yaml) {
+            await env.KV.put(prefix + 'topology', data.topology_yaml);
+          }
           await cacheCurrentState(url, current, prefix);
           await refreshDashboardCache(url, env, current, prefix);
         } else {

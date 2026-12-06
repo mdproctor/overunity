@@ -216,6 +216,9 @@ def main():
     pipeline = load_pipeline(args.pipeline)
     phase_list = load_phases(pipeline)
 
+    with open(args.pipeline) as f:
+        topology_yaml = f.read()
+
     # On resume: carry forward previous run's phase data for levels before resume point
     prev_phase_map = {}
     cached_phases = set()
@@ -287,6 +290,7 @@ def main():
         },
         'history': history[:200],
         '_archives': old.get('_archives', []),
+        'topology_yaml': topology_yaml,
     }
 
     json.dump(data, sys.stdout, indent=2)
