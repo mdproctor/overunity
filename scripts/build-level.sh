@@ -53,7 +53,8 @@ while [ $# -gt 0 ]; do
 done
 
 CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
-BUILD_FILE_OVERRIDES="${OVERUNITY_BUILD_FILE_OVERRIDES:-{}}"
+BUILD_FILE_OVERRIDES="$OVERUNITY_BUILD_FILE_OVERRIDES"
+if [ -z "$BUILD_FILE_OVERRIDES" ]; then BUILD_FILE_OVERRIDES="{}"; fi
 
 # Timing breakdown — capture wall-clock seconds at each lifecycle boundary
 TIMING_LEVEL_START=$(date +%s)
