@@ -31,6 +31,7 @@
       <li><a href="#pipeline-format">Pipeline Format</a></li>
       <li><a href="#providers">Build Providers</a></li>
       <li><a href="#backends">Backends</a></li>
+      <li><a href="#federated-dashboard">Federated Dashboard</a></li>
       <li><a href="#events">Events</a></li>
       <li><a href="#self-healing">Self-Healing</a></li>
       <li><a href="#architecture">Architecture</a></li>
@@ -379,6 +380,11 @@ build:
 
 # Path to the pipeline topology file (relative to repo root)
 pipeline: pipeline.yaml
+
+# Topology identity — required for multi-topology dashboards.
+# DNS label format: [a-z0-9-], 1-63 characters.
+# When set, dashboard writes are scoped to /t/{topology-id}/.
+topology-id: casehub-all
 
 # Dashboard — live build visualization
 dashboard:
@@ -1534,6 +1540,81 @@ npx wrangler deploy</code></pre>
   <li>Implement <code>cache_check</code> and <code>cache_url</code></li>
   <li>Set <code>build.cache-backend: &lt;name&gt;</code> in overunity.yaml (or users configure <code>build.maven-mirror</code> URL directly)</li>
 </ol>
+
+<h1 id="federated-dashboard">Federated Dashboard</h1>
+<p>A federated dashboard aggregates build data from multiple Worker deployments across orgs into a single view. A developer working across multiple GitHub organizations sees all their builds in one place, with comparative analytics.</p>
+<h2 id="how-it-works-federation">How It Works</h2>
+<pre><code>GitHub Actions (org A)  ──writes──▶  Worker A (casehubio-ci.workers.dev)
+GitHub Actions (org B)  ──writes──▶  Worker B (oss-builds.workers.dev)
+                                          │          │
+                                          └────┬─────┘
+                                               │ direct fetch (CORS: *)
+                                               ▼
+                                 Dashboard (GitHub Pages)
+                                 ├── index-pages.html
+                                 ├── dashboard-sources.json
+                                 └── (no server needed)</code></pre>
+<p>The dashboard is a pure static consumer. Each Worker is self-describing — it serves its own pipeline topology via a <code>/topology</code> endpoint. Adding a data source is adding a URL to a JSON file.</p>
+<h2 id="setup-federated">Setup</h2>
+<h3 id="1-deploy-the-dashboard">1. Deploy the dashboard</h3>
+<p>Copy the dashboard files to a GitHub Pages repo:</p>
+<pre><code>my-dashboard/
+  index-pages.html          # copy from overunity/scripts/backends/dashboard/cloudflare/
+  dashboard-bundle.js       # copy from overunity/scripts/backends/dashboard/cloudflare/
+  overunity-pipeline.js     # copy from overunity/scripts/backends/dashboard/cloudflare/
+  dashboard-sources.json    # create this (see below)</code></pre>
+<p>Push to GitHub. Your federated dashboard is live at <code>username.github.io/my-dashboard</code>.</p>
+<h3 id="2-configure-data-sources">2. Configure data sources</h3>
+<p>Create <code>dashboard-sources.json</code> alongside the dashboard HTML:</p>
+<pre><code>{
+  "sources": [
+    {
+      "id": "casehubio",
+      "url": "https://casehubio-ci.workers.dev",
+      "org": "casehubio",
+      "label": "casehub"
+    },
+    {
+      "id": "oss",
+      "url": "https://oss-builds.workers.dev",
+      "org": "default",
+      "label": "OSS Projects"
+    }
+  ]
+}</code></pre>
+<table>
+  <tr><th>Field</th><th>Required</th><th>Description</th></tr>
+  <tr><td><code>id</code></td><td>yes</td><td>Unique identifier (used in URL hash navigation)</td></tr>
+  <tr><td><code>url</code></td><td>yes</td><td>Worker base URL</td></tr>
+  <tr><td><code>org</code></td><td>yes</td><td>Org ID configured on the Worker (<code>ORG_ID</code> env var)</td></tr>
+  <tr><td><code>label</code></td><td>yes</td><td>Display name in the dashboard</td></tr>
+</table>
+<p>When <code>dashboard-sources.json</code> is absent, the dashboard operates in single-source mode — existing behavior, no changes needed.</p>
+<h2 id="the-federated-view">The Federated View</h2>
+<p>When multiple sources are configured, the dashboard shows:</p>
+<ul>
+  <li><strong>Source filter pills</strong> — toggle visibility per source. State persists to localStorage.</li>
+  <li><strong>Aggregate stats</strong> — total topologies, overall pass rate, active builds, failures across all visible sources.</li>
+  <li><strong>Topology card grid</strong> — all topologies from all visible sources in a flat grid. Each card shows the topology name, source label, status dot, last build time, and phase summary.</li>
+  <li><strong>Comparative analytics</strong> — rankings table (sorted by pass rate, avg duration, flaky rate, trend) and overlay charts (build duration, test count, flaky tests) with one line per topology.</li>
+</ul>
+<p>Click a topology card to drill into the full pipeline view — pipeline visualization, stats, build history, event log — fetching data from that card's Worker URL.</p>
+<h2 id="topology-endpoint">The /topology Endpoint</h2>
+<p>Each Worker stores and serves its pipeline topology, making it self-describing for remote dashboards. During init, <code>init-dashboard.py</code> includes the raw <code>pipeline.yaml</code> content in the init payload. The Worker stores it in KV and serves it via:</p>
+<pre><code>GET /topology                     # legacy/single-topology
+GET /t/{topology-id}/topology     # scoped topology</code></pre>
+<p>Returns raw YAML text with <code>content-type: text/yaml</code> and <code>cache-control: max-age=300</code>. Returns 404 if no topology has been stored (pre-existing Workers). The dashboard parses it with js-yaml for pipeline visualization during drill-down.</p>
+<h2 id="zero-infrastructure">Zero Infrastructure</h2>
+<p>The federated dashboard requires no new infrastructure. The browser fetches directly from each Worker — all Workers already allow cross-origin reads (<code>Access-Control-Allow-Origin: *</code>). No aggregator server, no proxy, no extra deployment. Static HTML on GitHub Pages, zero cost.</p>
+<h2 id="free-tier-budget-federation">Free-Tier Budget</h2>
+<p>Each leaf Worker already caches <code>/progress</code> responses with 25-second TTL. Dashboard polling from a few browser tabs is well within the 100,000 requests/day free-tier limit:</p>
+<table>
+  <tr><th>Scenario</th><th>Viewers</th><th>Sources</th><th>Requests/day</th><th>Per Worker</th></tr>
+  <tr><td>Personal dashboard</td><td>1</td><td>3</td><td>8,640</td><td>~2,880</td></tr>
+  <tr><td>Small team</td><td>3</td><td>5</td><td>43,200</td><td>~8,640</td></tr>
+  <tr><td>Large team</td><td>10</td><td>5</td><td>144,000</td><td>~28,800</td></tr>
+</table>
+<p>All within free tier. The 25-second cache on each Worker means most polls return cached responses (zero KV reads).</p>
 
 <h1 id="events">Events</h1>
 <p>The event system notifies external consumers when build state changes. Events fire on phase transitions and build lifecycle milestones.</p>

@@ -46,6 +46,21 @@ phase transition.
 | `dashboard_write_phases` | `json_body` | — | Batch update multiple phases in one request |
 | `dashboard_write_init` | `json_body` | — | Write init payload (establishes ownership) |
 
+### Topology Endpoint
+
+Each Worker stores and serves its pipeline topology, making it
+self-describing for remote dashboard drill-down.
+
+**How it works:** `init-dashboard.py` includes the raw `pipeline.yaml`
+content in the init payload. The Worker stores it in KV on init and
+serves it via `GET /topology` (or `GET /t/{tid}/topology`).
+
+**Response:** Raw YAML text with `content-type: text/yaml` and
+`cache-control: max-age=300`. Returns 404 if no topology has been
+stored (pre-existing Workers without this feature).
+
+**Budget:** One additional KV key per topology. Written once per init.
+
 ### Cloudflare Backend
 
 **Location:** `scripts/backends/dashboard/cloudflare/`

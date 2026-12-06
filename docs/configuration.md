@@ -213,6 +213,36 @@ See [pipeline-format.md](pipeline-format.md).
 | `token-secret` | string | `""` | Secret name for write auth |
 | `debounce` | integer | `3` | Seconds to defer `in_progress` dashboard writes. Fast phases (<N seconds) skip the write entirely. Set to `0` to disable. |
 
+### Federated Dashboard
+
+A federated dashboard aggregates build data from multiple Worker
+deployments across orgs. Deploy the dashboard as static files on
+GitHub Pages and configure data sources in `dashboard-sources.json`:
+
+```json
+{
+  "sources": [
+    {"id": "myorg", "url": "https://myorg-ci.workers.dev", "org": "myorg", "label": "My Org"},
+    {"id": "oss", "url": "https://oss-ci.workers.dev", "org": "default", "label": "OSS"}
+  ]
+}
+```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `id` | yes | Unique identifier (used in URL hash) |
+| `url` | yes | Worker base URL |
+| `org` | yes | Org ID configured on this Worker |
+| `label` | yes | Display name in the dashboard |
+
+**Setup:**
+1. Copy `index-pages.html`, `dashboard-bundle.js`, `overunity-pipeline.js` to a GitHub Pages repo
+2. Create `dashboard-sources.json` with your Worker URLs
+3. Push — your federated dashboard is live at `username.github.io/my-dashboard`
+
+When `dashboard-sources.json` is absent, the dashboard operates in
+single-source mode (existing behavior).
+
 ### `publish`
 
 | Key | Type | Default | Description |
