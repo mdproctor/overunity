@@ -95,7 +95,7 @@ jobs:
         with: { submodules: false }
       - name: Cache overunity scripts
         id: overunity-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .overunity
           key: overunity-${{ github.run_id }}
@@ -129,14 +129,14 @@ jobs:
         run: corepack enable
       - name: Restore build cache
         if: inputs.build_mode != 'dry'
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ steps.config.outputs.cache-path }}
           key: deps-${{ runner.os }}-${{ steps.config.outputs.project-key }}-latest
           restore-keys: deps-${{ runner.os }}-${{ steps.config.outputs.project-key }}-
       - name: Restore extra cache
         if: inputs.build_mode != 'dry' && steps.config.outputs.extra-cache-path != ''
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ steps.config.outputs.extra-cache-path }}
           key: ${{ steps.config.outputs.extra-cache-key }}-${{ runner.os }}
@@ -206,7 +206,7 @@ jobs:
           fi
       - name: Restore artifact map
         if: inputs.build_mode != 'compile' && steps.map-key.outputs.hash != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: /tmp/artifact-map.json
           key: artifact-map-${{ steps.map-key.outputs.hash }}

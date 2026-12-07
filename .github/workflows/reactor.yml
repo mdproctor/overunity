@@ -300,14 +300,14 @@ jobs:
           echo "hash=$(git ls-tree HEAD | grep '^160000' | awk '{print $3, $4}' | sort | sha256sum | cut -d' ' -f1)" >> $GITHUB_OUTPUT
       - name: Restore dependency cache
         id: cache-restore
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ steps.provider.outputs.cache_path }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-latest
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore submodule cache
         if: hashFiles('.gitmodules') != ''
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .git/modules
           key: submodules-${{ runner.os }}-${{ steps.sub-key.outputs.hash }}
@@ -419,7 +419,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Save dependency cache
         if: always() && (steps.cache-restore.outputs.cache-hit != 'true' || (steps.download.outputs.delta != '' && steps.download.outputs.delta > 10240))
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ${{ steps.provider.outputs.cache_path }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-latest
@@ -621,14 +621,14 @@ jobs:
       - name: Restore artifact map from cache
         if: steps.map-key.outputs.hash != ''
         id: map-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: /tmp/artifact-map.json
           key: artifact-map-${{ steps.map-key.outputs.hash }}
 
       - name: Restore submodule cache
         if: hashFiles('.gitmodules') != ''
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .git/modules
           key: submodules-${{ runner.os }}-${{ steps.map-key.outputs.hash }}
@@ -656,7 +656,7 @@ jobs:
 
       - name: Save artifact map to cache
         if: steps.gen-map.outputs.created == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: /tmp/artifact-map.json
           key: artifact-map-${{ steps.map-key.outputs.hash }}
@@ -694,7 +694,7 @@ jobs:
 
       - name: Restore build cache
         if: inputs.build_mode != 'dry'
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ steps.provider.outputs.cache_path }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-latest
@@ -1026,7 +1026,7 @@ jobs:
           }
       - name: Restore snapshot cache baseline
         if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
@@ -1084,7 +1084,7 @@ jobs:
           gh cache delete "${OVERUNITY_PROJECT_KEY}-${RUNNER_OS}-latest" --repo ${{ github.repository }} 2>/dev/null || true
       - name: Save project snapshot cache
         if: steps.snapshot-save.outputs.save == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
