@@ -1,25 +1,28 @@
 # Work Plan —
 
 ## State
-branch: issue-022-write-budget
+branch: 
 issue-repo: mdproctor/overunity
-status: active
+status: idle
 project-sha: 
 date: 
 design-repo: 
 design-section-hashes: 
 flyway-next-v: none
-covers: mdproctor/overunity#22
-active: mdproctor/overunity#22
+covers: mdproctor/overunity#4
+active: mdproctor/overunity#4
 
 ## Queue
-- [ ] mdproctor/overunity#3 — generate-slices.py hardcoded to casehub (S/Low) ← active
-  - [x] Batch 1: Core annotation script
-    - [x] Task 1: Create annotate-pr.sh with comment rendering
-  - [x] Batch 2: Check Run and integration
-    - [x] Task 2: Add Check Run creation
-    - [x] Task 3: Integrate into reactor.yml
-- [ ] mdproctor/overunity#4 — Maven fallback defaults in reactor.yml (S/Low)
+- [x] mdproctor/overunity#3 — generate-slices.py hardcoded to casehub (S/Low)
+- [ ] mdproctor/overunity#4 — Maven fallback defaults in reactor.yml (S/Low) ← active
+  - [ ] Batch 1: Config and orchestration
+    - [ ] Task 1: Config propagation chain
+    - [ ] Task 2: Flaky rerun block in run-with-progress.sh
+  - [ ] Batch 2: Provider commands
+    - [ ] Task 3: provider_rerun_failed_tests_cmd for 5 providers
+  - [ ] Batch 3: Telemetry integration
+    - [ ] Task 4: OTel map and storage payload
+    - [ ] Task 5: Documentation
 - [ ] mdproctor/overunity#5 — Maven-specific self-healing in core (S/Low)
 - [ ] mdproctor/overunity#6 — Maven fallback in build-level.sh (S/Low)
 - [ ] mdproctor/overunity#7 — casehub names in package.json (XS/Low)
