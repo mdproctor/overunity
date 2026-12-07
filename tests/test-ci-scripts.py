@@ -7129,6 +7129,197 @@ def _():
         os.unlink(path)
 
 
+# ── DORA-lite metric tests ───────────────────────────────────────
+
+from datetime import datetime, timezone
+
+def datetime_parse(s):
+    return datetime.fromisoformat(s.replace('Z', '+00:00'))
+
+def compute_dora_metrics(builds, window_days):
+    from datetime import timedelta
+    now = max(datetime.fromisoformat(b['finished'].replace('Z', '+00:00')) for b in builds)
+    midpoint = now - timedelta(days=window_days)
+    start = now - timedelta(days=window_days * 2)
+
+    def metrics_for(subset, days):
+        non_cancelled = [b for b in subset if b['conclusion'] != 'cancelled']
+        if not non_cancelled:
+            return {'window_days': days, 'build_frequency': 0, 'lead_time_s': None,
+                    'failure_rate': 0, 'mttr_s': None, 'build_count': 0,
+                    'failure_count': 0, 'recovery_count': 0}
+        freq = round(len(non_cancelled) / days, 1)
+        successes = [b for b in non_cancelled if b['conclusion'] == 'success']
+        lead_time = (sum(b['duration_s'] for b in successes) / len(successes)) if successes else None
+        failures_list = [b for b in non_cancelled if b['conclusion'] == 'failure']
+        fail_rate = round(len(failures_list) / len(non_cancelled), 2) if non_cancelled else 0
+
+        sorted_builds = sorted(non_cancelled, key=lambda b: b['started'])
+        mttr_pairs = []
+        in_failure = False
+        failure_start = None
+        for b in sorted_builds:
+            if b['conclusion'] == 'failure' and not in_failure:
+                in_failure = True
+                failure_start = b['started']
+            elif b['conclusion'] == 'success' and in_failure:
+                in_failure = False
+                fs = datetime.fromisoformat(failure_start.replace('Z', '+00:00'))
+                fe = datetime.fromisoformat(b['finished'].replace('Z', '+00:00'))
+                mttr_pairs.append((fe - fs).total_seconds())
+
+        mttr = (sum(mttr_pairs) / len(mttr_pairs)) if mttr_pairs else None
+        return {
+            'window_days': days, 'build_frequency': freq,
+            'lead_time_s': round(lead_time) if lead_time else None,
+            'failure_rate': fail_rate,
+            'mttr_s': round(mttr) if mttr else None,
+            'build_count': len(non_cancelled),
+            'failure_count': len(failures_list),
+            'recovery_count': len(mttr_pairs),
+        }
+
+    current_builds = [b for b in builds
+                      if datetime.fromisoformat(b['started'].replace('Z', '+00:00')) >= midpoint]
+    previous_builds = [b for b in builds
+                       if start <= datetime.fromisoformat(b['started'].replace('Z', '+00:00')) < midpoint]
+
+    daily = {}
+    for b in builds:
+        if b['conclusion'] == 'cancelled':
+            continue
+        date = b['started'][:10]
+        if date not in daily:
+            daily[date] = {'date': date, 'builds': 0, 'avg_duration_s': 0, 'failures': 0, '_durations': []}
+        daily[date]['builds'] += 1
+        daily[date]['_durations'].append(b['duration_s'])
+        if b['conclusion'] == 'failure':
+            daily[date]['failures'] += 1
+    for d in daily.values():
+        d['avg_duration_s'] = round(sum(d['_durations']) / len(d['_durations']))
+        del d['_durations']
+
+    return {
+        'current': metrics_for(current_builds, window_days),
+        'previous': metrics_for(previous_builds, window_days),
+        'daily': sorted(daily.values(), key=lambda d: d['date']),
+    }
+
+
+@test('dora: build frequency computed correctly')
+def _():
+    builds = [
+        {'started': '2026-12-01T10:00:00Z', 'finished': '2026-12-01T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-02T10:00:00Z', 'finished': '2026-12-02T10:25:00Z', 'duration_s': 1500, 'conclusion': 'success'},
+        {'started': '2026-12-03T10:00:00Z', 'finished': '2026-12-03T10:35:00Z', 'duration_s': 2100, 'conclusion': 'success'},
+        {'started': '2026-12-04T10:00:00Z', 'finished': '2026-12-04T10:20:00Z', 'duration_s': 1200, 'conclusion': 'success'},
+        {'started': '2026-12-05T10:00:00Z', 'finished': '2026-12-05T10:40:00Z', 'duration_s': 2400, 'conclusion': 'success'},
+        {'started': '2026-12-06T10:00:00Z', 'finished': '2026-12-06T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-07T10:00:00Z', 'finished': '2026-12-07T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+    ]
+    result = compute_dora_metrics(builds, 7)
+    assert result['current']['build_frequency'] == 1.0, f"Expected 1.0, got {result['current']['build_frequency']}"
+    assert result['current']['build_count'] == 7
+
+
+@test('dora: failure rate excludes cancelled builds')
+def _():
+    builds = [
+        {'started': '2026-12-06T10:00:00Z', 'finished': '2026-12-06T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-06T12:00:00Z', 'finished': '2026-12-06T12:30:00Z', 'duration_s': 1800, 'conclusion': 'failure'},
+        {'started': '2026-12-06T14:00:00Z', 'finished': '2026-12-06T14:30:00Z', 'duration_s': 1800, 'conclusion': 'cancelled'},
+        {'started': '2026-12-07T10:00:00Z', 'finished': '2026-12-07T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+    ]
+    result = compute_dora_metrics(builds, 7)
+    assert result['current']['failure_rate'] == round(1/3, 2), f"Expected {round(1/3,2)}, got {result['current']['failure_rate']}"
+    assert result['current']['failure_count'] == 1
+
+
+@test('dora: lead time averages successful build durations only')
+def _():
+    builds = [
+        {'started': '2026-12-06T10:00:00Z', 'finished': '2026-12-06T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-06T12:00:00Z', 'finished': '2026-12-06T12:40:00Z', 'duration_s': 2400, 'conclusion': 'failure'},
+        {'started': '2026-12-07T10:00:00Z', 'finished': '2026-12-07T10:20:00Z', 'duration_s': 1200, 'conclusion': 'success'},
+    ]
+    result = compute_dora_metrics(builds, 7)
+    assert result['current']['lead_time_s'] == 1500, f"Expected 1500, got {result['current']['lead_time_s']}"
+
+
+@test('dora: MTTR pairs red to next green')
+def _():
+    builds = [
+        {'started': '2026-12-05T10:00:00Z', 'finished': '2026-12-05T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-06T10:00:00Z', 'finished': '2026-12-06T10:30:00Z', 'duration_s': 1800, 'conclusion': 'failure'},
+        {'started': '2026-12-06T12:00:00Z', 'finished': '2026-12-06T12:30:00Z', 'duration_s': 1800, 'conclusion': 'failure'},
+        {'started': '2026-12-07T10:00:00Z', 'finished': '2026-12-07T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+    ]
+    result = compute_dora_metrics(builds, 7)
+    expected_mttr = (
+        (datetime_parse('2026-12-07T10:30:00Z') - datetime_parse('2026-12-06T10:00:00Z')).total_seconds()
+    )
+    assert result['current']['mttr_s'] == round(expected_mttr), f"Expected {round(expected_mttr)}, got {result['current']['mttr_s']}"
+    assert result['current']['recovery_count'] == 1
+
+
+@test('dora: consecutive failures count as one incident')
+def _():
+    builds = [
+        {'started': '2026-12-05T10:00:00Z', 'finished': '2026-12-05T10:30:00Z', 'duration_s': 1800, 'conclusion': 'failure'},
+        {'started': '2026-12-05T12:00:00Z', 'finished': '2026-12-05T12:30:00Z', 'duration_s': 1800, 'conclusion': 'failure'},
+        {'started': '2026-12-05T14:00:00Z', 'finished': '2026-12-05T14:30:00Z', 'duration_s': 1800, 'conclusion': 'failure'},
+        {'started': '2026-12-06T10:00:00Z', 'finished': '2026-12-06T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-07T10:00:00Z', 'finished': '2026-12-07T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+    ]
+    result = compute_dora_metrics(builds, 7)
+    assert result['current']['recovery_count'] == 1, f"Expected 1 recovery, got {result['current']['recovery_count']}"
+    assert result['current']['failure_count'] == 3
+
+
+@test('dora: no failures gives null MTTR')
+def _():
+    builds = [
+        {'started': '2026-12-06T10:00:00Z', 'finished': '2026-12-06T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-07T10:00:00Z', 'finished': '2026-12-07T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+    ]
+    result = compute_dora_metrics(builds, 7)
+    assert result['current']['mttr_s'] is None
+    assert result['current']['failure_count'] == 0
+    assert result['current']['recovery_count'] == 0
+
+
+@test('dora: comparison windows split correctly')
+def _():
+    builds = [
+        {'started': '2026-11-25T10:00:00Z', 'finished': '2026-11-25T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-11-28T10:00:00Z', 'finished': '2026-11-28T10:30:00Z', 'duration_s': 1800, 'conclusion': 'failure'},
+        {'started': '2026-12-02T10:00:00Z', 'finished': '2026-12-02T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-05T10:00:00Z', 'finished': '2026-12-05T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-07T10:00:00Z', 'finished': '2026-12-07T10:30:00Z', 'duration_s': 1800, 'conclusion': 'failure'},
+    ]
+    result = compute_dora_metrics(builds, 7)
+    assert result['current']['build_count'] > 0
+    assert result['previous']['build_count'] > 0
+    assert result['current']['window_days'] == 7
+    assert result['previous']['window_days'] == 7
+
+
+@test('dora: daily series groups by date')
+def _():
+    builds = [
+        {'started': '2026-12-06T10:00:00Z', 'finished': '2026-12-06T10:30:00Z', 'duration_s': 1800, 'conclusion': 'success'},
+        {'started': '2026-12-06T14:00:00Z', 'finished': '2026-12-06T14:20:00Z', 'duration_s': 1200, 'conclusion': 'success'},
+        {'started': '2026-12-07T10:00:00Z', 'finished': '2026-12-07T10:40:00Z', 'duration_s': 2400, 'conclusion': 'failure'},
+    ]
+    result = compute_dora_metrics(builds, 7)
+    daily = {d['date']: d for d in result['daily']}
+    assert '2026-12-06' in daily
+    assert daily['2026-12-06']['builds'] == 2
+    assert daily['2026-12-06']['avg_duration_s'] == 1500
+    assert daily['2026-12-06']['failures'] == 0
+    assert daily['2026-12-07']['failures'] == 1
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

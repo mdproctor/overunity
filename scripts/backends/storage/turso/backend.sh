@@ -51,3 +51,11 @@ storage_query_health_score() {
   fi
   curl -sf "${url}/storage/health-score?${params}" 2>/dev/null || echo '{"score":null,"build_count":0,"daily":[]}'
 }
+
+storage_query_dora_metrics() {
+  local window_days="${1:-7}"
+  local url="${OVERUNITY_STORAGE_URL:-}"
+  if [ -z "$url" ]; then echo '{"current":null,"previous":null,"daily":[]}'; return; fi
+  curl -sf "${url}/storage/dora-metrics?window_days=${window_days}" 2>/dev/null \
+    || echo '{"current":null,"previous":null,"daily":[]}'
+}

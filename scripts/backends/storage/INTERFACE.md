@@ -16,6 +16,7 @@ source "scripts/backends/storage/${OVERUNITY_STORAGE_BACKEND}/backend.sh"
 | `storage_query_flaky_tests` | `window_days` | JSON array to stdout | Flaky test rankings |
 | `storage_query_heal_stats` | `window_days` | JSON array to stdout | Healing effectiveness |
 | `storage_query_health_score` | `window_days [weights_json]` | JSON object to stdout | Composite health score with components and daily series |
+| `storage_query_dora_metrics` | `window_days` | JSON object to stdout | DORA-lite metrics with comparison |
 
 ## Flush Payload Schema
 

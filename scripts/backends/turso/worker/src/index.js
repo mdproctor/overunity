@@ -32,6 +32,10 @@ export default {
         return handleQueryHealthScore(url, env);
       }
 
+      if (path === '/storage/dora-metrics' && request.method === 'GET') {
+        return handleQueryDoraMetrics(url, env);
+      }
+
       return new Response('Not found', { status: 404, headers: corsHeaders() });
     } catch (e) {
       return jsonResponse({ error: e.message }, 500);
@@ -360,6 +364,88 @@ async function handleQueryHealthScore(url, env) {
     build_count: overall.build_count,
     daily,
     thresholds: { green: 80, yellow: 60 },
+  });
+}
+
+async function handleQueryDoraMetrics(url, env) {
+  const windowDays = parseInt(url.searchParams.get('window_days') || '7');
+  const doubleWindow = windowDays * 2;
+  const since = new Date(Date.now() - doubleWindow * 86400000).toISOString();
+  const midpoint = new Date(Date.now() - windowDays * 86400000).toISOString();
+  await ensureTables(env);
+
+  const buildsResult = await tursoQuery(env, {
+    sql: `SELECT run_id, started, finished, duration_s, conclusion FROM builds WHERE started >= ? AND conclusion != 'cancelled' ORDER BY started ASC`,
+    args: [since],
+  });
+
+  const emptyMetrics = { window_days: windowDays, build_frequency: 0, lead_time_s: null, failure_rate: 0, mttr_s: null, build_count: 0, failure_count: 0, recovery_count: 0 };
+  if (!buildsResult.length) {
+    return jsonResponse({ current: emptyMetrics, previous: { ...emptyMetrics }, daily: [] });
+  }
+
+  function computeMetrics(builds, days) {
+    if (!builds.length) {
+      return { window_days: days, build_frequency: 0, lead_time_s: null, failure_rate: 0, mttr_s: null, build_count: 0, failure_count: 0, recovery_count: 0 };
+    }
+    const freq = Math.round((builds.length / days) * 10) / 10;
+    const successes = builds.filter(b => b.conclusion === 'success');
+    const leadTime = successes.length > 0
+      ? Math.round(successes.reduce((s, b) => s + (b.duration_s || 0), 0) / successes.length)
+      : null;
+    const failures = builds.filter(b => b.conclusion === 'failure');
+    const failRate = builds.length > 0
+      ? Math.round((failures.length / builds.length) * 100) / 100
+      : 0;
+
+    let mttrPairs = [];
+    let inFailure = false;
+    let failureStart = null;
+    for (const b of builds) {
+      if (b.conclusion === 'failure' && !inFailure) {
+        inFailure = true;
+        failureStart = b.started;
+      } else if (b.conclusion === 'success' && inFailure) {
+        inFailure = false;
+        const fs = new Date(failureStart).getTime();
+        const fe = new Date(b.finished).getTime();
+        mttrPairs.push(Math.round((fe - fs) / 1000));
+      }
+    }
+    const mttr = mttrPairs.length > 0
+      ? Math.round(mttrPairs.reduce((a, b) => a + b, 0) / mttrPairs.length)
+      : null;
+
+    return {
+      window_days: days, build_frequency: freq, lead_time_s: leadTime,
+      failure_rate: failRate, mttr_s: mttr, build_count: builds.length,
+      failure_count: failures.length, recovery_count: mttrPairs.length,
+    };
+  }
+
+  const currentBuilds = buildsResult.filter(b => b.started >= midpoint);
+  const previousBuilds = buildsResult.filter(b => b.started < midpoint);
+
+  const byDate = {};
+  for (const b of buildsResult) {
+    const date = b.started.slice(0, 10);
+    if (!byDate[date]) byDate[date] = { date, builds: 0, avg_duration_s: 0, failures: 0, _durations: [] };
+    byDate[date].builds++;
+    byDate[date]._durations.push(b.duration_s || 0);
+    if (b.conclusion === 'failure') byDate[date].failures++;
+  }
+  const daily = Object.values(byDate)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map(d => {
+      d.avg_duration_s = Math.round(d._durations.reduce((a, b) => a + b, 0) / d._durations.length);
+      delete d._durations;
+      return d;
+    });
+
+  return jsonResponse({
+    current: computeMetrics(currentBuilds, windowDays),
+    previous: computeMetrics(previousBuilds, windowDays),
+    daily,
   });
 }
 
