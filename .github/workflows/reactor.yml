@@ -520,7 +520,6 @@ jobs:
     outputs:
       build-flags: ${{ steps.flags.outputs.build-flags }}
       build-args: ${{ steps.flags.outputs.build-args }}
-      test-flags: ${{ steps.flags.outputs.test-flags }}
       matrices: ${{ steps.matrices.outputs.matrices }}
       timeouts: ${{ steps.matrices.outputs.timeouts }}
       test-matrices: ${{ steps.matrices.outputs.test_matrices }}
@@ -615,13 +614,6 @@ jobs:
             echo "::notice::No pipeline file found — using single-repo mode"
             echo "single_repo=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Resolve test timing
-        id: test-timing
-        run: |
-          INPUT="${{ inputs.test_timing }}"
-          CONFIG="${{ needs.read-config.outputs.test-timing }}"
-          EFFECTIVE="${INPUT:-$CONFIG}"
-          echo "effective=${EFFECTIVE:-skip}" >> "$GITHUB_OUTPUT"
       - name: Compute matrices from pipeline.yaml
         id: matrices
         run: |
@@ -661,7 +653,13 @@ jobs:
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
-          echo "test-flags=-DskipFrontend=true -Dcasehub-packages.phase=none -Dnative.provision.skip=true" >> "$GITHUB_OUTPUT"
+      - name: Resolve test timing
+        id: test-timing
+        run: |
+          INPUT="${{ inputs.test_timing }}"
+          CONFIG="${{ needs.read-config.outputs.test-timing }}"
+          EFFECTIVE="${INPUT:-$CONFIG}"
+          echo "effective=${EFFECTIVE:-skip}" >> "$GITHUB_OUTPUT"
 
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
@@ -985,7 +983,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ${{ needs.config.outputs.test-flags }}
+      build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1009,7 +1007,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ${{ needs.config.outputs.test-flags }}
+      build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1033,7 +1031,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ${{ needs.config.outputs.test-flags }}
+      build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1057,7 +1055,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ${{ needs.config.outputs.test-flags }}
+      build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1081,7 +1079,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ${{ needs.config.outputs.test-flags }}
+      build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1105,7 +1103,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ${{ needs.config.outputs.test-flags }}
+      build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}

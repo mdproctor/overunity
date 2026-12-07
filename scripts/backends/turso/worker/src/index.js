@@ -36,6 +36,11 @@ export default {
         return handleQueryDoraMetrics(url, env);
       }
 
+      const buildDetailMatch = path.match(/^\/storage\/build\/(\d+)$/);
+      if (buildDetailMatch && request.method === 'GET') {
+        return handleQueryBuildDetail(url, env);
+      }
+
       return new Response('Not found', { status: 404, headers: corsHeaders() });
     } catch (e) {
       return jsonResponse({ error: e.message }, 500);
@@ -158,6 +163,63 @@ async function handleQueryBuilds(url, env) {
   });
 
   return jsonResponse(result);
+}
+
+async function handleQueryBuildDetail(url, env) {
+  const pathParts = url.pathname.split('/');
+  const runId = parseInt(pathParts[pathParts.length - 1]);
+  if (isNaN(runId)) {
+    return jsonResponse({ error: 'Invalid run_id' }, 400);
+  }
+  await ensureTables(env);
+
+  const buildResult = await tursoQuery(env, {
+    sql: `SELECT run_id, repo, commit, branch, started, finished, duration_s, conclusion, build_mode, total_tests, total_failed, total_flaky, total_heals, build_time, test_time FROM builds WHERE run_id = ?`,
+    args: [runId],
+  });
+  if (!buildResult.length) {
+    return new Response('Not found', { status: 404, headers: corsHeaders() });
+  }
+  const build = buildResult[0];
+
+  const phasesResult = await tursoQuery(env, {
+    sql: `SELECT name, level, status, duration_s, tests_run, tests_failed, tests_flaky, build_time, test_time FROM phases WHERE run_id = ? ORDER BY level ASC, name ASC`,
+    args: [runId],
+  });
+
+  const failedResult = await tursoQuery(env, {
+    sql: `SELECT phase, test_name FROM test_results WHERE run_id = ? AND status = 'failed'`,
+    args: [runId],
+  });
+
+  const flakyResult = await tursoQuery(env, {
+    sql: `SELECT phase, test_name FROM test_results WHERE run_id = ? AND is_flaky = 1`,
+    args: [runId],
+  });
+
+  const healResult = await tursoQuery(env, {
+    sql: `SELECT phase, error_class, remedy_attempted, remedy_succeeded FROM heal_events WHERE run_id = ?`,
+    args: [runId],
+  });
+
+  const failedByPhase = {};
+  for (const r of failedResult) {
+    if (!failedByPhase[r.phase]) failedByPhase[r.phase] = [];
+    failedByPhase[r.phase].push(r.test_name);
+  }
+  const flakyByPhase = {};
+  for (const r of flakyResult) {
+    if (!flakyByPhase[r.phase]) flakyByPhase[r.phase] = [];
+    flakyByPhase[r.phase].push(r.test_name);
+  }
+
+  const phases = phasesResult.map(p => ({
+    ...p,
+    failed_tests: failedByPhase[p.name] || [],
+    flaky_tests: flakyByPhase[p.name] || [],
+  }));
+
+  return jsonResponse({ ...build, phases, heal_events: healResult });
 }
 
 async function handleQueryFlakyTests(url, env) {
