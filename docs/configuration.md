@@ -164,6 +164,12 @@ health:
     green: 80                # score >= green shows green
     yellow: 60               # score >= yellow shows yellow
 
+# Healing feedback — warnings when remedies are chronically failing
+healing:
+  build-time-warnings: false   # emit ::warning:: annotations (default: false)
+  warn-threshold: 0.7          # rate threshold (default: 0.7)
+  consecutive-failures: 3      # streak threshold (default: 3)
+
 # Per-repo overrides — exceptions to the defaults
 overrides:
   legacy-service:
@@ -301,6 +307,14 @@ Each subscriber:
 | `thresholds.green` | integer | `80` | Score at or above which the gauge shows green |
 | `thresholds.yellow` | integer | `60` | Score at or above which the gauge shows yellow (below is red) |
 
+### `healing`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `build-time-warnings` | boolean | `false` | Emit `::warning::` annotations when a heal remedy is chronically failing |
+| `warn-threshold` | float | `0.7` | Heal success rate below which a warning is triggered (0.0-1.0) |
+| `consecutive-failures` | integer | `3` | Number of consecutive remedy failures that trigger a warning |
+
 ### `overrides`
 
 Per-repo overrides. Keys are repo directory names. Values:
@@ -379,6 +393,9 @@ Downstream repos must:
 | `OVERUNITY_HEALTH_WINDOW` | `health.window` |
 | `OVERUNITY_HEALTH_WEIGHTS` | `health.weights` (JSON) |
 | `OVERUNITY_HEALTH_THRESHOLDS` | `health.thresholds` (JSON) |
+| `OVERUNITY_HEAL_BUILD_WARNINGS` | `healing.build-time-warnings` |
+| `OVERUNITY_HEAL_WARN_THRESHOLD` | `healing.warn-threshold` |
+| `OVERUNITY_HEAL_CONSEC_FAILURES` | `healing.consecutive-failures` |
 | `OVERUNITY_DEEP_VALIDATE` | Env var only — set `true` for full CRC artifact validation (diagnostic mode) |
 
 ## Caller Workflow Requirements

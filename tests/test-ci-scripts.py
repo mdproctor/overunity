@@ -2054,6 +2054,49 @@ def _():
         assert 'function' in check.stdout, f'{remedy} is not a function: {check.stdout}'
 
 
+@test('healing-rules: escalation suggestions cover all remedy classes')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', RWP_FUNCTIONS + '\nuniversal_healing_rules'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    universal_classes = set()
+    for line in result.stdout.strip().split('\n'):
+        parts = line.split('\t')
+        if len(parts) >= 3 and parts[2]:
+            universal_classes.add(parts[0])
+
+    provider_classes = set()
+    for provider_dir in ['maven', 'npm', 'gradle', 'rust', 'dotnet', 'custom']:
+        provider_sh = os.path.join(REPO_ROOT, 'scripts', 'providers', provider_dir, 'provider.sh')
+        if not os.path.exists(provider_sh):
+            continue
+        result = subprocess.run(
+            ['bash', '-c', f'source {provider_sh} && type -t provider_healing_rules >/dev/null 2>&1 && provider_healing_rules || true'],
+            capture_output=True, text=True
+        )
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = line.split('\t')
+            if len(parts) >= 3 and parts[2]:
+                provider_classes.add(parts[0])
+
+    all_remedy_classes = universal_classes | provider_classes
+
+    import re
+    worker_src = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'src', 'index.js')
+    with open(worker_src) as f:
+        content = f.read()
+    match = re.search(r'const ESCALATION_SUGGESTIONS\s*=\s*\{([^}]+)\}', content)
+    assert match, 'ESCALATION_SUGGESTIONS constant not found in Worker source'
+    suggestion_keys = set(re.findall(r'(\w+)\s*:', match.group(1)))
+
+    missing = all_remedy_classes - suggestion_keys
+    assert not missing, f'remedy classes missing from ESCALATION_SUGGESTIONS: {missing}'
+
+
 # ── Error class detection tests ───────────────────────────────────
 
 def pattern_matches(pattern, text):

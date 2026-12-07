@@ -506,6 +506,21 @@ run_with_healing() {
     echo "[FAILURE_CLASS] infra_failure" >> "$LOGFILE"
     echo "[HEAL_RESULT] failure classes=$HEAL_CLASSES" >> "$LOGFILE"
     emit_heal_attempt "failure" "$HEAL_CLASSES" "$LOGFILE" "$PHASE" "${GITHUB_RUN_ID:-0}"
+    if [ "${OVERUNITY_HEAL_BUILD_WARNINGS:-false}" = "true" ] && [ -n "${OVERUNITY_STORAGE_URL:-}" ]; then
+      heal_feedback_response=$(curl -sf --connect-timeout 3 --max-time 10 "${OVERUNITY_STORAGE_URL}/storage/heal-stats?window_days=${OVERUNITY_HEALTH_WINDOW:-7}&threshold=${OVERUNITY_HEAL_WARN_THRESHOLD:-0.7}&consec=${OVERUNITY_HEAL_CONSEC_FAILURES:-3}" 2>/dev/null || echo '[]')
+      IFS_SAVE="$IFS"
+      IFS=','
+      for cls in $HEAL_CLASSES; do
+        warning=$(echo "$heal_feedback_response" | python3 -c "import json,sys; cls=sys.argv[1]; data=json.load(sys.stdin)
+for r in data:
+  if r.get('error_class')==cls and r.get('warning'):
+    print(r['warning'].get('suggestion','')); break" "$cls" 2>/dev/null)
+        if [ -n "$warning" ]; then
+          echo "::warning::[$PHASE] $cls healing effectiveness degraded — $warning"
+        fi
+      done
+      IFS="$IFS_SAVE"
+    fi
   fi
 
   return $EXIT_CODE
