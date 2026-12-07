@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="none" stroke="#666" stroke-width="1.2"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="720" height="340" fill="#fafafa" rx="8"/>
+
+  <!-- Turso Worker -->
+  <rect x="20" y="20" width="220" height="140" rx="6" fill="#e8f4fd" stroke="#4a9eca" stroke-width="1.5"/>
+  <text x="130" y="42" text-anchor="middle" font-weight="600" fill="#2c6e8a">Turso Worker</text>
+  <text x="40" y="68" fill="#444" font-size="11">heal_events × builds</text>
+  <text x="40" y="88" fill="#444" font-size="11">GROUP BY class, date</text>
+  <line x1="40" y1="98" x2="220" y2="98" stroke="#4a9eca" stroke-width="0.5"/>
+  <text x="40" y="118" fill="#444" font-size="11">→ per-class daily[]</text>
+  <text x="40" y="138" fill="#444" font-size="11">→ aggregate + warnings</text>
+
+  <!-- Dashboard -->
+  <rect x="280" y="20" width="200" height="140" rx="6" fill="#f0f7e8" stroke="#6ea84a" stroke-width="1.5"/>
+  <text x="380" y="42" text-anchor="middle" font-weight="600" fill="#4a7a2e">Dashboard</text>
+  <text x="300" y="68" fill="#444" font-size="11">per-class bar rows</text>
+  <text x="300" y="88" fill="#444" font-size="11">+ inline sparklines</text>
+  <text x="300" y="108" fill="#444" font-size="11">+ trend arrows ↑↓→</text>
+  <text x="300" y="138" fill="#444" font-size="11">drawSparkline() shared</text>
+
+  <!-- Events -->
+  <rect x="520" y="20" width="180" height="140" rx="6" fill="#fdf2e8" stroke="#ca8a4a" stroke-width="1.5"/>
+  <text x="610" y="42" text-anchor="middle" font-weight="600" fill="#8a5e2c">Events</text>
+  <text x="540" y="68" fill="#444" font-size="11">heal.degradation</text>
+  <text x="540" y="88" fill="#444" font-size="11">per degraded class</text>
+  <line x1="540" y1="98" x2="680" y2="98" stroke="#ca8a4a" stroke-width="0.5"/>
+  <text x="540" y="118" fill="#444" font-size="11">webhook: events_emit</text>
+  <text x="540" y="138" fill="#444" font-size="11">KV: payload passthrough</text>
+
+  <!-- Arrows -->
+  <line x1="240" y1="90" x2="275" y2="90" stroke="#666" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <text x="258" y="82" fill="#888" font-size="9">daily[]</text>
+
+  <!-- Finalize flow -->
+  <rect x="20" y="200" width="680" height="120" rx="6" fill="#f5f0fa" stroke="#8a6eca" stroke-width="1.5"/>
+  <text x="360" y="222" text-anchor="middle" font-weight="600" fill="#5e3e8a">Build Finalize Flow (update-progress.sh)</text>
+
+  <text x="40" y="252" fill="#444" font-size="11">1. Archive build to history</text>
+  <text x="40" y="272" fill="#444" font-size="11">2. Emit build.success/failure</text>
+  <text x="40" y="292" fill="#666" font-size="11" font-weight="600">3. Query heal-stats → write events file</text>
+  <text x="400" y="252" fill="#444" font-size="11">4. Shell reads file → events_emit per class</text>
+  <text x="400" y="272" fill="#444" font-size="11">5. _heal_degradation in KV payload</text>
+  <text x="400" y="292" fill="#444" font-size="11">6. Dashboard Worker embeds in events[]</text>
+
+  <!-- Flow arrows from finalize to components -->
+  <line x1="130" y1="195" x2="130" y2="165" stroke="#8a6eca" stroke-width="1.2" marker-end="url(#arrow)" stroke-dasharray="4,3"/>
+  <line x1="380" y1="195" x2="380" y2="165" stroke="#8a6eca" stroke-width="1.2" marker-end="url(#arrow)" stroke-dasharray="4,3"/>
+  <line x1="610" y1="195" x2="610" y2="165" stroke="#8a6eca" stroke-width="1.2" marker-end="url(#arrow)" stroke-dasharray="4,3"/>
+</svg>

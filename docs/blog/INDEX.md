@@ -32,3 +32,4 @@
 | [2026-12-06-mdp04-backend-tck-suites.md](2026-12-06-mdp04-backend-tck-suites.md) | 2026-12-06 | TCK conformance suites for all 6 backend types — 3 levels (existence, shape, semantics) across 16 implementations |
 | [2026-12-07-mdp01-flaky-test-detection.md](2026-12-07-mdp01-flaky-test-detection.md) | 2026-12-07 | Provider-agnostic flaky test rerun — one config line, five providers, free alternative to BuildPulse |
 | [2026-12-07-mdp02-heal-feedback-loop.md](2026-12-07-mdp02-heal-feedback-loop.md) | 2026-12-07 | Healing feedback loop: dashboard warnings and build-time annotations when remedies are chronically ineffective |
+| [2026-12-07-mdp03-heal-trends-and-events.md](2026-12-07-mdp03-heal-trends-and-events.md) | 2026-12-07 | Per-class daily repair_rate trends with sparklines, plus heal.degradation event emission across all backends |
