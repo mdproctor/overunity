@@ -169,17 +169,63 @@ async function handleQueryFlakyTests(url, env) {
   return jsonResponse(result);
 }
 
+const ESCALATION_SUGGESTIONS = {
+  corrupt_jar: 'Consider clearing your local Maven/Gradle cache',
+  cdn_resolution: 'CDN may be down — check Maven Central status',
+  network: 'Check GitHub Actions runner connectivity',
+  oom: 'Consider increasing runner memory or reducing parallel forks',
+  disk_full: 'Consider clearing build output directories or using a larger runner',
+  lock_contention: 'Check for concurrent builds sharing the same workspace',
+  tls_certificate: 'Check corporate proxy or runner TLS configuration',
+  rate_limited: 'Reduce build concurrency or add API token rotation',
+  docker_failure: 'Check Docker daemon health and available disk space',
+  git_corruption: 'Consider a fresh clone of the repository',
+  corrupt_jandex: 'Consider clearing Jandex indexes from your local cache',
+};
+
 async function handleQueryHealStats(url, env) {
   const windowDays = parseInt(url.searchParams.get('window_days') || '30');
+  const threshold = parseFloat(url.searchParams.get('threshold') || '0.7');
+  const consec = parseInt(url.searchParams.get('consec') || '3');
   const since = new Date(Date.now() - windowDays * 86400000).toISOString();
   await ensureTables(env);
 
-  const result = await tursoQuery(env, {
-    sql: `SELECT error_class, COUNT(*) as total, SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) as repaired, CAST(SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) AS REAL) / COUNT(*) as repair_rate, SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) as retry_success, CASE WHEN SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) > 0 THEN CAST(SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) AS REAL) / SUM(CASE WHEN remedy_attempted = 1 THEN 1 ELSE 0 END) ELSE 0 END as retry_success_rate FROM heal_events WHERE run_id IN (SELECT run_id FROM builds WHERE started >= ?) GROUP BY error_class ORDER BY total DESC`,
+  const rateResult = await tursoQuery(env, {
+    sql: `SELECT error_class, COUNT(*) as total, SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) as repaired, CAST(SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) AS REAL) / COUNT(*) as repair_rate, SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) as retry_success, CASE WHEN SUM(CASE WHEN remedy_attempted = 1 THEN 1 ELSE 0 END) > 0 THEN CAST(SUM(CASE WHEN remedy_succeeded = 1 THEN 1 ELSE 0 END) AS REAL) / SUM(CASE WHEN remedy_attempted = 1 THEN 1 ELSE 0 END) ELSE 0 END as retry_success_rate FROM heal_events WHERE remedy_attempted = 1 AND run_id IN (SELECT run_id FROM builds WHERE started >= ?) GROUP BY error_class ORDER BY total DESC`,
     args: [since],
   });
 
-  return jsonResponse(result);
+  const results = [];
+  for (const row of rateResult) {
+    let consecutiveFailures = 0;
+    if (row.total > 0) {
+      const streakResult = await tursoQuery(env, {
+        sql: `SELECT COUNT(*) as streak FROM heal_events WHERE error_class = ? AND remedy_attempted = 1 AND remedy_succeeded = 0 AND run_id IN (SELECT run_id FROM builds WHERE started >= ?) AND id > COALESCE((SELECT MAX(id) FROM heal_events WHERE error_class = ? AND remedy_attempted = 1 AND remedy_succeeded = 1 AND run_id IN (SELECT run_id FROM builds WHERE started >= ?)), 0)`,
+        args: [row.error_class, since, row.error_class, since],
+      });
+      consecutiveFailures = streakResult[0]?.streak || 0;
+    }
+
+    let warning = null;
+    if (row.repair_rate < threshold) {
+      warning = { trigger: 'rate', suggestion: ESCALATION_SUGGESTIONS[row.error_class] || null };
+    } else if (consecutiveFailures >= consec) {
+      warning = { trigger: 'consecutive', suggestion: ESCALATION_SUGGESTIONS[row.error_class] || null };
+    }
+
+    results.push({
+      error_class: row.error_class,
+      total: row.total,
+      repaired: row.repaired,
+      repair_rate: row.repair_rate,
+      retry_success: row.retry_success,
+      retry_success_rate: row.retry_success_rate,
+      consecutive_failures: consecutiveFailures,
+      warning,
+    });
+  }
+
+  return jsonResponse(results);
 }
 
 async function handleQueryHealthScore(url, env) {

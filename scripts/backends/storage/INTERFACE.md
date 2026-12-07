@@ -125,16 +125,32 @@ flake count descending. `flake_rate` is computed at query time as
 
 ### `storage_query_heal_stats(window_days)`
 
-Returns healing class effectiveness over the window.
+Returns healing class effectiveness over the window. Only includes
+classes where `remedy_attempted = 1` (excludes detect-only classes).
+
+Optional query parameters (passed through to the Worker):
+- `threshold` — rate below which a warning is triggered (default 0.7)
+- `consec` — consecutive failure count that triggers a warning (default 3)
 
 ```json
 [{"error_class": "corrupt_jar", "total": 12, "repaired": 11,
   "repair_rate": 0.917, "retry_success": 10,
-  "retry_success_rate": 0.909}]
+  "retry_success_rate": 0.909,
+  "consecutive_failures": 0, "warning": null},
+ {"error_class": "network", "total": 8, "repaired": 4,
+  "repair_rate": 0.5, "retry_success": 3,
+  "retry_success_rate": 0.375,
+  "consecutive_failures": 4,
+  "warning": {"trigger": "rate",
+    "suggestion": "Check GitHub Actions runner connectivity"}}]
 ```
 
 `repair_rate` = `repaired / total`. `retry_success_rate` =
-`retry_success / repaired`.
+`retry_success / repaired`. `consecutive_failures` = count of
+in-window failures after the most recent in-window success.
+`warning` is non-null when `repair_rate < threshold` (trigger:
+`rate`) or `consecutive_failures >= consec` (trigger: `consecutive`).
+`suggestion` is an escalation action from the Worker's static map.
 
 ### `storage_query_health_score(window_days, weights_json)`
 
