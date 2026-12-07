@@ -225,4 +225,4 @@ jobs:
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
-        with: { name: "m2-${{ inputs.level }}-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 0, if-no-files-found: warn }
+        with: { name: "m2-${{ inputs.level }}-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }

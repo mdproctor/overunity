@@ -31,11 +31,8 @@ provider_test_cmd() {
   echo "mvn test -fae -T 2C --batch-mode -ntp -f $pom"
 }
 
-# maven.test.skip=true: skips both test COMPILATION and execution.
-# -DskipTests only skips execution — test sources still compile.
-# In compile-only mode, test compilation is unnecessary overhead.
 provider_skip_tests_flag() {
-  echo "-Dmaven.test.skip=true"
+  echo "-DskipTests"
 }
 
 provider_cache_paths() {
