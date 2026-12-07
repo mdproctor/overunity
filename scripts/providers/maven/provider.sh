@@ -99,13 +99,13 @@ provider_warm_cache_init() {
     echo ""
     return
   fi
-  echo "mvn dependency:go-offline dependency:resolve-plugins help:effective-pom -f $first_base/pom.xml --batch-mode -ntp -q"
+  echo "mvn dependency:go-offline -f $first_base/pom.xml --batch-mode -ntp -q"
 }
 
 provider_warm_cache_repo() {
   local repo="$1"
   local build_file="${2:-$repo/pom.xml}"
-  echo "mvn dependency:go-offline help:effective-pom -f $build_file --batch-mode -ntp -q"
+  echo "mvn dependency:go-offline -f $build_file --batch-mode -ntp -q"
 }
 
 provider_check_base_installed() {
