@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" font-family="SF Mono, Cascadia Code, monospace" font-size="12">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#7d8590"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#22c55e"/>
+    </marker>
+    <marker id="arrow-yellow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#f59e0b"/>
+    </marker>
+  </defs>
+
+  <style>
+    .box { rx: 6; ry: 6; stroke-width: 1.5; }
+    .label { font-weight: 600; font-size: 11px; }
+    .sublabel { font-size: 10px; fill: #7d8590; }
+    .phase-label { font-size: 10px; fill: #7d8590; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+  </style>
+
+  <!-- Background -->
+  <rect width="800" height="420" fill="#0d1117" rx="8"/>
+
+  <!-- Phase labels -->
+  <text x="140" y="30" class="phase-label" text-anchor="middle">Build Time</text>
+  <text x="400" y="30" class="phase-label" text-anchor="middle">Storage</text>
+  <text x="660" y="30" class="phase-label" text-anchor="middle">Dashboard</text>
+
+  <!-- Phase dividers -->
+  <line x1="270" y1="15" x2="270" y2="400" stroke="#30363d" stroke-width="1" stroke-dasharray="4,4"/>
+  <line x1="530" y1="15" x2="530" y2="400" stroke="#30363d" stroke-width="1" stroke-dasharray="4,4"/>
+
+  <!-- Build: run_with_healing -->
+  <rect x="40" y="50" width="200" height="45" class="box" fill="#161b22" stroke="#30363d"/>
+  <text x="140" y="70" class="label" fill="#e6edf3" text-anchor="middle">run_with_healing()</text>
+  <text x="140" y="85" class="sublabel" text-anchor="middle">heal fails → retry fails</text>
+
+  <!-- Build: assemble-storage-payload -->
+  <rect x="40" y="130" width="200" height="45" class="box" fill="#161b22" stroke="#30363d"/>
+  <text x="140" y="150" class="label" fill="#e6edf3" text-anchor="middle">assemble-storage-payload</text>
+  <text x="140" y="165" class="sublabel" text-anchor="middle">maps retry_outcome → remedy_succeeded</text>
+
+  <!-- Build: opt-in feedback query -->
+  <rect x="40" y="310" width="200" height="55" class="box" fill="#161b22" stroke="#f59e0b" stroke-dasharray="4,2"/>
+  <text x="140" y="330" class="label" fill="#f59e0b" text-anchor="middle">build-time feedback</text>
+  <text x="140" y="345" class="sublabel" text-anchor="middle">curl /heal-stats (opt-in)</text>
+  <text x="140" y="358" class="sublabel" text-anchor="middle">::warning:: annotation</text>
+
+  <!-- Storage: Turso DB -->
+  <rect x="300" y="130" width="200" height="45" class="box" fill="#161b22" stroke="#30363d"/>
+  <text x="400" y="150" class="label" fill="#e6edf3" text-anchor="middle">Turso DB</text>
+  <text x="400" y="165" class="sublabel" text-anchor="middle">heal_events table</text>
+
+  <!-- Storage: Worker -->
+  <rect x="300" y="210" width="200" height="80" class="box" fill="#161b22" stroke="#3b82f6"/>
+  <text x="400" y="232" class="label" fill="#3b82f6" text-anchor="middle">/storage/heal-stats</text>
+  <text x="400" y="248" class="sublabel" text-anchor="middle">rate per class (remedy_attempted=1)</text>
+  <text x="400" y="262" class="sublabel" text-anchor="middle">consecutive failure streak</text>
+  <text x="400" y="276" class="sublabel" text-anchor="middle">warnings[] + suggestions</text>
+
+  <!-- Dashboard: heal panel -->
+  <rect x="560" y="210" width="200" height="70" class="box" fill="#161b22" stroke="#22c55e"/>
+  <text x="660" y="232" class="label" fill="#22c55e" text-anchor="middle">heal panel</text>
+  <text x="660" y="248" class="sublabel" text-anchor="middle">⚠ badge on degraded bars</text>
+  <text x="660" y="262" class="sublabel" text-anchor="middle">banner + escalation suggestion</text>
+
+  <!-- Dashboard: storage:none fallback -->
+  <rect x="560" y="310" width="200" height="45" class="box" fill="#161b22" stroke="#30363d" stroke-dasharray="4,2"/>
+  <text x="660" y="330" class="label" fill="#7d8590" text-anchor="middle">storage:none fallback</text>
+  <text x="660" y="345" class="sublabel" text-anchor="middle">client-side rate warnings</text>
+
+  <!-- Arrows -->
+  <!-- run_with_healing → assemble -->
+  <line x1="140" y1="95" x2="140" y2="128" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- assemble → Turso -->
+  <line x1="240" y1="152" x2="298" y2="152" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="270" y="145" class="sublabel" text-anchor="middle">flush</text>
+
+  <!-- Turso → Worker -->
+  <line x1="400" y1="175" x2="400" y2="208" stroke="#7d8590" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Worker → Dashboard -->
+  <line x1="500" y1="250" x2="558" y2="250" stroke="#22c55e" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+
+  <!-- Worker → build-time (feedback) -->
+  <line x1="300" y1="270" x2="240" y2="318" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#arrow-yellow)"/>
+
+  <!-- Legend -->
+  <rect x="40" y="385" width="12" height="12" rx="2" fill="none" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="58" y="395" class="sublabel">always on</text>
+  <rect x="140" y="385" width="12" height="12" rx="2" fill="none" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4,2"/>
+  <text x="158" y="395" class="sublabel">opt-in (healing.build-time-warnings: true)</text>
+  <rect x="460" y="385" width="12" height="12" rx="2" fill="none" stroke="#30363d" stroke-width="1.5" stroke-dasharray="4,2"/>
+  <text x="478" y="395" class="sublabel">degraded path (no Turso)</text>
+</svg>
