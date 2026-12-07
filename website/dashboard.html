@@ -137,7 +137,13 @@ h1 { font-size: 18px; font-weight: 700; }
   function parseHash() {
     var params = {};
     var hash = location.hash.slice(1);
-    if (!hash) return params;
+    if (!hash) {
+      // GitHub Pages default: show org landing
+      if (location.hostname.endsWith('github.io')) {
+        params.org = new URLSearchParams(location.search).get('org') || 'casehubio';
+      }
+      return params;
+    }
     hash.split('&').forEach(function(part) {
       var kv = part.split('=');
       if (kv[0] && kv[1]) params[kv[0]] = decodeURIComponent(kv[1]);
