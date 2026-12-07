@@ -297,6 +297,13 @@ jobs:
         id: sub-key
         run: |
           echo "hash=$(git ls-tree HEAD | grep '^160000' | awk '{print $3, $4}' | sort | sha256sum | cut -d' ' -f1)" >> $GITHUB_OUTPUT
+      - name: Restore dependency cache
+        id: cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.provider.outputs.cache_path }}
+          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(format('**/{0}', steps.provider.outputs.build_file)) }}
+          restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Restore submodule cache
         if: hashFiles('.gitmodules') != ''
         uses: actions/cache@v4
@@ -307,13 +314,6 @@ jobs:
       - name: Init submodules
         if: hashFiles('.gitmodules') != ''
         run: git submodule update --init --depth=1
-      - name: Restore dependency cache
-        id: cache-restore
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ steps.provider.outputs.cache_path }}
-          key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-${{ hashFiles(format('**/{0}', steps.provider.outputs.build_file)) }}
-          restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
       - name: Prime Maven mirror cache
         if: needs.read-config.outputs.maven-mirror != '' && needs.read-config.outputs.mirror-prime != '' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         continue-on-error: true
