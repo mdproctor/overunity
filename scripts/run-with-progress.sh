@@ -432,7 +432,7 @@ run_with_healing() {
   fi
   TEST_FAILURE_PATTERN="$(type -t provider_test_failure_patterns >/dev/null 2>&1 && provider_test_failure_patterns || echo 'Tests run:.*Failures: [1-9]|Tests run:.*Errors: [1-9]')"
   if grep -qE "$TEST_FAILURE_PATTERN" "$LOGFILE" 2>/dev/null; then
-    if [ "${OVERUNITY_FLAKY_DETECTION:-}" = "True" ] && type -t provider_rerun_failed_tests_cmd >/dev/null 2>&1; then
+    if [ "${OVERUNITY_FLAKY_DETECTION:-}" = "true" ] && type -t provider_rerun_failed_tests_cmd >/dev/null 2>&1; then
       FAILED_TESTS_FILE="/tmp/failed-tests-${SAFE_PHASE_SLUG}.txt"
       extract_failed_tests "$LOGFILE" "$FAILED_TESTS_FILE"
       if [ -s "$FAILED_TESTS_FILE" ]; then
@@ -445,7 +445,8 @@ run_with_healing() {
           FLAKY_NAMES=$(paste -sd, "$FAILED_TESTS_FILE")
           echo "[FAILURE_CLASS] flaky_test" >> "$LOGFILE"
           echo "[FLAKY_TESTS] $FLAKY_NAMES" >> "$LOGFILE"
-          echo "[HEAL_EVENT] {\"error_class\":\"flaky_test\",\"remedy\":\"rerun_failed_tests\",\"outcome\":\"success\",\"tests\":\"$FLAKY_NAMES\"}" >> "$LOGFILE"
+          FLAKY_ARRAY=$(python3 -c "import json,sys; print(json.dumps([l.strip() for l in open('$FAILED_TESTS_FILE') if l.strip()]))")
+          echo "[HEAL_EVENT] {\"error_class\":\"flaky_test\",\"remedy\":\"rerun_failed_tests\",\"outcome\":\"success\",\"tests\":$FLAKY_ARRAY}" >> "$LOGFILE"
           echo "::notice::[$PHASE] Flaky tests detected — rerun passed ($FLAKY_NAMES)"
           EXIT_CODE=0
           return 0

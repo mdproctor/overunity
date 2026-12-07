@@ -141,7 +141,7 @@ provider_rerun_failed_tests_cmd() {
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     local escaped
-    escaped=$(printf '%s' "$line" | sed 's/[.[\(*+?{|^$\\]/\\&/g')
+    escaped=$(printf '%s' "$line" | sed 's/[.[\(*+?{|^$)\\]/\\&/g')
     if [ -z "$pattern" ]; then
       pattern="$escaped"
     else

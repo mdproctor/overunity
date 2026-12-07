@@ -72,6 +72,12 @@ def assemble(progress_data, finished_time, cancelled=False):
         tests_failed = p.get('tests_failed', 0)
         tests_flaky = p.get('tests_flaky', 0)
         tests_skipped = p.get('tests_skipped', 0)
+
+        fc = p.get('failure_class', '')
+        if fc == 'flaky_test':
+            tests_flaky = tests_failed
+            tests_failed = 0
+
         total_tests += tests_run
         total_failed += tests_failed
         total_flaky += tests_flaky
@@ -84,7 +90,6 @@ def assemble(progress_data, finished_time, cancelled=False):
         if test_time is not None:
             total_test_time += test_time
 
-        fc = p.get('failure_class', '')
         if fc:
             failure_classes[fc] = failure_classes.get(fc, 0) + 1
 
@@ -95,10 +100,6 @@ def assemble(progress_data, finished_time, cancelled=False):
         failed_tests = [e['test'] for e in test_errors if isinstance(e, dict) and 'test' in e]
         flaky_count = tests_flaky
         flaky_tests_list = failed_tests[:flaky_count] if flaky_count > 0 else []
-
-        if fc == 'flaky_test':
-            tests_flaky = tests_failed
-            tests_failed = 0
         otel_task_type = 'test' if (fc == 'test_failure' or fc == 'flaky_test' or tests_flaky > 0 or (tests_run > 0 and tests_failed > 0)) else 'build'
         if fc:
             otel_task_result = OTEL_RESULT_MAP.get(fc, 'failure')

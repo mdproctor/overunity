@@ -6696,7 +6696,7 @@ def _():
             [sys.executable, READ_CONFIG, '--config', f.name, '--json'],
             capture_output=True, text=True)
         config = json.loads(result.stdout)
-        assert config.get('flaky-detection') == 'False', f"Expected 'False', got {config.get('flaky-detection')}"
+        assert config.get('flaky-detection') == 'false', f"Expected 'false', got {config.get('flaky-detection')}"
     os.unlink(f.name)
 
 @test('read-config: flaky-detection=true propagates')
@@ -6708,7 +6708,7 @@ def _():
             [sys.executable, READ_CONFIG, '--config', f.name, '--json'],
             capture_output=True, text=True)
         config = json.loads(result.stdout)
-        assert config.get('flaky-detection') == 'True', f"Expected 'True', got {config.get('flaky-detection')}"
+        assert config.get('flaky-detection') == 'true', f"Expected 'true', got {config.get('flaky-detection')}"
     os.unlink(f.name)
 
 
