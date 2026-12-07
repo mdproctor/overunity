@@ -129,9 +129,6 @@ def add_offline_profile(content):
         return content
     content = _insert_into_section(content, 'profiles', OFFLINE_PROFILE_TEMPLATE)
     content = _insert_into_section(content, 'activeProfiles', OFFLINE_ACTIVE)
-    content = content.replace('<offline>false</offline>', '<offline>true</offline>', 1)
-    if '<offline>' not in content:
-        content = content.replace('</settings>', '  <offline>true</offline>\n</settings>', 1)
     return content
 
 
