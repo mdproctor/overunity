@@ -16,6 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install --user pyyaml
+      - run: bash <(curl -s https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+        shell: bash
+      - run: echo "$PWD" >> "$GITHUB_PATH"
       - run: python3 tests/test-ci-scripts.py
       - run: python3 tests/tck/test_storage.py
       - run: python3 tests/tck/test_dashboard.py

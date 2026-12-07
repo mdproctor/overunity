@@ -8,6 +8,7 @@ Runs in CI as part of the infrastructure tests job.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -5966,6 +5967,8 @@ def _():
 
 @test('expressions: actionlint passes on reactor.yml')
 def _():
+    if not shutil.which('actionlint'):
+        return  # skip when actionlint not installed
     result = subprocess.run(
         ['actionlint', os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')],
         capture_output=True, text=True, timeout=30)
@@ -5980,6 +5983,8 @@ def _():
 
 @test('expressions: actionlint passes on build-level.yml')
 def _():
+    if not shutil.which('actionlint'):
+        return  # skip when actionlint not installed
     bl_path = os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')
     if not os.path.exists(bl_path):
         return
