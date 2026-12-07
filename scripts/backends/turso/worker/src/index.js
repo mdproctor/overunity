@@ -225,6 +225,26 @@ async function handleQueryHealStats(url, env) {
     });
   }
 
+  const dailyResult = await tursoQuery(env, {
+    sql: `SELECT he.error_class, SUBSTR(b.started, 1, 10) as date, COUNT(*) as total, SUM(CASE WHEN he.remedy_succeeded = 1 THEN 1 ELSE 0 END) as repaired FROM heal_events he JOIN builds b ON he.run_id = b.run_id WHERE he.remedy_attempted = 1 AND b.started >= ? GROUP BY he.error_class, SUBSTR(b.started, 1, 10) ORDER BY he.error_class, date`,
+    args: [since],
+  });
+
+  const dailyMap = {};
+  for (const row of dailyResult) {
+    if (!dailyMap[row.error_class]) dailyMap[row.error_class] = [];
+    dailyMap[row.error_class].push({
+      date: row.date,
+      total: row.total,
+      repaired: row.repaired,
+      repair_rate: row.total > 0 ? Math.round((row.repaired / row.total) * 1000) / 1000 : 0,
+    });
+  }
+
+  for (const r of results) {
+    r.daily = dailyMap[r.error_class] || [];
+  }
+
   return jsonResponse(results);
 }
 

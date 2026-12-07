@@ -2088,6 +2088,17 @@ def _():
     assert not missing, f'remedy classes missing from ESCALATION_SUGGESTIONS: {missing}'
 
 
+@test('heal-stats: Worker heal-stats handler includes daily series query')
+def _():
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'turso', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        content = f.read()
+    assert 'dailyMap' in content, \
+        'handleQueryHealStats should build a dailyMap for per-class daily series'
+    assert "SUBSTR(b.started, 1, 10)" in content, \
+        'daily series query should extract date from builds.started'
+
+
 # ── Error class detection tests ───────────────────────────────────
 
 def pattern_matches(pattern, text):

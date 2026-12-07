@@ -136,13 +136,20 @@ Optional query parameters (passed through to the Worker):
 [{"error_class": "corrupt_jar", "total": 12, "repaired": 11,
   "repair_rate": 0.917, "retry_success": 10,
   "retry_success_rate": 0.909,
-  "consecutive_failures": 0, "warning": null},
+  "consecutive_failures": 0, "warning": null,
+  "daily": [
+    {"date": "2026-12-01", "total": 3, "repaired": 3, "repair_rate": 1.0},
+    {"date": "2026-12-04", "total": 2, "repaired": 1, "repair_rate": 0.5}
+  ]},
  {"error_class": "network", "total": 8, "repaired": 4,
   "repair_rate": 0.5, "retry_success": 3,
   "retry_success_rate": 0.375,
   "consecutive_failures": 4,
   "warning": {"trigger": "rate",
-    "suggestion": "Check GitHub Actions runner connectivity"}}]
+    "suggestion": "Check GitHub Actions runner connectivity"},
+  "daily": [
+    {"date": "2026-12-03", "total": 4, "repaired": 2, "repair_rate": 0.5}
+  ]}]
 ```
 
 `repair_rate` = `repaired / total`. `retry_success_rate` =
@@ -151,6 +158,9 @@ in-window failures after the most recent in-window success.
 `warning` is non-null when `repair_rate < threshold` (trigger:
 `rate`) or `consecutive_failures >= consec` (trigger: `consecutive`).
 `suggestion` is an escalation action from the Worker's static map.
+`daily` is a per-class array of `{date, total, repaired, repair_rate}`
+entries for each day that had heal events for that class within the
+window. Days with no events are omitted. Empty array if no events.
 
 ### `storage_query_health_score(window_days, weights_json)`
 
