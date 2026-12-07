@@ -124,13 +124,14 @@ def add_artifact_store(content, store_url):
     return content
 
 
-def add_offline_profile(content, block=False):
+def add_offline_profile(content):
     if 'overunity-offline' in content:
         return content
     content = _insert_into_section(content, 'profiles', OFFLINE_PROFILE_TEMPLATE)
     content = _insert_into_section(content, 'activeProfiles', OFFLINE_ACTIVE)
-    if block and 'block-external' not in content:
-        content = _insert_into_section(content, 'mirrors', BLOCKED_MIRROR)
+    content = content.replace('<offline>false</offline>', '<offline>true</offline>', 1)
+    if '<offline>' not in content:
+        content = content.replace('</settings>', '  <offline>true</offline>\n</settings>', 1)
     return content
 
 
@@ -144,7 +145,7 @@ def configure(settings_path, mirror_url=None, mirror_id='overunity-mirror',
     if proxy_url:
         content = add_artifact_store(content, proxy_url)
     if offline:
-        content = add_offline_profile(content, block=False)
+        content = add_offline_profile(content)
     path.write_text(content)
 
 
