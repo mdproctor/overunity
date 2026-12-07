@@ -186,6 +186,20 @@ a:hover { text-decoration: underline; }
 .health-nodata { color: var(--muted); text-align: center; padding: 12px; font-size: 11px; }
 @media(max-width:600px){ .health-gauge { flex-direction: column; gap: 12px; } }
 
+.dora-card { display: none; }
+.dora-toggle { float: right; font-size: 10px; }
+.dora-toggle button { background: none; border: 1px solid var(--border); color: var(--muted); padding: 2px 8px; border-radius: 4px; cursor: pointer; font-size: 10px; font-family: inherit; }
+.dora-toggle button.active { background: var(--surface2); color: var(--text); border-color: var(--text); }
+.dora-metrics { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; }
+.dora-tile { flex: 1; min-width: 100px; text-align: center; }
+.dora-value { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.dora-delta { font-size: 11px; margin: 2px 0; }
+.dora-delta .up { color: var(--green); }
+.dora-delta .down { color: var(--red); }
+.dora-delta .neutral { color: var(--muted); }
+.dora-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
+.dora-sparkline { margin: 4px auto; display: block; }
+
 .history-item { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 3px; overflow: hidden; }
 .history-summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; font-size: 11px; transition: background 0.1s; flex-wrap: wrap; }
 .history-summary:hover { background: rgba(255,255,255,0.02); }
@@ -314,6 +328,11 @@ a:hover { text-decoration: underline; }
 <div id="health-gauge-card" class="card" style="display:none">
   <h2>CI Health</h2>
   <div id="health-gauge"></div>
+</div>
+
+<div id="dora-card" class="card dora-card">
+  <h2>DORA Metrics <span class="dora-toggle"><button id="dora-7d" class="active">7d</button> <button id="dora-30d">30d</button></span></h2>
+  <div id="dora-content"></div>
 </div>
 
 <div id="current-section"></div>
@@ -1192,6 +1211,84 @@ function renderHealthGauge(data) {
   }
 }
 
+// ── DORA Metrics ────────────────────────────────────────────────
+let doraWindow = 7;
+
+function renderDoraCard(data) {
+  const card = document.getElementById('dora-card');
+  const el = document.getElementById('dora-content');
+  if (!data || (!data.current && !data.previous)) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  const c = data.current || {};
+  const p = data.previous || {};
+
+  function fmtDuration(s) {
+    if (s == null) return '—';
+    if (s >= 3600) return Math.floor(s/3600) + 'h ' + Math.round((s%3600)/60) + 'm';
+    return Math.round(s/60) + 'm';
+  }
+
+  function fmtDelta(curr, prev, inverted) {
+    if (curr == null || prev == null || prev === 0) return '<span class="neutral">—</span>';
+    const pct = Math.round(((curr - prev) / Math.abs(prev)) * 100);
+    const improved = inverted ? pct < 0 : pct > 0;
+    const cls = pct === 0 ? 'neutral' : improved ? 'up' : 'down';
+    const arrow = pct > 0 ? '▲' : pct < 0 ? '▼' : '→';
+    return '<span class="' + cls + '">' + arrow + ' ' + Math.abs(pct) + '%</span>';
+  }
+
+  const tiles = [
+    { label: 'Frequency', value: c.build_frequency != null ? c.build_frequency + '/day' : '—',
+      delta: fmtDelta(c.build_frequency, p.build_frequency, false),
+      sparkKey: 'builds', sparkColor: 'var(--blue)' },
+    { label: 'Lead Time', value: fmtDuration(c.lead_time_s),
+      delta: fmtDelta(c.lead_time_s, p.lead_time_s, true),
+      sparkKey: 'avg_duration_s', sparkColor: 'var(--purple)' },
+    { label: 'Fail Rate', value: c.failure_rate != null ? Math.round(c.failure_rate * 100) + '%' : '—',
+      delta: fmtDelta(c.failure_rate, p.failure_rate, true),
+      sparkKey: 'failures', sparkColor: 'var(--red)' },
+    { label: 'MTTR', value: fmtDuration(c.mttr_s),
+      delta: fmtDelta(c.mttr_s, p.mttr_s, true),
+      sparkKey: null, sparkColor: 'var(--yellow)' },
+  ];
+
+  el.innerHTML = '<div class="dora-metrics">' + tiles.map((t, i) =>
+    '<div class="dora-tile">' +
+      '<div class="dora-value">' + t.value + '</div>' +
+      '<div class="dora-delta">' + t.delta + '</div>' +
+      (t.sparkKey ? '<canvas class="dora-sparkline" data-idx="' + i + '" width="60" height="16"></canvas>' : '<div style="height:16px"></div>') +
+      '<div class="dora-label">' + t.label + '</div>' +
+    '</div>'
+  ).join('') + '</div>';
+
+  if (data.daily && data.daily.length >= 2) {
+    el.querySelectorAll('.dora-sparkline').forEach(canvas => {
+      const idx = parseInt(canvas.dataset.idx);
+      const key = tiles[idx].sparkKey;
+      if (key) {
+        const values = data.daily.map(d => d[key] || 0);
+        drawSparkline(canvas, values, tiles[idx].sparkColor);
+      }
+    });
+  }
+}
+
+document.getElementById('dora-7d').onclick = function() {
+  doraWindow = 7;
+  this.classList.add('active');
+  document.getElementById('dora-30d').classList.remove('active');
+  renderDoraCard(window._dora7);
+};
+document.getElementById('dora-30d').onclick = function() {
+  doraWindow = 30;
+  this.classList.add('active');
+  document.getElementById('dora-7d').classList.remove('active');
+  renderDoraCard(window._dora30);
+};
+
 // ── Render stats + charts + history (unchanged logic) ─────────────
 function renderStats(hist){
   const el=document.getElementById('stats');if(!hist?.length){el.innerHTML='';return;}
@@ -1343,11 +1440,13 @@ function toggleHist(i){
 // ── Refresh ───────────────────────────────────────────────────────
 async function refresh(){
   try{
-    const [r, evResp, healResp, healthResp] = await Promise.all([
+    const [r, evResp, healResp, healthResp, dora7Resp, dora30Resp] = await Promise.all([
       timedFetch(WORKER_URL+'/progress'),
       timedFetch(WORKER_URL+'/events?since='+lastEventTs+'&filter=*').catch(()=>null),
       timedFetch(WORKER_URL+'/storage/heal-stats?window_days=30').catch(()=>null),
-      timedFetch(WORKER_URL+'/storage/health-score?window_days='+healthWindow).catch(()=>null)
+      timedFetch(WORKER_URL+'/storage/health-score?window_days='+healthWindow).catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/dora-metrics?window_days=7').catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/dora-metrics?window_days=30').catch(()=>null)
     ]);
     if(!r.ok)throw new Error('HTTP '+r.status);
     const data=await r.json();
@@ -1363,7 +1462,13 @@ async function refresh(){
     if (healResp && healResp.ok) { try { healData = await healResp.json(); } catch(e) {} }
     let healthData = null;
     if (healthResp && healthResp.ok) { try { healthData = await healthResp.json(); } catch(e) {} }
+    let dora7Data = null, dora30Data = null;
+    if (dora7Resp && dora7Resp.ok) { try { dora7Data = await dora7Resp.json(); } catch(e) {} }
+    if (dora30Resp && dora30Resp.ok) { try { dora30Data = await dora30Resp.json(); } catch(e) {} }
+    window._dora7 = dora7Data;
+    window._dora30 = dora30Data;
     renderHealthGauge(healthData);
+    renderDoraCard(doraWindow === 30 ? dora30Data : dora7Data);
     renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderStats(data.history);renderCharts(data.history);renderHistory(data.history);
     openHist.forEach(i=>{const d=document.getElementById('hd-'+i),a=document.getElementById('hx-'+i);if(d){d.classList.add('open');a?.classList.add('open');const h=(window._orderedHistory||data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}});
     openPinnedBuild();
