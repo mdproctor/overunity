@@ -117,6 +117,7 @@ def resolve_config(raw):
         'OVERUNITY_COUNTER_URL': counter.get('url', ''),
         'OVERUNITY_COUNTER_TOKEN_SECRET': counter.get('token-secret', ''),
         'OVERUNITY_SUBMODULE_DEPTH': str(build.get('submodule-depth', 50)),
+        'flaky-detection': str(build.get('flaky-detection', False)),
         'OVERUNITY_PHASE_DEBOUNCE': str(dashboard.get('debounce', '')),
         'OVERUNITY_HEALTH_WINDOW': str(health.get('window', 7)),
         'OVERUNITY_HEALTH_WEIGHTS': json.dumps(health.get('weights', {

@@ -198,6 +198,9 @@ for repo in $REPOS; do
     PHASE_NAME="$NAME"
   fi
 
+  export OVERUNITY_REPO="$repo"
+  export OVERUNITY_BUILD_FILE="$BF"
+
   if [ "$TEST_ONLY" = "true" ]; then
     BUILD_CMD=$(provider_test_cmd "$repo" "$BF")
     SKIP_FLAG=""

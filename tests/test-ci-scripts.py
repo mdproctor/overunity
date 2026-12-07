@@ -6605,6 +6605,33 @@ def _():
                 f'{name}/provider.sh missing provider_check_base_cached'
 
 
+# ── Flaky detection config tests ──────────────────────────────────
+
+@test('read-config: flaky-detection defaults to False')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven'}}, f)
+        f.flush()
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('flaky-detection') == 'False', f"Expected 'False', got {config.get('flaky-detection')}"
+    os.unlink(f.name)
+
+@test('read-config: flaky-detection=true propagates')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven', 'flaky-detection': True}}, f)
+        f.flush()
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', f.name, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('flaky-detection') == 'True', f"Expected 'True', got {config.get('flaky-detection')}"
+    os.unlink(f.name)
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
