@@ -165,12 +165,51 @@ async function handleQueryFlakyTests(url, env) {
   const since = new Date(Date.now() - windowDays * 86400000).toISOString();
   await ensureTables(env);
 
-  const result = await tursoQuery(env, {
-    sql: `SELECT test_name, test_class, flake_count, last_seen, CAST(flake_count AS REAL) / (SELECT COUNT(DISTINCT run_id) FROM builds WHERE started >= ?) as flake_rate FROM flaky_tests WHERE last_seen >= ? ORDER BY flake_count DESC LIMIT 50`,
+  const flakyResult = await tursoQuery(env, {
+    sql: `SELECT ft.test_name, ft.test_class, ft.flake_count, ft.last_seen, COUNT(DISTINCT tr.run_id) as appearances FROM flaky_tests ft LEFT JOIN test_results tr ON ft.test_name = tr.test_name AND tr.run_id IN (SELECT run_id FROM builds WHERE started >= ?) WHERE ft.last_seen >= ? GROUP BY ft.test_name ORDER BY ft.flake_count DESC LIMIT 50`,
     args: [since, since],
   });
 
-  return jsonResponse(result);
+  if (!flakyResult.length) {
+    return jsonResponse([]);
+  }
+
+  const testNames = flakyResult.map(r => r.test_name);
+  const placeholders = testNames.map(() => '?').join(',');
+  const historyResult = await tursoQuery(env, {
+    sql: `SELECT tr.test_name, b.run_id, b.started, tr.is_flaky FROM test_results tr JOIN builds b ON tr.run_id = b.run_id WHERE tr.test_name IN (${placeholders}) AND b.started >= ? ORDER BY b.started ASC`,
+    args: [...testNames, since],
+  });
+
+  const historyByTest = {};
+  for (const row of historyResult) {
+    if (!historyByTest[row.test_name]) historyByTest[row.test_name] = [];
+    historyByTest[row.test_name].push(row.is_flaky ? 1 : 0);
+  }
+
+  const enriched = flakyResult.map(ft => {
+    const appearances = ft.appearances || 0;
+    const flakeRate = appearances > 0
+      ? Math.round((ft.flake_count / appearances) * 1000) / 1000
+      : ft.flake_count;
+    const flakiness_score = Math.round(flakeRate * appearances * 10) / 10;
+    const history = (historyByTest[ft.test_name] || []).slice(-20);
+
+    return {
+      test_name: ft.test_name,
+      test_class: ft.test_class,
+      flake_count: ft.flake_count,
+      appearances,
+      flake_rate: flakeRate,
+      flakiness_score,
+      last_seen: ft.last_seen,
+      quarantine: flakeRate > 0.20,
+      history,
+    };
+  });
+
+  enriched.sort((a, b) => b.flakiness_score - a.flakiness_score);
+  return jsonResponse(enriched);
 }
 
 const ESCALATION_SUGGESTIONS = {

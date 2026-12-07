@@ -114,15 +114,23 @@ Returns newest-first.
 
 ### `storage_query_flaky_tests(window_days)`
 
-Returns flaky tests from the materialized `flaky_tests` table, ranked by
-flake count descending. `flake_rate` is computed at query time as
-`flake_count / count(distinct builds in window)`.
+Returns flaky tests with cross-build scoring, ranked by engineering cost
+(flakiness_score = flake_rate × appearances). `flake_rate` is computed
+from actual test appearances in `test_results`, not total distinct builds.
 
 ```json
 [{"test_name": "com.example.FooTest.testBar", "test_class": "com.example.FooTest",
-  "flake_count": 5, "last_seen": "2026-11-29T14:00:00Z",
-  "flake_rate": 0.15}]
+  "flake_count": 8, "appearances": 45, "flake_rate": 0.178,
+  "flakiness_score": 8.0, "last_seen": "2026-12-06T14:00:00Z",
+  "quarantine": true,
+  "history": [0, 0, 1, 0, 0, 1, 0, 1, 0, 0]}]
 ```
+
+- `appearances` — builds where this test appeared (from `test_results`)
+- `flake_rate` — `flake_count / appearances`
+- `flakiness_score` — `flake_rate × appearances` (ranking metric)
+- `quarantine` — `true` if `flake_rate > 0.20`
+- `history` — array of 0/1 for last 20 builds (0=passed, 1=flaky)
 
 ### `storage_query_heal_stats(window_days)`
 

@@ -7320,6 +7320,112 @@ def _():
     assert daily['2026-12-07']['failures'] == 1
 
 
+# ── Flaky test tracker tests ─────────────────────────────────────
+
+def compute_flaky_tracker(flaky_tests, test_results, builds, window_days):
+    build_ids = [b['run_id'] for b in builds]
+    results = []
+    for ft in flaky_tests:
+        appearances = sum(1 for tr in test_results
+                         if tr['test_name'] == ft['test_name']
+                         and tr['run_id'] in build_ids)
+        flake_rate = ft['flake_count'] / max(appearances, 1)
+        flakiness_score = round(flake_rate * appearances, 1)
+
+        history = []
+        for b in builds[-20:]:
+            matching = [tr for tr in test_results
+                       if tr['test_name'] == ft['test_name']
+                       and tr['run_id'] == b['run_id']]
+            if matching:
+                history.append(1 if matching[0]['is_flaky'] else 0)
+            else:
+                history.append(0)
+
+        results.append({
+            'test_name': ft['test_name'],
+            'test_class': ft['test_class'],
+            'flake_count': ft['flake_count'],
+            'appearances': appearances,
+            'flake_rate': round(flake_rate, 3),
+            'flakiness_score': flakiness_score,
+            'last_seen': ft['last_seen'],
+            'quarantine': flake_rate > 0.20,
+            'history': history,
+        })
+    results.sort(key=lambda r: r['flakiness_score'], reverse=True)
+    return results
+
+
+@test('flaky-tracker: flakiness score ranks by rate × appearances')
+def _():
+    flaky = [
+        {'test_name': 'HighFreq', 'test_class': 'C', 'flake_count': 5, 'last_seen': '2026-12-07'},
+        {'test_name': 'LowFreq', 'test_class': 'C', 'flake_count': 2, 'last_seen': '2026-12-07'},
+    ]
+    builds = [{'run_id': i, 'started': f'2026-12-0{i}T10:00:00Z'} for i in range(1, 8)]
+    test_results_data = []
+    for b in builds:
+        test_results_data.append({'run_id': b['run_id'], 'test_name': 'HighFreq', 'is_flaky': 0})
+        test_results_data.append({'run_id': b['run_id'], 'test_name': 'LowFreq', 'is_flaky': 0})
+    result = compute_flaky_tracker(flaky, test_results_data, builds, 7)
+    assert result[0]['test_name'] == 'HighFreq', f"Expected HighFreq first, got {result[0]['test_name']}"
+    assert result[0]['flakiness_score'] > result[1]['flakiness_score']
+
+
+@test('flaky-tracker: quarantine flag at >20% flake rate')
+def _():
+    flaky = [
+        {'test_name': 'Flaky', 'test_class': 'C', 'flake_count': 3, 'last_seen': '2026-12-07'},
+        {'test_name': 'Stable', 'test_class': 'C', 'flake_count': 1, 'last_seen': '2026-12-07'},
+    ]
+    builds = [{'run_id': i, 'started': f'2026-12-0{i}T10:00:00Z'} for i in range(1, 8)]
+    test_results_data = []
+    for b in builds:
+        test_results_data.append({'run_id': b['run_id'], 'test_name': 'Flaky', 'is_flaky': 0})
+        test_results_data.append({'run_id': b['run_id'], 'test_name': 'Stable', 'is_flaky': 0})
+    result = compute_flaky_tracker(flaky, test_results_data, builds, 7)
+    flaky_entry = next(r for r in result if r['test_name'] == 'Flaky')
+    stable_entry = next(r for r in result if r['test_name'] == 'Stable')
+    assert flaky_entry['quarantine'] is True, f"Expected quarantine for 3/7={3/7:.1%}"
+    assert stable_entry['quarantine'] is False, f"Did not expect quarantine for 1/7={1/7:.1%}"
+
+
+@test('flaky-tracker: history array shows flake pattern')
+def _():
+    flaky = [{'test_name': 'T1', 'test_class': 'C', 'flake_count': 2, 'last_seen': '2026-12-07'}]
+    builds = [{'run_id': i, 'started': f'2026-12-0{i}T10:00:00Z'} for i in range(1, 6)]
+    test_results_data = [
+        {'run_id': 1, 'test_name': 'T1', 'is_flaky': 0},
+        {'run_id': 2, 'test_name': 'T1', 'is_flaky': 1},
+        {'run_id': 3, 'test_name': 'T1', 'is_flaky': 0},
+        {'run_id': 4, 'test_name': 'T1', 'is_flaky': 1},
+        {'run_id': 5, 'test_name': 'T1', 'is_flaky': 0},
+    ]
+    result = compute_flaky_tracker(flaky, test_results_data, builds, 7)
+    assert result[0]['history'] == [0, 1, 0, 1, 0], f"Expected [0,1,0,1,0], got {result[0]['history']}"
+
+
+@test('flaky-tracker: history capped at 20 entries')
+def _():
+    flaky = [{'test_name': 'T1', 'test_class': 'C', 'flake_count': 5, 'last_seen': '2026-12-07'}]
+    builds = [{'run_id': i, 'started': f'2026-11-{i:02d}T10:00:00Z'} for i in range(1, 31)]
+    test_results_data = [{'run_id': i, 'test_name': 'T1', 'is_flaky': i % 3 == 0} for i in range(1, 31)]
+    result = compute_flaky_tracker(flaky, test_results_data, builds, 30)
+    assert len(result[0]['history']) == 20, f"Expected 20, got {len(result[0]['history'])}"
+
+
+@test('flaky-tracker: test with no appearances gets score 0')
+def _():
+    flaky = [{'test_name': 'Ghost', 'test_class': 'C', 'flake_count': 3, 'last_seen': '2026-12-07'}]
+    builds = [{'run_id': 1, 'started': '2026-12-07T10:00:00Z'}]
+    test_results_data = []
+    result = compute_flaky_tracker(flaky, test_results_data, builds, 7)
+    assert result[0]['appearances'] == 0
+    assert result[0]['flake_rate'] == 3.0
+    assert result[0]['history'] == [0]
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
