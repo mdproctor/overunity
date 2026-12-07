@@ -6862,6 +6862,60 @@ def _():
 
 # ── Test timing ──────────────────────────────────────────────────
 
+@test('compute-matrices: per-level test-timing generates test_matrices')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', PIPELINE_PATH,
+         '--build-mode', 'compile', '--test-timing', 'per-level'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    outputs = {}
+    for line in result.stdout.strip().split('\n'):
+        if '=' in line:
+            k, v = line.split('=', 1)
+            outputs[k] = v
+    test_matrices = json.loads(outputs.get('test_matrices', '{}'))
+    assert len(test_matrices) > 0, f'per-level should produce test matrices, got empty'
+    for key, matrix in test_matrices.items():
+        assert key.startswith('t_'), f'test matrix key should start with t_, got {key}'
+        for entry in matrix.get('include', []):
+            assert entry.get('test_only') == 'true', f'test entry missing test_only: {entry}'
+
+@test('compute-matrices: skip test-timing produces empty test_matrices')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', PIPELINE_PATH,
+         '--build-mode', 'compile', '--test-timing', 'skip'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    outputs = {}
+    for line in result.stdout.strip().split('\n'):
+        if '=' in line:
+            k, v = line.split('=', 1)
+            outputs[k] = v
+    test_matrices = json.loads(outputs.get('test_matrices', '{}'))
+    assert test_matrices == {}, f'skip should produce empty test_matrices, got: {list(test_matrices.keys())}'
+
+@test('compute-matrices: per-level test matrices mirror compile levels')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', PIPELINE_PATH,
+         '--build-mode', 'compile', '--test-timing', 'per-level'],
+        capture_output=True, text=True, timeout=10)
+    outputs = {}
+    for line in result.stdout.strip().split('\n'):
+        if '=' in line:
+            k, v = line.split('=', 1)
+            outputs[k] = v
+    matrices = json.loads(outputs.get('matrices', '{}'))
+    test_matrices = json.loads(outputs.get('test_matrices', '{}'))
+    for level_key in matrices:
+        test_key = 't_' + level_key
+        if test_key in test_matrices:
+            compile_repos = {e.get('repos') for e in matrices[level_key].get('include', [])}
+            test_repos = {e.get('repos') for e in test_matrices[test_key].get('include', [])}
+            assert test_repos == compile_repos, f'{test_key} repos {test_repos} != compile {compile_repos}'
+
 @test('read-config: test-timing defaults to skip')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:

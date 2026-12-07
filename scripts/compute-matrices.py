@@ -314,6 +314,8 @@ def main():
                         help='Display name for single-repo mode (replaces . in matrix name)')
     parser.add_argument('--custom-build-file', default='',
                         help='Custom build file path from overunity.yaml (single-repo mode)')
+    parser.add_argument('--test-timing', default='skip',
+                        help='Test timing mode (per-level/after-pipeline/skip)')
     args = parser.parse_args()
 
     pipeline = load_pipeline(args.pipeline)
@@ -361,8 +363,9 @@ def main():
                 matrix['include'] = [e for e in matrix['include']
                                      if any(r in resume_repos for r in e['repos'].split())]
 
-            # Inject test slices from previous level
-            if key in test_slices:
+            # Inject test slices from previous level (not in per-level mode —
+            # per-level generates separate test matrices instead)
+            if key in test_slices and args.test_timing != 'per-level':
                 matrix.setdefault('include', []).extend(test_slices[key])
 
             matrices[key] = matrix
@@ -383,9 +386,25 @@ def main():
             for entry in matrix.get('include', []):
                 entry['test_only'] = 'true'
 
+    test_matrices = {}
+    if args.test_timing == 'per-level' and args.build_mode in ('compile', 'full'):
+        for level in pipeline.get('levels', []):
+            level_id = level['id']
+            key = 't_' + level_id.lower()
+            matrix = build_matrix(level, repo_name=args.repo_name)
+            for entry in matrix.get('include', []):
+                entry['test_only'] = 'true'
+                entry.pop('skip_tests', None)
+            src_key = level_id.lower()
+            if src_key in test_slices:
+                matrix.setdefault('include', []).extend(test_slices[src_key])
+            if matrix.get('include'):
+                test_matrices[key] = matrix
+
     outputs = {
         'matrices': json.dumps(matrices),
         'timeouts': json.dumps(timeouts),
+        'test_matrices': json.dumps(test_matrices),
     }
 
     if args.preview:
