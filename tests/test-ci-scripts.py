@@ -6732,6 +6732,49 @@ def _():
     os.unlink(f.name)
 
 
+@test('read-config: healing defaults when section absent')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        f.write('org: testorg\nbuild:\n  provider: maven\n')
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, result.stderr
+        config = json.loads(result.stdout)
+        assert config['OVERUNITY_HEAL_BUILD_WARNINGS'] == 'false', \
+            f'expected false, got {config.get("OVERUNITY_HEAL_BUILD_WARNINGS")}'
+        assert config['OVERUNITY_HEAL_WARN_THRESHOLD'] == '0.7', \
+            f'expected 0.7, got {config.get("OVERUNITY_HEAL_WARN_THRESHOLD")}'
+        assert config['OVERUNITY_HEAL_CONSEC_FAILURES'] == '3', \
+            f'expected 3, got {config.get("OVERUNITY_HEAL_CONSEC_FAILURES")}'
+    finally:
+        os.unlink(path)
+
+@test('read-config: healing config parsed')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        f.write('org: testorg\nbuild:\n  provider: maven\nhealing:\n  build-time-warnings: true\n  warn-threshold: 0.5\n  consecutive-failures: 5\n')
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, result.stderr
+        config = json.loads(result.stdout)
+        assert config['OVERUNITY_HEAL_BUILD_WARNINGS'] == 'true', \
+            f'expected true, got {config.get("OVERUNITY_HEAL_BUILD_WARNINGS")}'
+        assert config['OVERUNITY_HEAL_WARN_THRESHOLD'] == '0.5', \
+            f'expected 0.5, got {config.get("OVERUNITY_HEAL_WARN_THRESHOLD")}'
+        assert config['OVERUNITY_HEAL_CONSEC_FAILURES'] == '5', \
+            f'expected 5, got {config.get("OVERUNITY_HEAL_CONSEC_FAILURES")}'
+    finally:
+        os.unlink(path)
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

@@ -66,6 +66,7 @@ def resolve_config(raw):
     storage = raw.get('storage', {})
     counter = raw.get('counter', {})
     health = raw.get('health', {})
+    healing = raw.get('healing', {})
 
     topology_id = raw.get('topology-id', '')
     org = raw.get('org', '')
@@ -127,6 +128,9 @@ def resolve_config(raw):
         'OVERUNITY_HEALTH_THRESHOLDS': json.dumps(health.get('thresholds', {
             'green': 80, 'yellow': 60
         })),
+        'OVERUNITY_HEAL_BUILD_WARNINGS': str(healing.get('build-time-warnings', False)).lower(),
+        'OVERUNITY_HEAL_WARN_THRESHOLD': str(healing.get('warn-threshold', 0.7)),
+        'OVERUNITY_HEAL_CONSEC_FAILURES': str(healing.get('consecutive-failures', 3)),
         'OVERUNITY_CASCADE': json.dumps(raw.get('cascade', [])),
         'OVERUNITY_PROPAGATION': raw.get('propagation', 'single'),
     }

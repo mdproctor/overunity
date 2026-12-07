@@ -85,6 +85,11 @@ jobs:
               f.write(f"OVERUNITY_PIPELINE={config.get('pipeline-path', '')}\n")
               f.write(f"OVERUNITY_DASHBOARD_BACKEND={config.get('dashboard-backend', '')}\n")
               f.write(f"OVERUNITY_EVENTS_BACKEND={config.get('events-backend') or 'none'}\n")
+              f.write(f"OVERUNITY_STORAGE_URL={config.get('storage-url', '')}\n")
+              f.write(f"OVERUNITY_HEAL_BUILD_WARNINGS={config.get('OVERUNITY_HEAL_BUILD_WARNINGS', 'false')}\n")
+              f.write(f"OVERUNITY_HEAL_WARN_THRESHOLD={config.get('OVERUNITY_HEAL_WARN_THRESHOLD', '0.7')}\n")
+              f.write(f"OVERUNITY_HEAL_CONSEC_FAILURES={config.get('OVERUNITY_HEAL_CONSEC_FAILURES', '3')}\n")
+              f.write(f"OVERUNITY_HEALTH_WINDOW={config.get('OVERUNITY_HEALTH_WINDOW', '7')}\n")
           PYEOF
       - uses: actions/checkout@v4
         with: { submodules: false }
