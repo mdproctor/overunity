@@ -350,7 +350,7 @@ a:hover { text-decoration: underline; }
 </div>
 
 <script>
-const WORKER_URL=window.location.origin;
+const WORKER_URL=new URLSearchParams(location.search).get('worker')||window.location.origin;
 const POLL_MS=30000;
 function esc(s){return s==null?'':String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function fmt(s){if(!s&&s!==0)return'—';if(s<60)return s+'s';const m=Math.floor(s/60),r=s%60;if(m<60)return r>0?m+'m'+r+'s':m+'m';return Math.floor(m/60)+'h'+(m%60)+'m';}

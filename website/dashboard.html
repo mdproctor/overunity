@@ -132,7 +132,7 @@ h1 { font-size: 18px; font-weight: 700; }
 
 <script>
 (async function() {
-  const dashboardUrl = location.origin;
+  const dashboardUrl = new URLSearchParams(location.search).get('worker') || location.origin;
 
   function parseHash() {
     var params = {};
