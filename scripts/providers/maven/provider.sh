@@ -31,7 +31,7 @@ provider_skip_tests_flag() {
 }
 
 provider_cache_paths() {
-  echo "$HOME/.m2/repository"
+  echo "~/.m2/repository"
 }
 
 provider_cache_key_files() {
