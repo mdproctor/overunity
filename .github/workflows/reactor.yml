@@ -198,6 +198,11 @@ jobs:
       submodule-depth: ${{ steps.config.outputs.OVERUNITY_SUBMODULE_DEPTH }}
       flaky-detection: ${{ steps.config.outputs.flaky-detection }}
       test-timing: ${{ steps.config.outputs.test-timing }}
+      cache-provider: ${{ steps.config.outputs.OVERUNITY_CACHE_PROVIDER }}
+      runner-size: ${{ steps.config.outputs.OVERUNITY_RUNNER_SIZE }}
+      self-hosted: ${{ steps.config.outputs.OVERUNITY_SELF_HOSTED }}
+      runner-labels: ${{ steps.config.outputs.OVERUNITY_RUNNER_LABELS }}
+      runs-on: ${{ steps.config.outputs.OVERUNITY_RUNS_ON }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -256,8 +261,8 @@ jobs:
   warm-cache:
     name: "Warm dependency cache"
     needs: [read-config, gate]
-    if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.build_mode != 'dry' && inputs.build_mode != 'test' }}
-    runs-on: ubuntu-latest
+    if: ${{ !failure() && !cancelled() && inputs.resume_from == '' && inputs.build_mode != 'dry' && inputs.build_mode != 'test' && needs.read-config.outputs.self-hosted != 'true' }}
+    runs-on: ${{ needs.read-config.outputs.runs-on || 'ubuntu-latest' }}
     timeout-minutes: 35
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -602,7 +607,7 @@ jobs:
     name: "Prepare + base build"
     needs: [read-config, gate, warm-cache]
     if: ${{ always() && !cancelled() && needs.gate.result == 'success' && inputs.resume_from == '' && inputs.build_mode != 'test' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.read-config.outputs.runs-on || 'ubuntu-latest' }}
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -772,6 +777,8 @@ jobs:
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   level2:
@@ -790,6 +797,8 @@ jobs:
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   level3:
@@ -808,6 +817,8 @@ jobs:
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   level4:
@@ -826,6 +837,8 @@ jobs:
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   level5:
@@ -844,6 +857,8 @@ jobs:
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   level6:
@@ -862,6 +877,8 @@ jobs:
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   level7:
@@ -880,6 +897,8 @@ jobs:
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   # ── Parallel test jobs ─────────────────────────────────────────
@@ -907,6 +926,8 @@ jobs:
       source_repository: ''
       build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   test-level2:
@@ -929,6 +950,8 @@ jobs:
       source_repository: ''
       build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   test-level3:
@@ -951,6 +974,8 @@ jobs:
       source_repository: ''
       build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   test-level4:
@@ -973,6 +998,8 @@ jobs:
       source_repository: ''
       build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   test-level5:
@@ -995,6 +1022,8 @@ jobs:
       source_repository: ''
       build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   test-level6:
@@ -1017,6 +1046,8 @@ jobs:
       source_repository: ''
       build_flags: ''
       single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
     secrets: inherit
 
   # Finalize — dashboard + pointer advance

@@ -47,6 +47,14 @@ on:
         description: "Single-repo mode flag"
         type: string
         default: 'false'
+      runs_on:
+        description: "Runner label (e.g. ubuntu-latest, ubuntu-latest-8-cores, or self-hosted labels)"
+        type: string
+        default: 'ubuntu-latest'
+      self_hosted:
+        description: "Skip cache restore/save for persistent runners"
+        type: string
+        default: 'false'
     secrets:
       DASHBOARD_TOKEN:
         required: false
@@ -58,7 +66,7 @@ on:
 jobs:
   build:
     name: "${{ inputs.level }}: ${{ matrix.name }}"
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs_on || 'ubuntu-latest' }}
     timeout-minutes: ${{ inputs.timeout }}
     strategy:
       fail-fast: false
@@ -128,14 +136,14 @@ jobs:
         shell: bash
         run: corepack enable
       - name: Restore build cache
-        if: inputs.build_mode != 'dry'
+        if: inputs.build_mode != 'dry' && inputs.self_hosted != 'true'
         uses: actions/cache@v5
         with:
           path: ${{ steps.config.outputs.cache-path }}
           key: deps-${{ runner.os }}-${{ steps.config.outputs.project-key }}-latest
           restore-keys: deps-${{ runner.os }}-${{ steps.config.outputs.project-key }}-
       - name: Restore extra cache
-        if: inputs.build_mode != 'dry' && steps.config.outputs.extra-cache-path != ''
+        if: inputs.build_mode != 'dry' && inputs.self_hosted != 'true' && steps.config.outputs.extra-cache-path != ''
         uses: actions/cache@v5
         with:
           path: ${{ steps.config.outputs.extra-cache-path }}

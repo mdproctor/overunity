@@ -6916,6 +6916,22 @@ def _():
             test_repos = {e.get('repos') for e in test_matrices[test_key].get('include', [])}
             assert test_repos == compile_repos, f'{test_key} repos {test_repos} != compile {compile_repos}'
 
+@test('reactor.yml: read-config outputs include runner config')
+def _():
+    jobs = workflow.get('jobs', {})
+    rc_outputs = jobs.get('read-config', {}).get('outputs', {})
+    for key in ['runs-on', 'self-hosted', 'cache-provider', 'runner-size']:
+        assert key in rc_outputs, f'{key} missing from read-config outputs'
+
+@test('reactor.yml: build-level.yml receives runs_on and self_hosted')
+def _():
+    jobs = workflow.get('jobs', {})
+    for n in range(1, 8):
+        job = jobs.get(f'level{n}', {})
+        with_block = job.get('with', {})
+        assert 'runs_on' in with_block, f'level{n} missing runs_on'
+        assert 'self_hosted' in with_block, f'level{n} missing self_hosted'
+
 @test('reactor.yml: test_timing input exists for workflow_call and workflow_dispatch')
 def _():
     # yaml.safe_load converts 'on:' key to boolean True

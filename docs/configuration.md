@@ -221,6 +221,26 @@ default project key for cache naming.
 Path to the pipeline topology file, relative to the repo root.
 See [pipeline-format.md](pipeline-format.md).
 
+### `runners`
+
+Runner infrastructure configuration. All settings are optional — defaults
+work on free GitHub-hosted runners with zero configuration.
+
+```yaml
+runners:
+  cache-provider: github          # github | namespace | depot | blacksmith
+  size: standard                  # standard | large-4 | large-8 | large-16
+  self-hosted: false              # persistent workspace, skip cache download
+  labels: [self-hosted, linux]    # custom runner labels (self-hosted only)
+```
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `cache-provider` | string | `github` | Cache backend. `github` = `actions/cache`, `namespace` = NVMe cache volumes (~1000 MB/s), `depot` = persistent NVMe SSD, `blacksmith` = sticky disks. |
+| `size` | string | `standard` | Runner size. `standard` = 2 vCPU, `large-4` = 4 vCPU, `large-8` = 8 vCPU, `large-16` = 16 vCPU. Maven parallelism (`-T 2C`) auto-scales with vCPUs. |
+| `self-hosted` | boolean | `false` | When true, skips cache restore/save (filesystem persists between runs) and skips the warm-cache job entirely. Use `labels` for runner selection. |
+| `labels` | list | `[]` | Custom runner labels for `runs-on` when `self-hosted: true`. |
+
 ### `dashboard`
 
 | Key | Type | Default | Description |
