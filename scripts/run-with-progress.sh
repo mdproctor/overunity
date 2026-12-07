@@ -142,6 +142,25 @@ if [ -n "${OVERUNITY_BUILD_PROVIDER:-}" ] && [ -f "$SCRIPTS_DIR/providers/$OVERU
   source "$SCRIPTS_DIR/providers/$OVERUNITY_BUILD_PROVIDER/provider.sh"
 fi
 
+SAFE_PHASE_SLUG=""
+extract_failed_tests() {
+  local logfile="$1"
+  local output_file="$2"
+  local stats_json
+  stats_json=$(provider_parse_stats "$logfile" 2>/dev/null || echo '{}')
+  python3 -c "
+import json, sys
+try:
+    stats = json.loads(sys.stdin.read())
+    failed = [t['test_name'] for t in stats.get('test_results', []) if t.get('status') == 'failed']
+    if failed:
+        with open('$output_file', 'w') as f:
+            f.write('\n'.join(failed) + '\n')
+except Exception:
+    pass
+" <<< "$stats_json"
+}
+
 DEFER_RESULT=false
 if [ "${1:-}" = "--defer-result" ]; then
   DEFER_RESULT=true
@@ -150,11 +169,13 @@ fi
 
 PHASE="$1"
 shift
-LOGFILE="/tmp/phase-$(echo "$PHASE" | tr ' :+/()' '------').log"
+SAFE_PHASE_SLUG="$(echo "$PHASE" | tr ' :+/()' '------')"
+LOGFILE="/tmp/phase-${SAFE_PHASE_SLUG}.log"
 
 # Ensure final update fires even if the script crashes
 cleanup() {
   local code=$?
+  rm -f "/tmp/failed-tests-${SAFE_PHASE_SLUG}.txt" "/tmp/rerun-${SAFE_PHASE_SLUG}.log"
   if [ -n "${DEBOUNCE_PID:-}" ]; then
     kill "$DEBOUNCE_PID" 2>/dev/null || true
     wait "$DEBOUNCE_PID" 2>/dev/null || true
@@ -411,6 +432,27 @@ run_with_healing() {
   fi
   TEST_FAILURE_PATTERN="$(type -t provider_test_failure_patterns >/dev/null 2>&1 && provider_test_failure_patterns || echo 'Tests run:.*Failures: [1-9]|Tests run:.*Errors: [1-9]')"
   if grep -qE "$TEST_FAILURE_PATTERN" "$LOGFILE" 2>/dev/null; then
+    if [ "${OVERUNITY_FLAKY_DETECTION:-}" = "True" ] && type -t provider_rerun_failed_tests_cmd >/dev/null 2>&1; then
+      FAILED_TESTS_FILE="/tmp/failed-tests-${SAFE_PHASE_SLUG}.txt"
+      extract_failed_tests "$LOGFILE" "$FAILED_TESTS_FILE"
+      if [ -s "$FAILED_TESTS_FILE" ]; then
+        echo "::notice::[$PHASE] Flaky detection: rerunning $(wc -l < "$FAILED_TESTS_FILE" | tr -d ' ') failed test(s)"
+        RERUN_CMD=$(provider_rerun_failed_tests_cmd "${OVERUNITY_REPO:-}" "${OVERUNITY_BUILD_FILE:-}" "$FAILED_TESTS_FILE")
+        RERUN_LOG="/tmp/rerun-${SAFE_PHASE_SLUG}.log"
+        eval "$RERUN_CMD" 2>&1 | tee "$RERUN_LOG"
+        RERUN_EXIT=${PIPESTATUS[0]}
+        if [ "$RERUN_EXIT" -eq 0 ]; then
+          FLAKY_NAMES=$(paste -sd, "$FAILED_TESTS_FILE")
+          echo "[FAILURE_CLASS] flaky_test" >> "$LOGFILE"
+          echo "[FLAKY_TESTS] $FLAKY_NAMES" >> "$LOGFILE"
+          echo "[HEAL_EVENT] {\"error_class\":\"flaky_test\",\"remedy\":\"rerun_failed_tests\",\"outcome\":\"success\",\"tests\":\"$FLAKY_NAMES\"}" >> "$LOGFILE"
+          echo "::notice::[$PHASE] Flaky tests detected — rerun passed ($FLAKY_NAMES)"
+          EXIT_CODE=0
+          return 0
+        fi
+        echo "::warning::[$PHASE] Flaky rerun also failed — marking as test_failure"
+      fi
+    fi
     echo "::error::[$PHASE] Test failure — code fix required"
     echo "[FAILURE_CLASS] test_failure" >> "$LOGFILE"
     return $EXIT_CODE
