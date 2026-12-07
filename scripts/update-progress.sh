@@ -402,6 +402,39 @@ if cascade_env:
         event['cascade'] = json.loads(cascade_env)
     except: pass
 
+heal_degradation = []
+storage_url = os.environ.get('OVERUNITY_STORAGE_URL', '')
+if storage_url:
+    import urllib.request
+    heal_url = storage_url + '/storage/heal-stats?window_days=' + os.environ.get('OVERUNITY_HEALTH_WINDOW', '7') + '&threshold=' + os.environ.get('OVERUNITY_HEAL_WARN_THRESHOLD', '0.7') + '&consec=' + os.environ.get('OVERUNITY_HEAL_CONSEC_FAILURES', '3')
+    try:
+        req = urllib.request.urlopen(heal_url, timeout=10)
+        heal_data = json.loads(req.read())
+        for r in heal_data:
+            if r.get('warning'):
+                heal_degradation.append({
+                    'type': 'heal.degradation',
+                    'error_class': r['error_class'],
+                    'repair_rate': r.get('repair_rate', 0),
+                    'trigger': r['warning'].get('trigger', ''),
+                    'suggestion': r['warning'].get('suggestion', ''),
+                    'run_id': cur.get('run_id'),
+                })
+    except Exception:
+        pass
+if heal_degradation:
+    data['_heal_degradation'] = heal_degradation
+    with open('$TMPDIR/heal_degradation.json', 'w') as f:
+        for hd in heal_degradation:
+            hd_event = dict(hd)
+            hd_event['ts'] = int(__import__('time').time() * 1000)
+            hd_event['cicd.pipeline.name'] = os.environ.get('GITHUB_WORKFLOW', '')
+            hd_event['cicd.pipeline.run.id'] = str(cur.get('run_id', ''))
+            hd_event['vcs.repository.url.full'] = os.environ.get('GITHUB_SERVER_URL', '') + '/' + os.environ.get('GITHUB_REPOSITORY', '')
+            hd_event['vcs.ref.head.revision'] = os.environ.get('GITHUB_SHA', '')
+            hd_event['vcs.ref.head.name'] = os.environ.get('GITHUB_REF_NAME', '')
+            f.write(json.dumps(hd_event) + '\n')
+
 json.dump(data, open('$TMPDIR/result.json', 'w'))
 json.dump(event, open('$TMPDIR/event.json', 'w'))
 "
@@ -414,6 +447,12 @@ json.dump(event, open('$TMPDIR/event.json', 'w'))
       if [ "$CONCLUSION" = "success" ]; then BUILD_EVENT_TYPE="build.success"; fi
       if [ "$CONCLUSION" = "cancelled" ]; then BUILD_EVENT_TYPE="build.cancelled"; fi
       events_emit "$BUILD_EVENT_TYPE" "$(cat "$TMPDIR/event.json")" 2>/dev/null || true
+    fi
+
+    if [ -f "$TMPDIR/heal_degradation.json" ]; then
+      while IFS= read -r event_json; do
+        events_emit "heal.degradation" "$event_json" 2>/dev/null || true
+      done < "$TMPDIR/heal_degradation.json"
     fi
 
     rm -rf "$TMPDIR"

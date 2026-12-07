@@ -14,6 +14,7 @@ Events fire on phase transitions and build lifecycle milestones.
 | `phase.started` | Phase → in_progress | phase, run_id |
 | `phase.success` | Phase → success | phase, run_id, duration_s, tests_run, tests_failed |
 | `phase.failure` | Phase → failure | phase, run_id, duration_s, tests_run, tests_failed |
+| `heal.degradation` | Build finalize (per degraded class) | error_class, repair_rate, trigger, suggestion, run_id |
 
 ## How Events Are Stored
 

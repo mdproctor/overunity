@@ -2099,6 +2099,41 @@ def _():
         'daily series query should extract date from builds.started'
 
 
+@test('events: heal.degradation registered in docs and interface')
+def _():
+    events_md = os.path.join(REPO_ROOT, 'docs', 'events.md')
+    with open(events_md) as f:
+        assert 'heal.degradation' in f.read(), \
+            'heal.degradation must be registered in docs/events.md'
+    interface_md = os.path.join(REPO_ROOT, 'scripts', 'backends', 'events', 'INTERFACE.md')
+    with open(interface_md) as f:
+        assert 'heal.degradation' in f.read(), \
+            'heal.degradation must be registered in events/INTERFACE.md'
+
+
+@test('events: update-progress.sh emits heal.degradation in finalize')
+def _():
+    up_path = os.path.join(REPO_ROOT, 'scripts', 'update-progress.sh')
+    with open(up_path) as f:
+        content = f.read()
+    assert 'heal.degradation' in content, \
+        'update-progress.sh finalize should emit heal.degradation events'
+    assert 'heal-stats' in content, \
+        'update-progress.sh finalize should query heal-stats endpoint'
+
+
+@test('events: Worker embeds heal.degradation in finalize KV write')
+def _():
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends',
+        'dashboard', 'cloudflare', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        content = f.read()
+    assert '_heal_degradation' in content, \
+        'Worker should read _heal_degradation from finalize payload'
+    assert 'healDegradation' in content, \
+        'Worker should embed heal degradation events in KV'
+
+
 # ── Error class detection tests ───────────────────────────────────
 
 def pattern_matches(pattern, text):

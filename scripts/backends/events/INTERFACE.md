@@ -25,6 +25,7 @@ source "scripts/backends/events/${OVERUNITY_EVENTS_BACKEND}/backend.sh"
 | `phase.started` | Phase status → in_progress | phase, run_id |
 | `phase.success` | Phase status → success | phase, run_id, duration_s, tests_run, tests_failed |
 | `phase.failure` | Phase status → failure | phase, run_id, duration_s, tests_run, tests_failed |
+| `heal.degradation` | Build finalize (per degraded class) | error_class, repair_rate, trigger, suggestion, run_id |
 
 ### OTel Semantic Convention Attributes
 

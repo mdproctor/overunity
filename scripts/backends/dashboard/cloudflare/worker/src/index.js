@@ -263,6 +263,11 @@ export default {
               type: conclusion === 'success' ? 'build.success' : conclusion === 'cancelled' ? 'build.cancelled' : 'build.failure',
               run_id: existing.run_id, ts: Date.now()
             });
+            const healDegradation = data._heal_degradation || [];
+            for (const hd of healDegradation) {
+              existing.events.push({ ...hd, ts: Date.now() });
+            }
+            if (existing.events.length > 200) existing.events = existing.events.slice(-200);
             await env.KV.put(prefix + 'current', JSON.stringify(existing));
           }
           const historyPayload = { entries: data.history || [], _archives: data._archives || [] };
