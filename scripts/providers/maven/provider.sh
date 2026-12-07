@@ -17,13 +17,13 @@
 provider_build_cmd() {
   local repo="$1"
   local pom="${2:-$repo/pom.xml}"
-  echo "mvn install -fae -T 1C --batch-mode -ntp -o -f $pom"
+  echo "mvn install -fae -T 1C --batch-mode -ntp -f $pom"
 }
 
 provider_test_cmd() {
   local repo="$1"
   local pom="${2:-$repo/pom.xml}"
-  echo "mvn test -fae -T 1C --batch-mode -ntp -o -f $pom"
+  echo "mvn test -fae -T 1C --batch-mode -ntp -f $pom"
 }
 
 provider_skip_tests_flag() {
