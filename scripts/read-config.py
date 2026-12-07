@@ -133,6 +133,7 @@ def resolve_config(raw):
         'OVERUNITY_HEAL_CONSEC_FAILURES': str(healing.get('consecutive-failures', 3)),
         'OVERUNITY_CASCADE': json.dumps(raw.get('cascade', [])),
         'OVERUNITY_PROPAGATION': raw.get('propagation', 'single'),
+        'test-timing': build.get('test-timing', 'skip'),
     }
 
 

@@ -6860,6 +6860,37 @@ def _():
         os.unlink(path)
 
 
+# ── Test timing ──────────────────────────────────────────────────
+
+@test('read-config: test-timing defaults to skip')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven'}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('test-timing') == 'skip', f"Expected 'skip', got {config.get('test-timing')}"
+    finally:
+        os.unlink(path)
+
+@test('read-config: test-timing=per-level propagates')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven', 'test-timing': 'per-level'}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('test-timing') == 'per-level', f"Expected 'per-level', got {config.get('test-timing')}"
+    finally:
+        os.unlink(path)
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
