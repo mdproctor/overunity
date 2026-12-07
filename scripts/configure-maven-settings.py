@@ -89,6 +89,14 @@ OFFLINE_PROFILE_TEMPLATE = """\
 
 OFFLINE_ACTIVE = '    <activeProfile>overunity-offline</activeProfile>'
 
+BLOCKED_MIRROR = """\
+    <mirror>
+      <id>block-external</id>
+      <mirrorOf>external:*</mirrorOf>
+      <url>http://0.0.0.0/</url>
+      <blocked>true</blocked>
+    </mirror>"""
+
 
 def _insert_into_section(content, section, fragment, settings_tag='</settings>'):
     close_tag = f'</{section}>'
@@ -121,6 +129,8 @@ def add_offline_profile(content):
         return content
     content = _insert_into_section(content, 'profiles', OFFLINE_PROFILE_TEMPLATE)
     content = _insert_into_section(content, 'activeProfiles', OFFLINE_ACTIVE)
+    if 'block-external' not in content:
+        content = _insert_into_section(content, 'mirrors', BLOCKED_MIRROR)
     return content
 
 
