@@ -6916,6 +6916,63 @@ def _():
             test_repos = {e.get('repos') for e in test_matrices[test_key].get('include', [])}
             assert test_repos == compile_repos, f'{test_key} repos {test_repos} != compile {compile_repos}'
 
+@test('reactor.yml: test_timing input exists for workflow_call and workflow_dispatch')
+def _():
+    # yaml.safe_load converts 'on:' key to boolean True
+    triggers = workflow.get(True, {})
+    call_inputs = triggers.get('workflow_call', {}).get('inputs', {})
+    dispatch_inputs = triggers.get('workflow_dispatch', {}).get('inputs', {})
+    assert 'test_timing' in call_inputs, 'test_timing missing from workflow_call inputs'
+    assert 'test_timing' in dispatch_inputs, 'test_timing missing from workflow_dispatch inputs'
+
+@test('reactor.yml: test-level jobs depend only on their compile level')
+def _():
+    jobs = workflow.get('jobs', {})
+    for n in range(1, 7):
+        job_name = f'test-level{n}'
+        assert job_name in jobs, f'{job_name} not in reactor.yml jobs'
+        needs = jobs[job_name].get('needs', [])
+        assert f'level{n}' in needs, f'{job_name} must depend on level{n}'
+        if n > 1:
+            assert f'test-level{n-1}' not in needs, \
+                f'{job_name} must NOT depend on test-level{n-1} — tests run independently'
+
+@test('reactor.yml: test-level jobs pass build_mode=test not compile')
+def _():
+    jobs = workflow.get('jobs', {})
+    for n in range(1, 7):
+        job = jobs.get(f'test-level{n}', {})
+        with_block = job.get('with', {})
+        bm = str(with_block.get('build_mode', ''))
+        assert bm == 'test', f'test-level{n} build_mode must be "test", got "{bm}"'
+
+@test('reactor.yml: compile levels do not depend on test-level jobs')
+def _():
+    jobs = workflow.get('jobs', {})
+    for n in range(1, 8):
+        job = jobs.get(f'level{n}', {})
+        needs = job.get('needs', [])
+        for dep in needs:
+            assert not dep.startswith('test-'), \
+                f'level{n} depends on {dep} — compile chain must be independent of tests'
+
+@test('reactor.yml: finalize needs test-level jobs')
+def _():
+    finalize_needs = workflow['jobs']['finalize'].get('needs', [])
+    for n in range(1, 7):
+        assert f'test-level{n}' in finalize_needs, \
+            f'finalize must depend on test-level{n}'
+
+@test('reactor.yml: test-level jobs read from test-matrices not matrices')
+def _():
+    jobs = workflow.get('jobs', {})
+    for n in range(1, 7):
+        job = jobs.get(f'test-level{n}', {})
+        with_block = job.get('with', {})
+        matrix_ref = str(with_block.get('matrix_json', ''))
+        assert 'test-matrices' in matrix_ref or 'test_matrices' in matrix_ref, \
+            f'test-level{n} should read from test-matrices, got: {matrix_ref}'
+
 @test('read-config: test-timing defaults to skip')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:

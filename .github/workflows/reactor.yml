@@ -11,6 +11,10 @@ on:
         description: "dry = validate only, compile = compile (no tests), test = test only (from cache), full = compile + test"
         type: string
         default: 'compile'
+      test_timing:
+        description: "per-level = test alongside compile, after-pipeline = test after all compile, skip = no tests"
+        type: string
+        default: ''
       source_run_id:
         description: "Run ID to download artifacts from (test mode fallback, or cascade upstream artifacts)"
         type: string
@@ -74,6 +78,15 @@ on:
           - test
           - full
         default: compile
+      test_timing:
+        description: "Test timing (per-level, after-pipeline, skip)"
+        type: choice
+        options:
+          - ''
+          - per-level
+          - after-pipeline
+          - skip
+        default: ''
       source_run_id:
         description: "Run ID to download artifacts from"
         type: string
@@ -184,6 +197,7 @@ jobs:
       build-file: ${{ steps.config.outputs.OVERUNITY_BUILD_FILE }}
       submodule-depth: ${{ steps.config.outputs.OVERUNITY_SUBMODULE_DEPTH }}
       flaky-detection: ${{ steps.config.outputs.flaky-detection }}
+      test-timing: ${{ steps.config.outputs.test-timing }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -444,6 +458,8 @@ jobs:
       build-args: ${{ steps.flags.outputs.build-args }}
       matrices: ${{ steps.matrices.outputs.matrices }}
       timeouts: ${{ steps.matrices.outputs.timeouts }}
+      test-matrices: ${{ steps.matrices.outputs.test_matrices }}
+      test-timing: ${{ steps.test-timing.outputs.effective }}
       single-repo: ${{ steps.single-repo-check.outputs.single_repo || 'false' }}
     steps:
       - name: Checkout caller repo
@@ -548,7 +564,7 @@ jobs:
           CUSTOM_BF="${{ needs.read-config.outputs.build-file }}"
           CUSTOM_ARG=""
           [ -n "$CUSTOM_BF" ] && CUSTOM_ARG="--custom-build-file=$CUSTOM_BF"
-          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" --build-file="$BUILD_FILE" --repo-name="${{ github.event.repository.name }}" $CUSTOM_ARG $TIMING_ARG >> "$GITHUB_OUTPUT"
+          python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" --build-file="$BUILD_FILE" --repo-name="${{ github.event.repository.name }}" --test-timing="${{ steps.test-timing.outputs.effective }}" $CUSTOM_ARG $TIMING_ARG >> "$GITHUB_OUTPUT"
       - name: Compute build flags
         id: flags
         run: |
@@ -573,6 +589,13 @@ jobs:
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
+      - name: Resolve test timing
+        id: test-timing
+        run: |
+          INPUT="${{ inputs.test_timing }}"
+          CONFIG="${{ needs.read-config.outputs.test-timing }}"
+          EFFECTIVE="${INPUT:-$CONFIG}"
+          echo "effective=${EFFECTIVE:-skip}" >> "$GITHUB_OUTPUT"
 
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
@@ -858,10 +881,148 @@ jobs:
       build_flags: ${{ needs.config.outputs.build-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
     secrets: inherit
+
+  # ── Parallel test jobs ─────────────────────────────────────────
+  # Each test-levelN depends ONLY on its compile level (needs: [levelN]).
+  # This structurally prevents the race condition: GitHub Actions will not
+  # schedule a test job until the compile job has completed and uploaded
+  # all artifacts. Test jobs never block the compile chain.
+  test-level1:
+    needs: [read-config, config, level1]
+    if: >-
+      always() && !cancelled()
+      && needs.level1.result == 'success'
+      && needs.config.outputs.test-timing == 'per-level'
+      && fromJSON(needs.config.outputs.test-matrices).t_l1 != null
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: L1
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.test-matrices).t_l1) }}
+      timeout: ${{ fromJSON(needs.config.outputs.timeouts).l1 }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: test
+      build_args: ${{ inputs.build_args }}
+      resume_from: ''
+      source_run_id: ''
+      source_repository: ''
+      build_flags: ''
+      single_repo: ${{ needs.config.outputs.single-repo }}
+    secrets: inherit
+
+  test-level2:
+    needs: [read-config, config, level2]
+    if: >-
+      always() && !cancelled()
+      && needs.level2.result == 'success'
+      && needs.config.outputs.test-timing == 'per-level'
+      && fromJSON(needs.config.outputs.test-matrices).t_l2 != null
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: L2
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.test-matrices).t_l2) }}
+      timeout: ${{ fromJSON(needs.config.outputs.timeouts).l2 }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: test
+      build_args: ${{ inputs.build_args }}
+      resume_from: ''
+      source_run_id: ''
+      source_repository: ''
+      build_flags: ''
+      single_repo: ${{ needs.config.outputs.single-repo }}
+    secrets: inherit
+
+  test-level3:
+    needs: [read-config, config, level3]
+    if: >-
+      always() && !cancelled()
+      && needs.level3.result == 'success'
+      && needs.config.outputs.test-timing == 'per-level'
+      && fromJSON(needs.config.outputs.test-matrices).t_l3 != null
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: L3
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.test-matrices).t_l3) }}
+      timeout: ${{ fromJSON(needs.config.outputs.timeouts).l3 }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: test
+      build_args: ${{ inputs.build_args }}
+      resume_from: ''
+      source_run_id: ''
+      source_repository: ''
+      build_flags: ''
+      single_repo: ${{ needs.config.outputs.single-repo }}
+    secrets: inherit
+
+  test-level4:
+    needs: [read-config, config, level4]
+    if: >-
+      always() && !cancelled()
+      && needs.level4.result == 'success'
+      && needs.config.outputs.test-timing == 'per-level'
+      && fromJSON(needs.config.outputs.test-matrices).t_l4 != null
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: L4
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.test-matrices).t_l4) }}
+      timeout: ${{ fromJSON(needs.config.outputs.timeouts).l4 }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: test
+      build_args: ${{ inputs.build_args }}
+      resume_from: ''
+      source_run_id: ''
+      source_repository: ''
+      build_flags: ''
+      single_repo: ${{ needs.config.outputs.single-repo }}
+    secrets: inherit
+
+  test-level5:
+    needs: [read-config, config, level5]
+    if: >-
+      always() && !cancelled()
+      && needs.level5.result == 'success'
+      && needs.config.outputs.test-timing == 'per-level'
+      && fromJSON(needs.config.outputs.test-matrices).t_l5 != null
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: L5
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.test-matrices).t_l5) }}
+      timeout: ${{ fromJSON(needs.config.outputs.timeouts).l5 }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: test
+      build_args: ${{ inputs.build_args }}
+      resume_from: ''
+      source_run_id: ''
+      source_repository: ''
+      build_flags: ''
+      single_repo: ${{ needs.config.outputs.single-repo }}
+    secrets: inherit
+
+  test-level6:
+    needs: [read-config, config, level6]
+    if: >-
+      always() && !cancelled()
+      && needs.level6.result == 'success'
+      && needs.config.outputs.test-timing == 'per-level'
+      && fromJSON(needs.config.outputs.test-matrices).t_l6 != null
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: L6
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.test-matrices).t_l6) }}
+      timeout: ${{ fromJSON(needs.config.outputs.timeouts).l6 }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: test
+      build_args: ${{ inputs.build_args }}
+      resume_from: ''
+      source_run_id: ''
+      source_repository: ''
+      build_flags: ''
+      single_repo: ${{ needs.config.outputs.single-repo }}
+    secrets: inherit
+
   # Finalize — dashboard + pointer advance
   finalize:
     name: "Finalize"
-    needs: [read-config, config, prepare, level1, level2, level3, level4, level5, level6, level7]
+    needs: [read-config, config, prepare, level1, level2, level3, level4, level5, level6, level7, test-level1, test-level2, test-level3, test-level4, test-level5, test-level6]
     if: always()
     runs-on: ubuntu-latest
     env:
@@ -887,6 +1048,12 @@ jobs:
       L5_RESULT: ${{ needs.level5.result }}
       L6_RESULT: ${{ needs.level6.result }}
       L7_RESULT: ${{ needs.level7.result }}
+      T1_RESULT: ${{ needs.test-level1.result }}
+      T2_RESULT: ${{ needs.test-level2.result }}
+      T3_RESULT: ${{ needs.test-level3.result }}
+      T4_RESULT: ${{ needs.test-level4.result }}
+      T5_RESULT: ${{ needs.test-level5.result }}
+      T6_RESULT: ${{ needs.test-level6.result }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -932,9 +1099,17 @@ jobs:
             fi
             # skipped levels (single-repo mode or fewer levels) are not failures
           done
+          TEST_OK=true
+          for result in "$T1_RESULT" "$T2_RESULT" "$T3_RESULT" "$T4_RESULT" "$T5_RESULT" "$T6_RESULT"; do
+            if [ "$result" = "failure" ]; then
+              TEST_OK=false
+              break
+            fi
+          done
           echo "build_ok=$BUILD_OK" >> "$GITHUB_OUTPUT"
+          echo "test_ok=$TEST_OK" >> "$GITHUB_OUTPUT"
           echo "cancelled=$CANCELLED" >> "$GITHUB_OUTPUT"
-          echo "Build result: build_ok=$BUILD_OK cancelled=$CANCELLED"
+          echo "Build result: build_ok=$BUILD_OK test_ok=$TEST_OK cancelled=$CANCELLED"
       - name: Count succeeded levels
         if: always()
         id: levels
