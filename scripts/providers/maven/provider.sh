@@ -600,6 +600,24 @@ sys.exit(0)
 "
 }
 
+provider_rerun_failed_tests_cmd() {
+  local repo="$1"
+  local build_file="$2"
+  local failed_tests_file="$3"
+  local tests=""
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    local converted
+    converted=$(echo "$line" | sed 's/\.\([^.]*\)$/#\1/')
+    if [ -z "$tests" ]; then
+      tests="$converted"
+    else
+      tests="$tests,$converted"
+    fi
+  done < "$failed_tests_file"
+  echo "mvn test -f $build_file -Dtest=$tests ${OVERUNITY_BUILD_FLAGS:-} --batch-mode -ntp"
+}
+
 # ── Direct invocation (compute build flags) ──────────────────────────
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

@@ -53,6 +53,7 @@ argument breaks the override mechanism for its consumers.
 | `provider_module_graph` | `repo_dir group_id` | `dir\tdep1,dep2` lines (stdout) | Intra-project dependency graph using directory names |
 | `provider_generate_slice_file` | `artifact_id name modules_file repo_dir group_id` | Build file content (stdout) | Generate an aggregator build file for a test slice |
 | `provider_verify_artifacts` | `repo cache_path artifact_group` | `VERIFIED\|MISSING\|CORRUPT name` lines | Verify prior-level artifacts. Exit 0=ok, 1=corrupt, 2=missing |
+| `provider_rerun_failed_tests_cmd` | `repo build_file failed_tests_file` | Command string | Build a command to rerun only the tests listed in `failed_tests_file` (one test identifier per line). Precision requirements: Maven uses Surefire `Class#method` format, npm regex-escapes test names for `--testNamePattern`, Gradle uses per-test `--tests` flags, Rust uses `--exact`, dotnet uses `FullyQualifiedName=` exact match. |
 
 `provider_parse_stats` returns a JSON object with any of these fields:
 

@@ -130,6 +130,22 @@ print(json.dumps(stats))
 " || echo '{}'
 }
 
+provider_rerun_failed_tests_cmd() {
+  local repo="$1"
+  local build_file="$2"
+  local failed_tests_file="$3"
+  local filter=""
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    if [ -z "$filter" ]; then
+      filter="FullyQualifiedName=$line"
+    else
+      filter="$filter|FullyQualifiedName=$line"
+    fi
+  done < "$failed_tests_file"
+  echo "dotnet test $build_file --filter \"$filter\""
+}
+
 provider_check_base_cached() {
   return 0
 }

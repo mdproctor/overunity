@@ -148,6 +148,18 @@ print(json.dumps(stats))
 " || echo '{}'
 }
 
+provider_rerun_failed_tests_cmd() {
+  local repo="$1"
+  local build_file="$2"
+  local failed_tests_file="$3"
+  local tests_flags=""
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    tests_flags="$tests_flags --tests \"$line\""
+  done < "$failed_tests_file"
+  echo "cd $repo && gradle test $tests_flags"
+}
+
 provider_check_base_cached() {
   return 0
 }

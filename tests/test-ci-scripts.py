@@ -6605,6 +6605,71 @@ def _():
                 f'{name}/provider.sh missing provider_check_base_cached'
 
 
+# ── Provider rerun command tests ──────────────────────────────────
+
+@test('provider rerun: maven converts test names to Surefire format')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+        f.write('com.example.FooTest.testBar\ncom.example.BazTest.testQux\n')
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {REPO_ROOT}/scripts/providers/maven/provider.sh && provider_rerun_failed_tests_cmd myrepo myrepo/pom.xml {f.name}'],
+            capture_output=True, text=True)
+        cmd = result.stdout.strip()
+        assert 'com.example.FooTest#testBar' in cmd, f"Missing Surefire format: {cmd}"
+        assert 'com.example.BazTest#testQux' in cmd, f"Missing second test: {cmd}"
+        assert '-f myrepo/pom.xml' in cmd, f"Missing build file: {cmd}"
+    os.unlink(f.name)
+
+@test('provider rerun: npm escapes regex metacharacters')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+        f.write('should handle (edge cases)\n')
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {REPO_ROOT}/scripts/providers/npm/provider.sh && provider_rerun_failed_tests_cmd myrepo myrepo/package.json {f.name}'],
+            capture_output=True, text=True)
+        cmd = result.stdout.strip()
+        assert '\\(' in cmd, f"Parentheses not escaped: {cmd}"
+    os.unlink(f.name)
+
+@test('provider rerun: gradle uses per-test --tests flags')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+        f.write('com.example.FooTest.testBar\ncom.example.BazTest.testQux\n')
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {REPO_ROOT}/scripts/providers/gradle/provider.sh && provider_rerun_failed_tests_cmd myrepo myrepo/build.gradle {f.name}'],
+            capture_output=True, text=True)
+        cmd = result.stdout.strip()
+        assert cmd.count('--tests') >= 2, f"Expected multiple --tests flags: {cmd}"
+    os.unlink(f.name)
+
+@test('provider rerun: rust uses --exact flag')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+        f.write('module::test_connection\nmodule::test_timeout\n')
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {REPO_ROOT}/scripts/providers/rust/provider.sh && provider_rerun_failed_tests_cmd myrepo myrepo/Cargo.toml {f.name}'],
+            capture_output=True, text=True)
+        cmd = result.stdout.strip()
+        assert '--exact' in cmd, f"Missing --exact: {cmd}"
+    os.unlink(f.name)
+
+@test('provider rerun: dotnet uses exact match operator')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+        f.write('MyNamespace.MyTest.TestMethod\n')
+        f.flush()
+        result = subprocess.run(
+            ['bash', '-c', f'source {REPO_ROOT}/scripts/providers/dotnet/provider.sh && provider_rerun_failed_tests_cmd myrepo myrepo/Test.csproj {f.name}'],
+            capture_output=True, text=True)
+        cmd = result.stdout.strip()
+        assert 'FullyQualifiedName=' in cmd, f"Missing exact match operator: {cmd}"
+    os.unlink(f.name)
+
+
 # ── Flaky detection config tests ──────────────────────────────────
 
 @test('read-config: flaky-detection defaults to False')

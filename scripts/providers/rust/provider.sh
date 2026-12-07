@@ -105,6 +105,18 @@ print(json.dumps(stats))
 " || echo '{}'
 }
 
+provider_rerun_failed_tests_cmd() {
+  local repo="$1"
+  local build_file="$2"
+  local failed_tests_file="$3"
+  local test_names=""
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    test_names="$test_names $line"
+  done < "$failed_tests_file"
+  echo "cd $repo && cargo test --exact $test_names"
+}
+
 provider_check_base_cached() {
   return 0
 }

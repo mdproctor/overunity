@@ -133,6 +133,24 @@ print(json.dumps(stats))
 " || echo '{}'
 }
 
+provider_rerun_failed_tests_cmd() {
+  local repo="$1"
+  local build_file="$2"
+  local failed_tests_file="$3"
+  local pattern=""
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    local escaped
+    escaped=$(printf '%s' "$line" | sed 's/[.[\(*+?{|^$\\]/\\&/g')
+    if [ -z "$pattern" ]; then
+      pattern="$escaped"
+    else
+      pattern="$pattern|$escaped"
+    fi
+  done < "$failed_tests_file"
+  echo "cd $repo && npx jest --testNamePattern \"$pattern\""
+}
+
 provider_check_base_cached() {
   return 0
 }
