@@ -387,7 +387,9 @@ jobs:
           CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
           COUNT=$(find "$CACHE_PATH" -name '_remote.repositories' -type f 2>/dev/null | wc -l)
           find "$CACHE_PATH" -name '_remote.repositories' -type f -delete 2>/dev/null || true
-          echo "::notice::Stripped $COUNT _remote.repositories tracking files"
+          STALE=$(find "$CACHE_PATH" -name '*.lastUpdated' -type f 2>/dev/null | wc -l)
+          find "$CACHE_PATH" -name '*.lastUpdated' -type f -delete 2>/dev/null || true
+          echo "::notice::Stripped $COUNT _remote.repositories + $STALE .lastUpdated files"
         env:
           OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       - name: Seed Maven artifact store
