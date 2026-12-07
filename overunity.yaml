@@ -7,6 +7,7 @@ build:
   java-version: '22'
   base-modules: []
   artifact-group: ''
+  test-timing: skip
 
 pipeline: tests/fixtures/sample-pipeline.yaml
 

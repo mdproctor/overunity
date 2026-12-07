@@ -54,6 +54,11 @@ build:
   # Reduce to 1 if no build plugins inspect git history.
   submodule-depth: 50
 
+  # When to run tests relative to compilation (default: skip).
+  # per-level: test each level as it compiles, alongside downstream compile.
+  # after-pipeline: test after all levels compile. skip: no tests.
+  test-timing: per-level
+
   # Artifacts to pre-warm on the CDN before build jobs start.
   # Only requires maven-mirror (read-only — no token needed).
   mirror-prime:
@@ -206,6 +211,7 @@ default project key for cache naming.
 | `mirror-seed` | list | `[]` | Maven Central artifact paths to upload to the Worker artifact store during warm-cache. Each path is relative to the repository root (e.g. `org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar`). Requires `maven-proxy` and `MAVEN_MIRROR_TOKEN` secret. |
 | `mirror-prime` | list | `[]` | Maven Central artifact paths to pre-warm on the CDN edge cache before build jobs start. Each path is a Maven-style artifact path (e.g. `org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar`). Requires `maven-mirror`. No token needed (read-only). |
 | `flaky-detection` | boolean | `false` | When enabled, overunity retries failed tests once. If the rerun passes, the build is green and tests are classified as flaky in telemetry. Supported providers: maven, npm, gradle, rust, dotnet. If your Maven project uses Surefire `rerunFailingTestsCount`, disable it when enabling this — overunity's flaky detection replaces the need for Surefire-level retries. |
+| `test-timing` | string | `skip` | Controls when tests run relative to compilation in multi-level pipelines. `skip` = no tests (compile only). `per-level` = test each level as soon as it compiles, alongside downstream compilation. `after-pipeline` = compile all levels first, then test sequentially. Override via dispatch input: `-f test_timing=per-level`. The dispatch input takes precedence over the config value. |
 
 ### `pipeline`
 
