@@ -567,7 +567,9 @@ jobs:
             # enforcer.skip: skip dependency convergence checks — individual repo CI enforces
             # native.provision.skip: skip sherpa-onnx binary downloads
             # WARNING: -Djandex.skip=true breaks spring-generator (reads sibling Jandex indexes)
-            FLAGS="$SKIP_FLAG -Dquarkus.build.skip=true -Dquarkus.generate-code.skip=true -Dnative.provision.skip=true -DskipFrontend=true -DinstallAtEnd=true -Denforcer.skip=true"
+            # casehub-packages.phase=none: skip maven-dependency-plugin:unpack of npm packages
+            #   at initialize phase (claudony, mosaic — saves ~38s per frontend repo)
+            FLAGS="$SKIP_FLAG -Dquarkus.build.skip=true -Dquarkus.generate-code.skip=true -Dnative.provision.skip=true -DskipFrontend=true -DinstallAtEnd=true -Denforcer.skip=true -Dcasehub-packages.phase=none"
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
