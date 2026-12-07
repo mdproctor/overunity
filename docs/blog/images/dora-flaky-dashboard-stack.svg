@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" font-family="'SF Mono','Cascadia Code',monospace" font-size="12">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#161b22"/>
+      <stop offset="100%" stop-color="#0d1117"/>
+    </linearGradient>
+  </defs>
+  <rect width="720" height="340" rx="8" fill="url(#bg)"/>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Dashboard → Worker → Storage Stack</text>
+
+  <!-- Dashboard layer -->
+  <rect x="40" y="50" width="640" height="70" rx="6" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text x="60" y="70" fill="#3b82f6" font-size="10" font-weight="600">DASHBOARD (index.html)</text>
+
+  <rect x="60" y="80" width="145" height="30" rx="4" fill="#3b82f622" stroke="#3b82f6" stroke-width="1"/>
+  <text x="132" y="99" text-anchor="middle" fill="#e6edf3" font-size="10">DORA Metrics card</text>
+
+  <rect x="220" y="80" width="145" height="30" rx="4" fill="#f59e0b22" stroke="#f59e0b" stroke-width="1"/>
+  <text x="292" y="99" text-anchor="middle" fill="#e6edf3" font-size="10">Flaky Tests card</text>
+
+  <rect x="380" y="80" width="130" height="30" rx="4" fill="#22c55e22" stroke="#22c55e" stroke-width="1" opacity="0.4"/>
+  <text x="445" y="99" text-anchor="middle" fill="#7d8590" font-size="10">Health Score</text>
+
+  <rect x="525" y="80" width="130" height="30" rx="4" fill="#22c55e22" stroke="#22c55e" stroke-width="1" opacity="0.4"/>
+  <text x="590" y="99" text-anchor="middle" fill="#7d8590" font-size="10">Self-Healing</text>
+
+  <!-- Arrows down -->
+  <line x1="132" y1="110" x2="132" y2="150" stroke="#3b82f6" stroke-width="1.5"/>
+  <polygon points="132,155 128,148 136,148" fill="#3b82f6"/>
+  <line x1="292" y1="110" x2="292" y2="150" stroke="#f59e0b" stroke-width="1.5"/>
+  <polygon points="292,155 288,148 296,148" fill="#f59e0b"/>
+
+  <!-- Worker layer -->
+  <rect x="40" y="160" width="640" height="70" rx="6" fill="none" stroke="#a855f7" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text x="60" y="180" fill="#a855f7" font-size="10" font-weight="600">TURSO WORKER (index.js)</text>
+
+  <rect x="60" y="190" width="175" height="30" rx="4" fill="#3b82f622" stroke="#3b82f6" stroke-width="1"/>
+  <text x="147" y="209" text-anchor="middle" fill="#e6edf3" font-size="10">/storage/dora-metrics</text>
+
+  <rect x="250" y="190" width="175" height="30" rx="4" fill="#f59e0b22" stroke="#f59e0b" stroke-width="1"/>
+  <text x="337" y="209" text-anchor="middle" fill="#e6edf3" font-size="10">/storage/flaky-tests</text>
+
+  <rect x="440" y="190" width="110" height="30" rx="4" fill="#22c55e22" stroke="#22c55e" stroke-width="1" opacity="0.4"/>
+  <text x="495" y="209" text-anchor="middle" fill="#7d8590" font-size="10">/health-score</text>
+
+  <rect x="560" y="190" width="100" height="30" rx="4" fill="#22c55e22" stroke="#22c55e" stroke-width="1" opacity="0.4"/>
+  <text x="610" y="209" text-anchor="middle" fill="#7d8590" font-size="10">/heal-stats</text>
+
+  <!-- Arrows down -->
+  <line x1="147" y1="220" x2="147" y2="260" stroke="#3b82f6" stroke-width="1.5"/>
+  <polygon points="147,265 143,258 151,258" fill="#3b82f6"/>
+  <line x1="337" y1="220" x2="337" y2="260" stroke="#f59e0b" stroke-width="1.5"/>
+  <polygon points="337,265 333,258 341,258" fill="#f59e0b"/>
+
+  <!-- Storage layer -->
+  <rect x="40" y="270" width="640" height="55" rx="6" fill="none" stroke="#22c55e" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text x="60" y="290" fill="#22c55e" font-size="10" font-weight="600">TURSO (SQLite)</text>
+
+  <rect x="60" y="295" width="100" height="22" rx="3" fill="#22c55e22" stroke="#22c55e" stroke-width="1"/>
+  <text x="110" y="310" text-anchor="middle" fill="#e6edf3" font-size="9">builds</text>
+
+  <rect x="175" y="295" width="100" height="22" rx="3" fill="#22c55e22" stroke="#22c55e" stroke-width="1"/>
+  <text x="225" y="310" text-anchor="middle" fill="#e6edf3" font-size="9">phases</text>
+
+  <rect x="290" y="295" width="100" height="22" rx="3" fill="#f59e0b22" stroke="#f59e0b" stroke-width="1"/>
+  <text x="340" y="310" text-anchor="middle" fill="#e6edf3" font-size="9">test_results</text>
+
+  <rect x="405" y="295" width="100" height="22" rx="3" fill="#f59e0b22" stroke="#f59e0b" stroke-width="1"/>
+  <text x="455" y="310" text-anchor="middle" fill="#e6edf3" font-size="9">flaky_tests</text>
+
+  <rect x="520" y="295" width="100" height="22" rx="3" fill="#22c55e22" stroke="#22c55e" stroke-width="1" opacity="0.4"/>
+  <text x="570" y="310" text-anchor="middle" fill="#7d8590" font-size="9">heal_events</text>
+
+  <!-- Legend -->
+  <rect x="510" y="44" width="10" height="10" rx="2" fill="#3b82f622" stroke="#3b82f6" stroke-width="1"/>
+  <text x="525" y="53" fill="#7d8590" font-size="9">New (DORA)</text>
+  <rect x="600" y="44" width="10" height="10" rx="2" fill="#f59e0b22" stroke="#f59e0b" stroke-width="1"/>
+  <text x="615" y="53" fill="#7d8590" font-size="9">New (Flaky)</text>
+</svg>

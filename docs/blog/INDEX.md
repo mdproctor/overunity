@@ -34,3 +34,4 @@
 | [2026-12-07-mdp02-heal-feedback-loop.md](2026-12-07-mdp02-heal-feedback-loop.md) | 2026-12-07 | Healing feedback loop: dashboard warnings and build-time annotations when remedies are chronically ineffective |
 | [2026-12-07-mdp03-heal-trends-and-events.md](2026-12-07-mdp03-heal-trends-and-events.md) | 2026-12-07 | Per-class daily repair_rate trends with sparklines, plus heal.degradation event emission across all backends |
 | [2026-12-07-mdp04-fleet-index-page.md](2026-12-07-mdp04-fleet-index-page.md) | 2026-12-07 | Fleet health card for federated sources landing — breakdown, alerts, topology badges, rankings column |
+| [2026-12-07-mdp05-dora-and-flaky-panels.md](2026-12-07-mdp05-dora-and-flaky-panels.md) | 2026-12-07 | DORA-lite metrics and flaky test tracker — two dashboard panels from the same Worker/storage/dashboard pattern |
