@@ -9,8 +9,9 @@
 <script src="https://cdn.jsdelivr.net/npm/js-yaml@4/dist/js-yaml.min.js"></script>
 <style>
 :root {
-  --bg: #0d1117; --surface: #161b22; --border: #30363d;
-  --text: #e6edf3; --muted: #7d8590;
+  --bg: #0d1117; --surface: #161b22; --surface2: #1c2128; --border: #30363d;
+  --text: #e6edf3; --muted: #7d8590; --dim: #484f58;
+  --green: #22c55e; --yellow: #f59e0b; --red: #ef4444; --grey: #6b7280; --blue: #3b82f6;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { background: var(--bg); color: var(--text); font-family: 'SF Mono','Cascadia Code','Fira Code',monospace; font-size: 13px; padding: 20px; max-width: 1400px; margin: 0 auto; }
@@ -67,6 +68,23 @@ h1 { font-size: 18px; font-weight: 700; }
 .rankings-table th { text-align: left; padding: 4px 8px; color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
 .rankings-table td { padding: 4px 8px; border-top: 1px solid var(--border); }
 .rankings-table th.right, .rankings-table td.right { text-align: right; }
+.fleet-health { margin-bottom: 16px; }
+.fleet-alert { border: 2px solid var(--yellow); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; background: rgba(245,158,11,0.05); }
+.fleet-alert.has-critical { border-color: var(--red); background: rgba(239,68,68,0.05); }
+.fleet-alert .alert-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 12px; }
+.fleet-breakdown { display: flex; gap: 16px; align-items: center; font-size: 12px; padding: 8px 0; }
+.fleet-breakdown .seg { display: flex; align-items: center; gap: 4px; }
+.fleet-breakdown .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.fleet-breakdown .dot.green { background: var(--green); }
+.fleet-breakdown .dot.yellow { background: var(--yellow); }
+.fleet-breakdown .dot.red { background: var(--red); }
+.fleet-breakdown .dot.grey { background: var(--grey); border: 1px solid var(--dim); }
+.fleet-worst { font-size: 11px; color: var(--muted); padding: 4px 0; }
+.health-badge { padding: 2px 6px; border-radius: 8px; font-size: 10px; font-weight: 700; display: inline-block; min-width: 28px; text-align: center; }
+.health-badge.green { background: rgba(34,197,94,0.15); color: var(--green); }
+.health-badge.yellow { background: rgba(245,158,11,0.15); color: var(--yellow); }
+.health-badge.red { background: rgba(239,68,68,0.15); color: var(--red); }
+.health-badge.grey { background: rgba(107,114,128,0.1); color: var(--muted); }
 </style>
 </head>
 <body>
@@ -140,6 +158,8 @@ h1 { font-size: 18px; font-weight: 700; }
   </div>
 </div>
 
+<div id="fleet-health" class="fleet-health" style="display:none"></div>
+
 <div id="sources-landing" style="display:none">
   <div id="source-pills" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px"></div>
   <div class="card">
@@ -162,6 +182,7 @@ h1 { font-size: 18px; font-weight: 700; }
   // ── Multi-source federation ──────────────────────────────────────
   var _sources = null;
   var _sourceData = {};
+  var _sourceHealth = {};
 
   async function loadSources() {
     try {
@@ -198,6 +219,121 @@ h1 { font-size: 18px; font-weight: 700; }
       _sourceData[s.id] = results[i].status === 'fulfilled' ? results[i].value : null;
     });
     return _sourceData;
+  }
+
+  async function fetchSourcesHealth() {
+    if (!_sources) return;
+    var results = await Promise.allSettled(
+      _sources.map(function(s) {
+        return fetch(s.url + '/storage/health-score?window_days=7')
+          .then(function(r) { return r.ok ? r.json() : null; });
+      })
+    );
+    _sources.forEach(function(s, i) {
+      _sourceHealth[s.id] = results[i].status === 'fulfilled' ? results[i].value : null;
+    });
+  }
+
+  function healthTierClass(score, thresholds) {
+    if (score === null || score === undefined) return 'grey';
+    var t = thresholds || { green: 80, yellow: 60 };
+    if (score >= t.green) return 'green';
+    if (score >= t.yellow) return 'yellow';
+    return 'red';
+  }
+
+  function fmtAgoShort(iso) {
+    if (!iso) return '';
+    var s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 60) return s + 's ago';
+    if (s < 3600) return Math.floor(s / 60) + 'm ago';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    return Math.floor(s / 86400) + 'd ago';
+  }
+
+  function computeFleetBreakdown() {
+    var healthy = 0, warning = 0, critical = 0, noData = 0;
+    var alerts = [];
+    var worst = null;
+
+    _sources.forEach(function(s) {
+      if (_sourceFilters[s.id] === false) return;
+      var data = _sourceData[s.id];
+      var health = _sourceHealth[s.id];
+      if (!data) return;
+
+      (data.topologies || []).forEach(function(t) {
+        if (!health || health.score === null || health.score === undefined) {
+          noData++;
+          return;
+        }
+        var thresholds = health.thresholds || { green: 80, yellow: 60 };
+        var score = health.score;
+        if (score >= thresholds.green) {
+          healthy++;
+        } else if (score >= thresholds.yellow) {
+          warning++;
+          alerts.push({ sourceId: s.id, topologyId: t.id, score: score, tier: 'warning', label: s.label });
+        } else {
+          critical++;
+          alerts.push({ sourceId: s.id, topologyId: t.id, score: score, tier: 'critical', label: s.label });
+        }
+        if (!worst || score < worst.score) {
+          worst = { sourceId: s.id, topologyId: t.id, score: score, label: s.label, thresholds: thresholds };
+        }
+      });
+    });
+
+    alerts.sort(function(a, b) {
+      if (a.tier === 'critical' && b.tier !== 'critical') return -1;
+      if (b.tier === 'critical' && a.tier !== 'critical') return 1;
+      return a.score - b.score;
+    });
+
+    return { healthy: healthy, warning: warning, critical: critical, noData: noData, total: healthy + warning + critical + noData, worst: worst, alerts: alerts };
+  }
+
+  function renderFleetHealthCard(breakdown) {
+    var el = document.getElementById('fleet-health');
+    if (!isFederated() || breakdown.total === 0 || (breakdown.noData === breakdown.total)) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = '';
+
+    var html = '';
+
+    if (breakdown.alerts.length > 0) {
+      var hasCritical = breakdown.critical > 0;
+      html += '<div class="fleet-alert' + (hasCritical ? ' has-critical' : '') + '">';
+      breakdown.alerts.forEach(function(a) {
+        var badgeClass = a.tier === 'critical' ? 'red' : 'yellow';
+        html += '<div class="alert-row">' +
+          '<span class="hdot ' + (a.tier === 'critical' ? 'failure' : '') + '" style="' + (a.tier === 'warning' ? 'background:var(--yellow)' : '') + '"></span>' +
+          '<strong>' + a.topologyId + '</strong>' +
+          '<span class="source-tag">' + a.label + '</span>' +
+          '<span class="health-badge ' + badgeClass + '">' + a.score + '</span>' +
+          '</div>';
+      });
+      html += '</div>';
+    }
+
+    if (breakdown.total === breakdown.healthy && breakdown.noData === 0) {
+      html += '<div class="fleet-breakdown"><span class="seg"><span class="dot green"></span> All ' + breakdown.total + ' pipelines healthy</span></div>';
+    } else {
+      html += '<div class="fleet-breakdown">';
+      if (breakdown.healthy > 0) html += '<span class="seg"><span class="dot green"></span> ' + breakdown.healthy + ' healthy</span>';
+      if (breakdown.warning > 0) html += '<span class="seg"><span class="dot yellow"></span> ' + breakdown.warning + ' warning</span>';
+      if (breakdown.critical > 0) html += '<span class="seg"><span class="dot red"></span> ' + breakdown.critical + ' critical</span>';
+      if (breakdown.noData > 0) html += '<span class="seg"><span class="dot grey"></span> ' + breakdown.noData + ' no data</span>';
+      html += '</div>';
+    }
+
+    if (breakdown.worst && breakdown.worst.score < (breakdown.worst.thresholds || { green: 80 }).green) {
+      html += '<div class="fleet-worst">Worst: ' + breakdown.worst.topologyId + ' (' + breakdown.worst.label + ') — <span class="health-badge ' + healthTierClass(breakdown.worst.score, breakdown.worst.thresholds) + '">' + breakdown.worst.score + '</span></div>';
+    }
+
+    el.innerHTML = html;
   }
 
   await loadSources();
@@ -298,6 +434,9 @@ h1 { font-size: 18px; font-weight: 700; }
     document.getElementById('sources-landing').style.display = '';
     document.querySelector('.subtitle').textContent = 'federated dashboard';
 
+    var breakdown = computeFleetBreakdown();
+    renderFleetHealthCard(breakdown);
+
     var pillsHtml = _sources.map(function(s) {
       var isActive = _sourceFilters[s.id] !== false;
       var hasError = _sourceData[s.id] === null;
@@ -333,20 +472,26 @@ h1 { font-size: 18px; font-weight: 700; }
     var cardsEl = document.getElementById('sources-topology-cards');
     cardsEl.innerHTML = allTopos.map(function(item) {
       var t = item.topo, s = item.source;
+      var health = _sourceHealth[s.id] || null;
+      var healthScore = health ? health.score : null;
+      var hTier = healthTierClass(healthScore, health && health.thresholds);
+      var borderColor = { green: 'var(--green)', yellow: 'var(--yellow)', red: 'var(--red)', grey: 'var(--border)' }[hTier];
       var ps = (t.current && t.current.phases_summary) || {};
       var total = (ps.success || 0) + (ps.failure || 0) + (ps.pending || 0) + (ps.in_progress || 0);
       var status = ps.failure ? 'failure' : ps.in_progress ? 'in_progress' : ps.success ? 'success' : 'pending';
       var dotClass = { success: 'success', failure: 'failure', in_progress: 'in_progress' }[status] || '';
       var stale = t.current && t.current.started && (Date.now() - new Date(t.current.started).getTime()) > 30 * 86400000;
 
-      return '<div class="card' + (stale ? ' source-card-unreachable' : '') + '" style="cursor:pointer" onclick="setHash({source:\'' + s.id + '\',topology:\'' + t.id + '\'})">' +
+      return '<div class="card' + (stale ? ' source-card-unreachable' : '') + '" style="cursor:pointer;border-left:3px solid ' + borderColor + '" onclick="setHash({source:\'' + s.id + '\',topology:\'' + t.id + '\'})">' +
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">' +
         '<span class="hdot ' + dotClass + '"></span>' +
         '<strong>' + t.id + '</strong>' +
         (stale ? '<span style="font-size:9px;color:var(--muted)">stale</span>' : '') +
+        '<span class="health-badge ' + hTier + '" style="margin-left:auto">' + (healthScore !== null ? healthScore : '—') + '</span>' +
         '</div>' +
         '<div class="source-tag">' + s.label + '</div>' +
         (t.current ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">Run #' + t.current.run_id + ' · ' + (total ? (ps.success || 0) + '/' + total + ' passed' : 'pending') + '</div>' : '<div style="font-size:11px;color:var(--muted);margin-top:4px">No builds</div>') +
+        (t.current && t.current.started ? '<div style="font-size:9px;color:var(--dim);margin-top:2px">' + fmtAgoShort(t.current.started) + '</div>' : '') +
         '</div>';
     }).join('');
   }
@@ -380,6 +525,8 @@ h1 { font-size: 18px; font-weight: 700; }
       if (_sourceFilters[s.id] === false) return;
       var data = _sourceData[s.id];
       if (!data) return;
+      var sourceHealth = _sourceHealth[s.id];
+      var healthScore = sourceHealth ? sourceHealth.score : null;
       (data.topologies || []).forEach(function(t) {
         var key = s.id + ':' + t.id;
         var d = histories[key];
@@ -396,18 +543,20 @@ h1 { font-size: 18px; font-weight: 700; }
           var prev5 = completed.slice(5, 10).filter(function(h) { return h.conclusion === 'success'; }).length / 5;
           trend = Math.round((recent5 - prev5) * 100);
         }
-        rows.push({ topology: t.id, source: s.label, passRate: passRate, avgDur: avgDur, flakyRate: flakyRate, trend: trend });
+        rows.push({ topology: t.id, source: s.label, passRate: passRate, avgDur: avgDur, flakyRate: flakyRate, trend: trend, healthScore: healthScore, healthThresholds: sourceHealth && sourceHealth.thresholds });
       });
     });
     if (rows.length === 0) { document.getElementById('sources-compare').style.display = 'none'; return; }
     document.getElementById('sources-compare').style.display = '';
-    rows.sort(function(a, b) { return (b.passRate || 0) - (a.passRate || 0); });
+    rows.sort(function(a, b) { return (a.healthScore === null ? 1 : b.healthScore === null ? -1 : a.healthScore - b.healthScore); });
     var durFmt = function(s) { if (s === null) return '—'; if (s < 60) return s + 's'; return Math.floor(s / 60) + 'm'; };
     var trendFmt = function(t) { if (t === null) return '—'; var cls = t > 0 ? 'green' : t < 0 ? 'red' : ''; return '<span class="value ' + cls + '">' + (t > 0 ? '+' : '') + t + '%</span>'; };
-    var html = '<table class="rankings-table"><tr><th>Topology</th><th>Source</th><th class="right">Pass Rate</th><th class="right">Avg Duration</th><th class="right">Flaky/Build</th><th class="right">Trend</th></tr>';
+    var html = '<table class="rankings-table"><tr><th>Topology</th><th>Source</th><th class="right">Health</th><th class="right">Pass Rate</th><th class="right">Avg Duration</th><th class="right">Flaky/Build</th><th class="right">Trend</th></tr>';
     rows.forEach(function(r) {
       var prColor = r.passRate === null ? '' : r.passRate >= 80 ? 'green' : r.passRate >= 50 ? 'yellow' : 'red';
+      var hColor = healthTierClass(r.healthScore, r.healthThresholds);
       html += '<tr><td style="font-weight:600">' + r.topology + '</td><td style="color:var(--muted)">' + r.source + '</td>' +
+        '<td class="right"><span class="health-badge ' + hColor + '">' + (r.healthScore !== null ? r.healthScore : '—') + '</span></td>' +
         '<td class="right"><span class="value ' + prColor + '">' + (r.passRate !== null ? r.passRate + '%' : '—') + '</span></td>' +
         '<td class="right" style="color:var(--muted)">' + durFmt(r.avgDur) + '</td>' +
         '<td class="right" style="color:var(--muted)">' + (r.flakyRate !== null ? r.flakyRate : '—') + '</td>' +
@@ -486,12 +635,14 @@ h1 { font-size: 18px; font-weight: 700; }
     document.getElementById('build-actions').style.display = 'none';
     loadSourceFilters();
     await fetchSourcesSummary();
+    await fetchSourcesHealth();
     await renderSourcesLanding();
     var histories = await fetchTopologyHistories();
     renderRankingsTable(histories);
     renderComparativeCharts(histories);
     setInterval(async function() {
       await fetchSourcesSummary();
+      await fetchSourcesHealth();
       renderSourcesLanding();
     }, 30000);
     return;
