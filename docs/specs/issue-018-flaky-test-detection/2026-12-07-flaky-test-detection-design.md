@@ -30,9 +30,18 @@ Insert a flaky rerun step into `run_with_healing()` in
    (one per line)
 3. Calls `provider_rerun_failed_tests_cmd(repo, build_file,
    failed_tests_file)` to get a provider-specific rerun command
-4. Runs the rerun command (plain eval — not through self-healing)
-5. If rerun passes → `[FAILURE_CLASS] flaky_test`, exit 0
+4. Runs the rerun command, capturing output to
+   `/tmp/rerun-$PHASE.log` via `tee`
+5. If rerun passes → write `[FAILURE_CLASS] flaky_test` and
+   `[FLAKY_TESTS] test1,test2` to `$LOGFILE`, set `EXIT_CODE=0`,
+   return 0
 6. If rerun fails → original `test_failure` classification, exit non-zero
+
+The rerun output is captured to a separate log so the original failure
+log is preserved for diagnostics. `provider_parse_stats` is called on
+the rerun log to update stats (zeroing `tests_failed`, incrementing
+`tests_flaky`). Temp files (`/tmp/failed-tests-$PHASE.txt`,
+`/tmp/rerun-$PHASE.log`) are cleaned up in the existing `cleanup` trap.
 
 This mirrors the existing infrastructure retry pattern (lines 448-449)
 where a failed build is retried once after repair. Single rerun attempt
@@ -54,11 +63,24 @@ New:
   if grep -qE "$TEST_FAILURE_PATTERN" "$LOGFILE"; then
     if [ "${OVERUNITY_FLAKY_DETECTION:-}" = "true" ] &&
        type -t provider_rerun_failed_tests_cmd >/dev/null 2>&1; then
-      # extract failed tests, rerun, classify
-      ...
-      if rerun passes: return 0
+      FAILED_TESTS_FILE="/tmp/failed-tests-$PHASE.txt"
+      extract_failed_tests "$LOGFILE" "$FAILED_TESTS_FILE"
+      if [ -s "$FAILED_TESTS_FILE" ]; then
+        RERUN_CMD=$(provider_rerun_failed_tests_cmd \
+          "$OVERUNITY_REPO" "$OVERUNITY_BUILD_FILE" "$FAILED_TESTS_FILE")
+        RERUN_LOG="/tmp/rerun-$PHASE.log"
+        eval "$RERUN_CMD" 2>&1 | tee "$RERUN_LOG"
+        RERUN_EXIT=${PIPESTATUS[0]}
+        if [ "$RERUN_EXIT" -eq 0 ]; then
+          FLAKY_NAMES=$(paste -sd, "$FAILED_TESTS_FILE")
+          echo "[FAILURE_CLASS] flaky_test" >> "$LOGFILE"
+          echo "[FLAKY_TESTS] $FLAKY_NAMES" >> "$LOGFILE"
+          EXIT_CODE=0
+          return 0
+        fi
+      fi
     fi
-    echo "[FAILURE_CLASS] test_failure"
+    echo "[FAILURE_CLASS] test_failure" >> "$LOGFILE"
     return $EXIT_CODE
   fi
 ```
@@ -94,41 +116,78 @@ New optional provider function:
 Returns a command string that runs only the tests listed in
 `failed_tests_file` (one test identifier per line).
 
-| Provider | Rerun command |
-|----------|--------------|
-| Maven | `mvn test -f $build_file -pl $module -Dtest=$class#method` |
-| npm | `npx jest --testNamePattern "test1\|test2"` |
-| Gradle | `gradle test --tests "Class.method"` |
-| Rust | `cargo test test_name1 test_name2` |
-| dotnet | `dotnet test --filter "FullyQualifiedName~Test1\|..."` |
+| Provider | Rerun command | Precision |
+|----------|--------------|-----------|
+| Maven | `mvn test -f $build_file -Dtest=$class#method` | Surefire `-Dtest` accepts `Class#method` format; no `-pl` needed — Surefire filters to named tests across all modules |
+| npm | `npx jest --testNamePattern "$escaped_pattern"` | Regex-escape test names (parentheses, brackets, etc.) before joining with `\|` |
+| Gradle | `gradle test --tests "Class.method" --tests "Class2.method2"` | One `--tests` flag per test — Gradle does not accept multiple tests in a single flag |
+| Rust | `cargo test --exact test_name1 test_name2` | `--exact` prevents substring matching (`test_conn` matching `test_conn_timeout`) |
+| dotnet | `dotnet test --filter "FullyQualifiedName=Test1\|FullyQualifiedName=Test2"` | `=` for exact match, not `~` (contains) which matches unrelated tests |
 
 For Maven, test identifiers from parse_stats are
-`com.example.FooTest.testBar` — the rerun command needs to convert to
-Surefire format `com.example.FooTest#testBar`.
+`com.example.FooTest.testBar` — the rerun command converts to
+Surefire format `com.example.FooTest#testBar`. Surefire's `-Dtest`
+flag handles cross-module filtering — no `-pl` is needed because
+only the named tests execute regardless of how many modules are in
+the reactor.
+
+For npm, test names are human-readable descriptions (e.g. "should
+handle (edge cases)"). The provider must regex-escape metacharacters
+before constructing `--testNamePattern`.
 
 ### Configuration
 
 ```yaml
 # overunity.yaml
-flaky-detection: true  # default: false
+build:
+  flaky-detection: true  # default: false
 ```
 
-`read-config.py` outputs `flaky-detection` → `OVERUNITY_FLAKY_DETECTION`
-environment variable, passed through reactor.yml via `config_json`.
+Config propagation chain (all required):
+
+1. **`read-config.py`** — `resolve_config()` adds
+   `'flaky-detection': str(build.get('flaky-detection', False))` to
+   the output dict (under `build:`, alongside `provider`, `java-version`)
+2. **`reactor.yml` read-config job** — outputs `flaky-detection` so it
+   flows into `config_json` for downstream jobs
+3. **`build-level.yml` Build step env block** — adds
+   `OVERUNITY_FLAKY_DETECTION: ${{ steps.config.outputs.flaky-detection }}`
+4. **`build-level.sh`** — `OVERUNITY_FLAKY_DETECTION` is inherited by
+   `run-with-progress.sh` from the shell environment (no explicit export
+   needed — it's set in the GitHub Actions env block)
+
+**Surefire interaction:** Consumers using Surefire's
+`rerunFailingTestsCount` should disable it when enabling
+`flaky-detection` to avoid redundant retries (Surefire retries N times,
+then overunity retries once more). Document this in
+`docs/configuration.md`.
 
 ### Telemetry
 
-When a flaky rerun succeeds:
+When a flaky rerun succeeds, all markers are appended to `$LOGFILE`
+(consistent with every other failure class path):
 
 ```
 [FAILURE_CLASS] flaky_test
 [FLAKY_TESTS] com.example.FooTest.testBar,com.example.BazTest.testQux
+[HEAL_EVENT] {"error_class":"flaky_test","remedy":"rerun_failed_tests","outcome":"success","tests":["com.example.FooTest.testBar"]}
 ```
 
-The `[FLAKY_TESTS]` marker records individual test identities for
-cross-build correlation in the flaky test tracker (#26). The
-`provider_parse_stats` output for the rerun is NOT recorded separately
-— only the original failure's test names matter for tracking.
+The `[HEAL_EVENT]` integrates with the existing healing telemetry
+pipeline (`emit_heal_attempt()`, `update-progress.sh`, storage
+backend), satisfying issue #18 requirement 4 ("record the test name in
+healing telemetry").
+
+**Consumers that must be updated:**
+
+- **`update-progress.sh`** — parse `[FLAKY_TESTS]` marker, add
+  `flaky_test` to the OTel semantic conventions map as
+  `task.run.result: 'success'` (not `'failure'`), add `flaky_test` to
+  the `task.type` classification check
+- **`assemble-storage-payload.py`** — when `failure_class` is
+  `flaky_test`, set `tests_failed=0` and `tests_flaky=N` in the
+  storage payload (from the rerun's parse_stats output, not the
+  original failure's)
 
 When a flaky rerun fails, the original markers stand:
 ```
@@ -155,10 +214,13 @@ logged for telemetry but do not block CI. This matches industry standard
 ### `scripts/run-with-progress.sh`
 
 - `run_with_healing()`: insert flaky rerun block after test failure
-  detection
+  detection (see §Insertion point for pseudocode)
 - New helper `extract_failed_tests()`: calls `provider_parse_stats`,
   writes failed test names to file
-- New telemetry: `[FAILURE_CLASS] flaky_test`, `[FLAKY_TESTS] ...`
+- Telemetry: `[FAILURE_CLASS] flaky_test`, `[FLAKY_TESTS] ...`,
+  `[HEAL_EVENT] ...` appended to `$LOGFILE`
+- Temp file cleanup in `cleanup` trap: remove
+  `/tmp/failed-tests-$PHASE.txt` and `/tmp/rerun-$PHASE.log`
 
 ### `scripts/build-level.sh`
 
@@ -167,13 +229,33 @@ logged for telemetry but do not block CI. This matches industry standard
 
 ### `scripts/read-config.py`
 
-- Add `flaky-detection` config key (boolean, default false)
+- Add `flaky-detection` config key under `build:` (boolean, default
+  false)
 - Output as `flaky-detection` in job outputs
+
+### `.github/workflows/build-level.yml`
+
+- Add `OVERUNITY_FLAKY_DETECTION: ${{ steps.config.outputs.flaky-detection }}`
+  to the Build step's `env:` block
+
+### `scripts/update-progress.sh`
+
+- Parse `[FLAKY_TESTS]` marker from logfile
+- Add `flaky_test` to OTel semantic conventions map:
+  `'flaky_test': 'success'`
+- Update `task.type` classification to match `flaky_test`
+
+### `scripts/assemble-storage-payload.py`
+
+- When `failure_class` is `flaky_test`, set `tests_failed=0` and
+  populate `tests_flaky` count from the flaky test names
 
 ### `scripts/providers/INTERFACE.md`
 
 - Document `provider_rerun_failed_tests_cmd` as optional function
 - Specify contract: reads test names from file, returns command string
+- Note precision requirements per provider (regex escaping, exact
+  matching, multi-flag syntax)
 
 ### `scripts/providers/maven/provider.sh`
 
@@ -185,22 +267,32 @@ logged for telemetry but do not block CI. This matches industry standard
 ### `scripts/providers/npm/provider.sh`
 
 - Add `provider_rerun_failed_tests_cmd`
-- Command: `npx jest --testNamePattern "$pattern"`
+- Regex-escape test name metacharacters before constructing pattern
+- Command: `npx jest --testNamePattern "$escaped_pattern"`
 
 ### `scripts/providers/gradle/provider.sh`
 
 - Add `provider_rerun_failed_tests_cmd`
-- Command: `gradle test --tests "$tests"`
+- One `--tests` flag per test
+- Command: `gradle test --tests "Class1.method1" --tests "Class2.method2"`
 
 ### `scripts/providers/rust/provider.sh`
 
 - Add `provider_rerun_failed_tests_cmd`
-- Command: `cargo test $test_names`
+- Use `--exact` for precise matching
+- Command: `cargo test --exact $test_names`
 
 ### `scripts/providers/dotnet/provider.sh`
 
 - Add `provider_rerun_failed_tests_cmd`
-- Command: `dotnet test --filter "$filter"`
+- Use `=` (exact) not `~` (contains) operator
+- Command: `dotnet test --filter "FullyQualifiedName=Test1|..."`
+
+### `docs/configuration.md`
+
+- Document `flaky-detection` config key
+- Note Surefire `rerunFailingTestsCount` interaction — recommend
+  disabling native rerun when enabling overunity flaky detection
 
 ## Testing
 
@@ -220,14 +312,16 @@ logged for telemetry but do not block CI. This matches industry standard
 ## Scope exclusions
 
 - **Flaky test tracker dashboard** (#26) — downstream consumer of
-  `[FLAKY_TESTS]` telemetry. Separate issue.
-- **Healing effectiveness feedback** (#19) — the flaky rerun is logged
-  as a distinct failure class, not as a heal event. No changes to
-  healing telemetry.
+  `[FLAKY_TESTS]` telemetry. Separate issue. The `[FLAKY_TESTS]`
+  marker and `[HEAL_EVENT]` data are written to the log and consumed
+  by `update-progress.sh` / storage in this spec; the dashboard UI
+  for cross-build correlation is #26's scope.
 - **Multi-attempt reruns** — single rerun is sufficient. A test that
   fails twice is broken.
 - **Provider-native rerun mechanisms** (Surefire rerunFailingTestsCount)
   — the orchestration-level rerun replaces these for consistency.
+  Consumers should disable native rerun when enabling `flaky-detection`
+  (documented in `docs/configuration.md`).
 
 ## References
 
