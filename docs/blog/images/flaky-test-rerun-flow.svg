@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#374151"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="360" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#111827">Flaky Test Detection Flow</text>
+  <text x="360" y="48" text-anchor="middle" font-size="11" fill="#6b7280">Inside run_with_healing() — after test failure detection</text>
+
+  <!-- Build runs -->
+  <rect x="280" y="70" width="160" height="36" rx="6" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="360" y="93" text-anchor="middle" font-weight="600" fill="#1e40af">Build runs</text>
+
+  <!-- Test failure? -->
+  <polygon points="360,130 440,165 360,200 280,165" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+  <text x="360" y="162" text-anchor="middle" font-size="12" fill="#92400e">Tests fail?</text>
+
+  <!-- No path - success -->
+  <line x1="440" y1="165" x2="560" y2="165" stroke="#059669" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+  <rect x="565" y="147" width="130" height="36" rx="6" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+  <text x="630" y="170" text-anchor="middle" font-weight="600" fill="#065f46">exit 0 ✓</text>
+  <text x="500" y="157" text-anchor="middle" font-size="11" fill="#059669">no</text>
+
+  <!-- Yes path down -->
+  <line x1="360" y1="200" x2="360" y2="230" stroke="#374151" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="372" y="220" font-size="11" fill="#374151">yes</text>
+
+  <!-- Flaky detection enabled? -->
+  <polygon points="360,230 460,268 360,306 260,268" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+  <text x="360" y="264" text-anchor="middle" font-size="11" fill="#92400e">flaky-detection</text>
+  <text x="360" y="278" text-anchor="middle" font-size="11" fill="#92400e">enabled?</text>
+
+  <!-- No - immediate test_failure -->
+  <line x1="260" y1="268" x2="100" y2="268" stroke="#dc2626" stroke-width="1.5" marker-end="url(#arrow-red)"/>
+  <rect x="10" y="250" width="85" height="36" rx="6" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="52" y="273" text-anchor="middle" font-weight="600" font-size="12" fill="#991b1b">test_failure</text>
+  <text x="175" y="258" text-anchor="middle" font-size="11" fill="#dc2626">no</text>
+
+  <!-- Yes path down -->
+  <line x1="360" y1="306" x2="360" y2="330" stroke="#374151" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="372" y="322" font-size="11" fill="#374151">yes</text>
+
+  <!-- Extract failed tests -->
+  <rect x="270" y="330" width="180" height="36" rx="6" fill="#e0e7ff" stroke="#6366f1" stroke-width="1.5"/>
+  <text x="360" y="348" text-anchor="middle" font-size="12" fill="#3730a3">parse_stats →</text>
+  <text x="360" y="361" text-anchor="middle" font-size="12" fill="#3730a3">extract failed tests</text>
+
+  <!-- Rerun -->
+  <line x1="360" y1="366" x2="360" y2="390" stroke="#374151" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="250" y="390" width="220" height="36" rx="6" fill="#e0e7ff" stroke="#6366f1" stroke-width="1.5"/>
+  <text x="360" y="413" text-anchor="middle" font-weight="600" font-size="12" fill="#3730a3">rerun_failed_tests_cmd</text>
+
+  <!-- Rerun result -->
+  <line x1="360" y1="426" x2="360" y2="450" stroke="#374151" stroke-width="1.5"/>
+
+  <!-- Pass -->
+  <line x1="360" y1="450" x2="560" y2="450" stroke="#059669" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+  <rect x="565" y="432" width="140" height="36" rx="6" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+  <text x="635" y="450" text-anchor="middle" font-weight="600" font-size="12" fill="#065f46">flaky_test</text>
+  <text x="635" y="463" text-anchor="middle" font-size="11" fill="#065f46">exit 0 ✓</text>
+  <text x="470" y="443" text-anchor="middle" font-size="11" fill="#059669">pass</text>
+
+  <!-- Fail -->
+  <line x1="360" y1="450" x2="100" y2="450" stroke="#dc2626" stroke-width="1.5" marker-end="url(#arrow-red)"/>
+  <rect x="10" y="432" width="85" height="36" rx="6" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="52" y="455" text-anchor="middle" font-weight="600" font-size="12" fill="#991b1b">test_failure</text>
+  <text x="190" y="443" text-anchor="middle" font-size="11" fill="#dc2626">fail again</text>
+</svg>
