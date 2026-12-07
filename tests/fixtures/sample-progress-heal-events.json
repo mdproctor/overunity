@@ -1,0 +1,38 @@
+{
+  "current": {
+    "run_id": 99999,
+    "repo": "myorg/myrepo",
+    "commit": "def5678",
+    "branch": "main",
+    "started": "2026-12-01T10:00:00Z",
+    "phases": [
+      {
+        "name": "engine",
+        "status": "success",
+        "duration_s": 120,
+        "tests_run": 50,
+        "tests_failed": 0,
+        "tests_flaky": 0,
+        "tests_skipped": 0,
+        "heal_events": [
+          {
+            "error_class": "corrupt_jar",
+            "detected": true,
+            "pattern_matched": "invalid LOC header",
+            "remedy": "clear_corrupt_jars",
+            "remedy_attempted": true,
+            "retry_outcome": "success"
+          },
+          {
+            "error_class": "network",
+            "detected": true,
+            "pattern_matched": "Connection reset",
+            "remedy": "clear_resolution_cache",
+            "remedy_attempted": true,
+            "retry_outcome": "failure"
+          }
+        ]
+      }
+    ]
+  }
+}

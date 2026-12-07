@@ -2727,6 +2727,26 @@ def _():
     assert payload['heal_events'][0]['remedy_succeeded'] == 1
     assert payload['heal_events'][0]['remedy_attempted'] == 1
 
+SAMPLE_PROGRESS_HEAL = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-progress-heal-events.json')
+
+@test('assemble-payload: maps retry_outcome to remedy_succeeded')
+def _():
+    result = subprocess.run(
+        ['python3', ASSEMBLE_PAYLOAD, '--progress', SAMPLE_PROGRESS_HEAL,
+         '--finished', '2026-12-01T10:02:00Z'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    payload = json.loads(result.stdout)
+    events = payload['heal_events']
+    assert len(events) == 2, f'expected 2 heal events, got {len(events)}'
+    corrupt = [e for e in events if e['error_class'] == 'corrupt_jar'][0]
+    network = [e for e in events if e['error_class'] == 'network'][0]
+    assert corrupt['remedy_succeeded'] == 1, \
+        f'corrupt_jar should map success to 1, got {corrupt.get("remedy_succeeded")}'
+    assert network['remedy_succeeded'] == 0, \
+        f'network should map failure to 0, got {network.get("remedy_succeeded")}'
+
 @test('assemble-payload: computes duration')
 def _():
     result = subprocess.run(

@@ -133,6 +133,9 @@ def assemble(progress_data, finished_time, cancelled=False):
 
         phase_heal_events = p.get('heal_events', [])
         if phase_heal_events:
+            for evt in phase_heal_events:
+                if 'remedy_succeeded' not in evt and 'retry_outcome' in evt:
+                    evt['remedy_succeeded'] = 1 if evt['retry_outcome'] == 'success' else 0
             all_heal_events.extend(phase_heal_events)
         else:
             sh = p.get('self_healing', {})
