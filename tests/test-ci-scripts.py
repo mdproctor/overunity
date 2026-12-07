@@ -6605,6 +6605,21 @@ def _():
                 f'{name}/provider.sh missing provider_check_base_cached'
 
 
+# ── Telemetry pipeline tests ──────────────────────────────────────
+
+@test('update-progress: flaky_test maps to OTel success')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'update-progress.sh')) as f:
+        content = f.read()
+    assert "'flaky_test': 'success'" in content, "flaky_test not in OTel map or not mapped to success"
+
+@test('assemble-storage: flaky_test maps to OTel success')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'assemble-storage-payload.py')) as f:
+        content = f.read()
+    assert "'flaky_test': 'success'" in content, "flaky_test not in OTEL_RESULT_MAP or not mapped to success"
+
+
 # ── Provider rerun command tests ──────────────────────────────────
 
 @test('provider rerun: maven converts test names to Surefire format')

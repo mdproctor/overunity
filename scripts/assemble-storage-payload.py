@@ -23,6 +23,7 @@ OTEL_RESULT_MAP = {
     'stale_cache': 'error',
     'timeout': 'timeout',
     'unknown': 'failure',
+    'flaky_test': 'success',
 }
 
 OTEL_CONCLUSION_MAP = {
@@ -95,7 +96,10 @@ def assemble(progress_data, finished_time, cancelled=False):
         flaky_count = tests_flaky
         flaky_tests_list = failed_tests[:flaky_count] if flaky_count > 0 else []
 
-        otel_task_type = 'test' if (fc == 'test_failure' or tests_flaky > 0 or (tests_run > 0 and tests_failed > 0)) else 'build'
+        if fc == 'flaky_test':
+            tests_flaky = tests_failed
+            tests_failed = 0
+        otel_task_type = 'test' if (fc == 'test_failure' or fc == 'flaky_test' or tests_flaky > 0 or (tests_run > 0 and tests_failed > 0)) else 'build'
         if fc:
             otel_task_result = OTEL_RESULT_MAP.get(fc, 'failure')
         elif p.get('status') == 'success':

@@ -208,7 +208,7 @@ elif '$STATUS' in ('success', 'failure', 'skipped'):
             data['duration_s'] = int((e - s).total_seconds())
         except Exception as _e: print(f'::debug::stats parse: {_e}', file=__import__('sys').stderr)
     data.update(stats)
-    otel_map = {'code_failure': 'failure', 'test_failure': 'failure', 'infra_failure': 'error', 'infra_healed': 'error', 'stale_cache': 'error', 'timeout': 'timeout', 'unknown': 'failure'}
+    otel_map = {'code_failure': 'failure', 'test_failure': 'failure', 'infra_failure': 'error', 'infra_healed': 'error', 'stale_cache': 'error', 'timeout': 'timeout', 'unknown': 'failure', 'flaky_test': 'success'}
     fc = data.get('failure_class', '')
     if fc:
         data['cicd.pipeline.task.run.result'] = otel_map.get(fc, 'failure')
@@ -221,7 +221,7 @@ elif '$STATUS' in ('success', 'failure', 'skipped'):
     tf = data.get('tests_flaky', 0)
     tr = data.get('tests_run', 0)
     tfl = data.get('tests_failed', 0)
-    data['cicd.pipeline.task.type'] = 'test' if (fc == 'test_failure' or tf > 0 or (tr > 0 and tfl > 0)) else 'build'
+    data['cicd.pipeline.task.type'] = 'test' if (fc == 'test_failure' or fc == 'flaky_test' or tf > 0 or (tr > 0 and tfl > 0)) else 'build'
 print(json.dumps(data, indent=2))
 ")
     rm -rf "$TMPDIR_PF"
@@ -263,7 +263,7 @@ print(json.dumps(e))
     RUN_ID="${GITHUB_RUN_ID:-0}"
     python3 -c "
 import json, os, sys
-otel_map = {'code_failure': 'failure', 'test_failure': 'failure', 'infra_failure': 'error', 'infra_healed': 'error', 'stale_cache': 'error', 'timeout': 'timeout', 'unknown': 'failure'}
+otel_map = {'code_failure': 'failure', 'test_failure': 'failure', 'infra_failure': 'error', 'infra_healed': 'error', 'stale_cache': 'error', 'timeout': 'timeout', 'unknown': 'failure', 'flaky_test': 'success'}
 for phase in json.loads(sys.argv[1]):
     status = phase.get('status', '')
     name = phase.get('name', '')
