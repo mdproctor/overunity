@@ -520,6 +520,7 @@ jobs:
     outputs:
       build-flags: ${{ steps.flags.outputs.build-flags }}
       build-args: ${{ steps.flags.outputs.build-args }}
+      test-flags: ${{ steps.flags.outputs.test-flags }}
       matrices: ${{ steps.matrices.outputs.matrices }}
       timeouts: ${{ steps.matrices.outputs.timeouts }}
       test-matrices: ${{ steps.matrices.outputs.test_matrices }}
@@ -660,6 +661,7 @@ jobs:
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
+          echo "test-flags=-DskipFrontend=true -Dcasehub-packages.phase=none -Dnative.provision.skip=true" >> "$GITHUB_OUTPUT"
 
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
@@ -983,7 +985,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ''
+      build_flags: ${{ needs.config.outputs.test-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1007,7 +1009,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ''
+      build_flags: ${{ needs.config.outputs.test-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1031,7 +1033,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ''
+      build_flags: ${{ needs.config.outputs.test-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1055,7 +1057,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ''
+      build_flags: ${{ needs.config.outputs.test-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1079,7 +1081,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ''
+      build_flags: ${{ needs.config.outputs.test-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
@@ -1103,7 +1105,7 @@ jobs:
       resume_from: ''
       source_run_id: ''
       source_repository: ''
-      build_flags: ''
+      build_flags: ${{ needs.config.outputs.test-flags }}
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
