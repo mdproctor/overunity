@@ -198,6 +198,7 @@ jobs:
       submodule-depth: ${{ steps.config.outputs.OVERUNITY_SUBMODULE_DEPTH }}
       flaky-detection: ${{ steps.config.outputs.flaky-detection }}
       test-timing: ${{ steps.config.outputs.test-timing }}
+      cache-source: ${{ steps.config.outputs.OVERUNITY_CACHE_SOURCE }}
       cache-provider: ${{ steps.config.outputs.OVERUNITY_CACHE_PROVIDER }}
       runner-size: ${{ steps.config.outputs.OVERUNITY_RUNNER_SIZE }}
       self-hosted: ${{ steps.config.outputs.OVERUNITY_SELF_HOSTED }}
@@ -342,9 +343,41 @@ jobs:
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MIRROR_PRIME_PATHS: ${{ needs.read-config.outputs.mirror-prime }}
+      - name: L0 — restore from cache source
+        id: l0-restore
+        if: steps.cache-restore.outputs.cache-hit != 'true' && needs.read-config.outputs.cache-source != ''
+        continue-on-error: true
+        run: |
+          CACHE_SOURCE="${{ needs.read-config.outputs.cache-source }}"
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+          echo "Cache miss — restoring from $CACHE_SOURCE..."
+          RUN_ID=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || echo "")
+          if [ -z "$RUN_ID" ]; then
+            echo "::notice::No successful run found in $CACHE_SOURCE — falling back to Maven Central"
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name warm-cache --dir /tmp/warm-cache-download 2>/dev/null || {
+            echo "::notice::Warm cache artifact not found in $CACHE_SOURCE run $RUN_ID — falling back"
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          if [ -f /tmp/warm-cache-download/warm-cache.tar.zst ]; then
+            mkdir -p "$CACHE_PATH"
+            tar -I zstd -xf /tmp/warm-cache-download/warm-cache.tar.zst -C "$CACHE_PATH"
+            echo "::notice::Restored warm cache from $CACHE_SOURCE (run $RUN_ID)"
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Warm cache archive not found in download"
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+          fi
+          rm -rf /tmp/warm-cache-download
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Verify and complete dependencies
         id: download
-        if: steps.cache-restore.outputs.cache-hit != 'true'
+        if: steps.cache-restore.outputs.cache-hit != 'true' && steps.l0-restore.outputs.restored != 'true'
         timeout-minutes: 20
         continue-on-error: true
         run: |
@@ -442,11 +475,37 @@ jobs:
         with:
           path: ${{ steps.provider.outputs.cache_path }}
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-latest
+      - name: Publish warm cache for downstream repos
+        if: always() && (steps.cache-restore.outputs.cache-hit == 'true' || steps.download.conclusion == 'success' || steps.l0-restore.outputs.restored == 'true')
+        continue-on-error: true
+        run: |
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+          if [ ! -d "$CACHE_PATH" ]; then
+            echo "::notice::No cache to publish"
+            exit 0
+          fi
+          tar -I zstd -cf /tmp/warm-cache.tar.zst -C "$CACHE_PATH" .
+          SIZE=$(du -h /tmp/warm-cache.tar.zst | cut -f1)
+          echo "::notice::Warm cache archive: $SIZE"
+        timeout-minutes: 5
+      - name: Upload warm cache artifact
+        if: always() && (steps.cache-restore.outputs.cache-hit == 'true' || steps.download.conclusion == 'success' || steps.l0-restore.outputs.restored == 'true')
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: warm-cache
+          path: /tmp/warm-cache.tar.zst
+          retention-days: 30
+          if-no-files-found: ignore
+          compression-level: 0
       - name: Report cache status
         if: always()
         run: |
           DELTA="${{ steps.download.outputs.delta }}"
-          if [ "${DELTA:-0}" -gt 10240 ]; then
+          if [ "${{ steps.l0-restore.outputs.restored }}" = "true" ]; then
+            echo "::notice::Cache restored from L0 source (${{ needs.read-config.outputs.cache-source }})"
+          elif [ "${DELTA:-0}" -gt 10240 ]; then
             echo "::notice::Cache grew by ${DELTA}KB — was incomplete, now saved for next run"
           else
             echo "::notice::Cache verified — delta ${DELTA:-0}KB"

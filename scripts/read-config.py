@@ -135,6 +135,7 @@ def resolve_config(raw):
         'OVERUNITY_CASCADE': json.dumps(raw.get('cascade', [])),
         'OVERUNITY_PROPAGATION': raw.get('propagation', 'single'),
         'test-timing': build.get('test-timing', 'skip'),
+        'OVERUNITY_CACHE_SOURCE': build.get('cache-source', ''),
         'OVERUNITY_CACHE_PROVIDER': runners.get('cache-provider', 'github'),
         'OVERUNITY_RUNNER_SIZE': runners.get('size', 'standard'),
         'OVERUNITY_SELF_HOSTED': str(runners.get('self-hosted', False)).lower(),

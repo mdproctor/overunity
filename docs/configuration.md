@@ -212,6 +212,7 @@ default project key for cache naming.
 | `mirror-prime` | list | `[]` | Maven Central artifact paths to pre-warm on the CDN edge cache before build jobs start. Each path is a Maven-style artifact path (e.g. `org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar`). Requires `maven-mirror`. No token needed (read-only). |
 | `flaky-detection` | boolean | `false` | When enabled, overunity retries failed tests once. If the rerun passes, the build is green and tests are classified as flaky in telemetry. Supported providers: maven, npm, gradle, rust, dotnet. If your Maven project uses Surefire `rerunFailingTestsCount`, disable it when enabling this — overunity's flaky detection replaces the need for Surefire-level retries. |
 | `test-timing` | string | `skip` | Controls when tests run relative to compilation in multi-level pipelines. `skip` = no tests (compile only). `per-level` = test each level as soon as it compiles, alongside downstream compilation. `after-pipeline` = compile all levels first, then test sequentially. Override via dispatch input: `-f test_timing=per-level`. The dispatch input takes precedence over the config value. |
+| `cache-source` | string | `""` | Repository to restore warm cache from on cache miss (e.g. `casehubio/casehub-all`). The source repo's latest successful run must have a `warm-cache` artifact. Fallback chain: local cache hit → L0 restore from source → resolve from internet. Requires `GH_PAT` secret for cross-repo access. |
 
 ### `pipeline`
 

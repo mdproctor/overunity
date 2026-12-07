@@ -6989,6 +6989,51 @@ def _():
         assert 'test-matrices' in matrix_ref or 'test_matrices' in matrix_ref, \
             f'test-level{n} should read from test-matrices, got: {matrix_ref}'
 
+@test('read-config: cache-source defaults to empty')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven'}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('OVERUNITY_CACHE_SOURCE') == '', f"got: {config.get('OVERUNITY_CACHE_SOURCE')}"
+    finally:
+        os.unlink(path)
+
+@test('read-config: cache-source propagates')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven', 'cache-source': 'casehubio/casehub-all'}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('OVERUNITY_CACHE_SOURCE') == 'casehubio/casehub-all', f"got: {config.get('OVERUNITY_CACHE_SOURCE')}"
+    finally:
+        os.unlink(path)
+
+@test('reactor.yml: warm cache has L0 restore step')
+def _():
+    jobs = workflow.get('jobs', {})
+    warm = jobs.get('warm-cache', {})
+    steps = warm.get('steps', [])
+    step_names = [s.get('name', '') for s in steps]
+    assert any('L0' in name and 'cache source' in name.lower() for name in step_names), \
+        f'warm-cache missing L0 restore step, got: {step_names}'
+
+@test('reactor.yml: warm cache publishes artifact for downstream repos')
+def _():
+    jobs = workflow.get('jobs', {})
+    warm = jobs.get('warm-cache', {})
+    steps = warm.get('steps', [])
+    has_upload = any(s.get('uses', '').startswith('actions/upload-artifact') for s in steps)
+    assert has_upload, 'warm-cache should upload cache artifact for downstream repos'
+
 @test('read-config: runner config defaults')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
