@@ -289,7 +289,7 @@ jobs:
           if [ -n "$MAVEN_PROXY_URL" ]; then
             ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
-          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS --offline
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
