@@ -200,6 +200,21 @@ a:hover { text-decoration: underline; }
 .dora-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
 .dora-sparkline { margin: 4px auto; display: block; }
 
+.flaky-card { display: none; }
+.flaky-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.flaky-table th { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; text-align: left; padding: 4px 8px; cursor: pointer; user-select: none; border-bottom: 1px solid var(--border); }
+.flaky-table th:hover { color: var(--text); }
+.flaky-table th.sorted { color: var(--text); }
+.flaky-table td { font-size: 11px; padding: 4px 8px; border-bottom: 1px solid rgba(48,54,61,0.5); }
+.flaky-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flaky-warn { color: var(--yellow); font-size: 10px; margin-right: 4px; }
+.flaky-rate { font-weight: 600; }
+.flaky-rate.high { color: var(--red); }
+.flaky-rate.med { color: var(--yellow); }
+.flaky-rate.low { color: var(--muted); }
+.flaky-history { vertical-align: middle; }
+.flaky-footer { font-size: 9px; color: var(--muted); margin-top: 6px; }
+
 .history-item { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 3px; overflow: hidden; }
 .history-summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; font-size: 11px; transition: background 0.1s; flex-wrap: wrap; }
 .history-summary:hover { background: rgba(255,255,255,0.02); }
@@ -333,6 +348,11 @@ a:hover { text-decoration: underline; }
 <div id="dora-card" class="card dora-card">
   <h2>DORA Metrics <span class="dora-toggle"><button id="dora-7d" class="active">7d</button> <button id="dora-30d">30d</button></span></h2>
   <div id="dora-content"></div>
+</div>
+
+<div id="flaky-card" class="card flaky-card">
+  <h2>Flaky Tests</h2>
+  <div id="flaky-content"></div>
 </div>
 
 <div id="current-section"></div>
@@ -1289,6 +1309,69 @@ document.getElementById('dora-30d').onclick = function() {
   renderDoraCard(window._dora30);
 };
 
+// ── Flaky Tests panel ───────────────────────────────────────────
+let flakySortKey = 'flakiness_score';
+let flakySortAsc = false;
+
+function renderFlakyPanel(data) {
+  const card = document.getElementById('flaky-card');
+  const el = document.getElementById('flaky-content');
+  if (!data || !data.length) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  window._flakyData = data;
+
+  const sorted = [...data].sort((a, b) => {
+    const av = a[flakySortKey] ?? 0, bv = b[flakySortKey] ?? 0;
+    return flakySortAsc ? av - bv : bv - av;
+  });
+
+  function rateCls(r) { return r > 0.20 ? 'high' : r > 0.10 ? 'med' : 'low'; }
+
+  const thSort = k => `class="${flakySortKey===k?'sorted':''}" data-sort="${k}"`;
+
+  el.innerHTML =
+    '<table class="flaky-table"><thead><tr>' +
+      `<th ${thSort('flakiness_score')}>Test</th>` +
+      `<th ${thSort('flake_rate')}>Rate</th>` +
+      `<th ${thSort('flake_count')}>Count</th>` +
+      '<th>History</th>' +
+    '</tr></thead><tbody>' +
+    sorted.map(t => {
+      const shortName = (t.test_class ? t.test_class.split('.').pop() + '.' : '') +
+                        t.test_name.split('.').pop();
+      const warn = t.quarantine ? '<span class="flaky-warn">⚠</span>' : '';
+      const pct = Math.round(t.flake_rate * 100);
+      return '<tr>' +
+        `<td class="flaky-name" title="${esc(t.test_name)}">${warn}${esc(shortName)}</td>` +
+        `<td class="flaky-rate ${rateCls(t.flake_rate)}">${pct}%</td>` +
+        `<td>${t.flake_count}</td>` +
+        `<td class="flaky-history"><canvas class="flaky-spark" data-test="${esc(t.test_name)}" width="60" height="14"></canvas></td>` +
+      '</tr>';
+    }).join('') +
+    '</tbody></table>' +
+    '<div class="flaky-footer">⚠ = quarantine recommended (&gt;20% flake rate)</div>';
+
+  el.querySelectorAll('th[data-sort]').forEach(th => {
+    th.onclick = function() {
+      const key = this.dataset.sort;
+      if (flakySortKey === key) flakySortAsc = !flakySortAsc;
+      else { flakySortKey = key; flakySortAsc = false; }
+      renderFlakyPanel(window._flakyData);
+    };
+  });
+
+  for (const canvas of el.querySelectorAll('.flaky-spark')) {
+    const name = canvas.dataset.test;
+    const entry = data.find(t => t.test_name === name);
+    if (entry && entry.history && entry.history.length >= 2) {
+      drawSparkline(canvas, entry.history, 'var(--yellow)');
+    }
+  }
+}
+
 // ── Render stats + charts + history (unchanged logic) ─────────────
 function renderStats(hist){
   const el=document.getElementById('stats');if(!hist?.length){el.innerHTML='';return;}
@@ -1440,13 +1523,14 @@ function toggleHist(i){
 // ── Refresh ───────────────────────────────────────────────────────
 async function refresh(){
   try{
-    const [r, evResp, healResp, healthResp, dora7Resp, dora30Resp] = await Promise.all([
+    const [r, evResp, healResp, healthResp, dora7Resp, dora30Resp, flakyResp] = await Promise.all([
       timedFetch(WORKER_URL+'/progress'),
       timedFetch(WORKER_URL+'/events?since='+lastEventTs+'&filter=*').catch(()=>null),
       timedFetch(WORKER_URL+'/storage/heal-stats?window_days=30').catch(()=>null),
       timedFetch(WORKER_URL+'/storage/health-score?window_days='+healthWindow).catch(()=>null),
       timedFetch(WORKER_URL+'/storage/dora-metrics?window_days=7').catch(()=>null),
-      timedFetch(WORKER_URL+'/storage/dora-metrics?window_days=30').catch(()=>null)
+      timedFetch(WORKER_URL+'/storage/dora-metrics?window_days=30').catch(()=>null),
+      timedFetch(WORKER_URL+'/storage/flaky-tests?window_days=30').catch(()=>null)
     ]);
     if(!r.ok)throw new Error('HTTP '+r.status);
     const data=await r.json();
@@ -1467,8 +1551,11 @@ async function refresh(){
     if (dora30Resp && dora30Resp.ok) { try { dora30Data = await dora30Resp.json(); } catch(e) {} }
     window._dora7 = dora7Data;
     window._dora30 = dora30Data;
+    let flakyData = null;
+    if (flakyResp && flakyResp.ok) { try { flakyData = await flakyResp.json(); } catch(e) {} }
     renderHealthGauge(healthData);
     renderDoraCard(doraWindow === 30 ? dora30Data : dora7Data);
+    renderFlakyPanel(flakyData);
     renderCurrent(data.current,data.history);renderHealPanel(healData, data.history);renderStats(data.history);renderCharts(data.history);renderHistory(data.history);
     openHist.forEach(i=>{const d=document.getElementById('hd-'+i),a=document.getElementById('hx-'+i);if(d){d.classList.add('open');a?.classList.add('open');const h=(window._orderedHistory||data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}});
     openPinnedBuild();

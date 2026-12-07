@@ -15,10 +15,10 @@ active: mdproctor/overunity#4
 ## Queue
 - [x] mdproctor/overunity#3 — generate-slices.py hardcoded to casehub (S/Low)
 - [ ] mdproctor/overunity#4 — Maven fallback defaults in reactor.yml (S/Low) ← active
-  - [x] Batch 1: Worker endpoint and storage interface
-    - [x] Task 1: Worker DORA metrics endpoint
+  - [x] Batch 1: Extended flaky-tests endpoint
+    - [x] Task 1: Extend Worker flaky-tests endpoint
   - [x] Batch 2: Dashboard panel
-    - [x] Task 2: DORA Metrics dashboard card
+    - [x] Task 2: Flaky Tests dashboard card
 - [ ] mdproctor/overunity#5 — Maven-specific self-healing in core (S/Low)
 - [ ] mdproctor/overunity#6 — Maven fallback in build-level.sh (S/Low)
 - [ ] mdproctor/overunity#7 — casehub names in package.json (XS/Low)
