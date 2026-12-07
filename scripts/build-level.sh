@@ -186,24 +186,6 @@ if echo "$BUILD_EXTRA" | grep -q '\-pl !'; then
   BUILD_EXTRA="$CLEANED_EXTRA"
 fi
 
-# Auto-detect cross-level dependency violations
-ARTIFACT_MAP="${OVERUNITY_ARTIFACT_MAP:-}"
-if [ -f "$SCRIPTS_PATH/detect-cross-level-deps.py" ]; then
-  CROSS_LEVEL_EXCL=$(python3 "$SCRIPTS_PATH/detect-cross-level-deps.py" \
-    --level "$LEVEL" --repos "$REPOS" \
-    --artifact-group "${ARTIFACT_GROUP:-}" --cache-path "$CACHE_PATH" \
-    --artifact-map "${ARTIFACT_MAP}" || true)
-  if [ -n "$CROSS_LEVEL_EXCL" ]; then
-    if echo "$BUILD_EXTRA" | grep -q '\-pl'; then
-      EXISTING=$(echo "$BUILD_EXTRA" | grep -o '\-pl [^ ]*' | sed 's/-pl //')
-      NEW=$(echo "$CROSS_LEVEL_EXCL" | sed 's/-pl //')
-      BUILD_EXTRA=$(echo "$BUILD_EXTRA" | sed "s|-pl [^ ]*|-pl ${EXISTING},${NEW}|")
-    else
-      BUILD_EXTRA="$BUILD_EXTRA $CROSS_LEVEL_EXCL"
-    fi
-  fi
-fi
-
 for repo in $REPOS; do
   BF="$repo/$BUILD_FILE"
   if [ "$BUILD_FILE_OVERRIDES" != "{}" ]; then
