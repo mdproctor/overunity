@@ -127,6 +127,14 @@ a:hover { text-decoration: underline; }
 .heal-bar-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
 .heal-bar-value { width: 60px; font-size: 10px; color: var(--muted); }
 .heal-stats { display: flex; gap: 16px; margin-top: 12px; flex-wrap: wrap; }
+.heal-warn-banner { background: rgba(245,158,11,0.1); border: 1px solid var(--yellow); border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; }
+.heal-warn-banner.consec { border-color: var(--red); background: rgba(239,68,68,0.1); }
+.heal-warn-item { display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 4px; }
+.heal-warn-item:last-child { margin-bottom: 0; }
+.heal-warn-icon { font-size: 14px; }
+.heal-warn-badge { padding: 1px 6px; border-radius: 8px; font-size: 9px; font-weight: 600; margin-left: 4px; }
+.heal-warn-badge.rate { background: rgba(245,158,11,0.2); color: var(--yellow); }
+.heal-warn-badge.consec { background: rgba(239,68,68,0.2); color: var(--red); }
 @media(max-width:600px){ .heal-panel { grid-template-columns: 1fr; } .heal-donut { margin: 0 auto; } }
 
 .build-actions { display: flex; gap: 6px; margin-left: auto; }
@@ -995,6 +1003,34 @@ function renderHealPanel(healStatsResp, hist) {
   if (totalHealed + totalFailed === 0) { panel.style.display = 'none'; return; }
   panel.style.display = '';
 
+  const warnings = [];
+  if (healStatsResp && Array.isArray(healStatsResp)) {
+    for (const r of healStatsResp) {
+      if (r.warning) warnings.push({ error_class: r.error_class, repair_rate: r.repair_rate, ...r.warning });
+    }
+  } else {
+    for (const [cls, data] of Object.entries(byClass)) {
+      const rate = data.total > 0 ? data.succeeded / data.total : 1;
+      if (rate < 0.7) warnings.push({ error_class: cls, repair_rate: rate, trigger: 'rate', suggestion: null });
+    }
+  }
+
+  let bannerHtml = '';
+  if (warnings.length > 0) {
+    const isConsec = warnings.some(w => w.trigger === 'consecutive');
+    bannerHtml = `<div class="heal-warn-banner${isConsec ? ' consec' : ''}">`;
+    for (const w of warnings) {
+      const pct = w.repair_rate != null ? Math.round(w.repair_rate * 100) : '?';
+      const trigLabel = w.trigger === 'consecutive' ? 'consecutive failures' : `${pct}% (threshold: 70%)`;
+      const suggestion = w.suggestion ? ` — ${esc(w.suggestion)}` : '';
+      bannerHtml += `<div class="heal-warn-item"><span class="heal-warn-icon">⚠</span><span><strong>${esc(w.error_class)}</strong> healing: ${trigLabel}${suggestion}</span></div>`;
+    }
+    bannerHtml += '</div>';
+  }
+
+  const warningSet = new Set(warnings.map(w => w.error_class));
+  const warningMap = Object.fromEntries(warnings.map(w => [w.error_class, w]));
+
   const sorted = Object.entries(byClass).sort((a, b) => b[1].total - a[1].total);
   const maxCount = sorted.length > 0 ? sorted[0][1].total : 1;
 
@@ -1003,10 +1039,17 @@ function renderHealPanel(healStatsResp, hist) {
     const pct = data.total > 0 ? Math.round(data.succeeded / data.total * 100) : 0;
     const barW = Math.round(data.total / maxCount * 100);
     const barColor = pct >= 80 ? 'var(--green)' : pct >= 50 ? 'var(--yellow)' : 'var(--red)';
-    barsHtml += `<div class="heal-bar-row"><span class="heal-bar-label">${esc(cls)}</span><div class="heal-bar-track"><div class="heal-bar-fill" style="width:${barW}%;background:${barColor}"></div></div><span class="heal-bar-value">${data.total} · ${pct}%</span></div>`;
+    let badge = '';
+    if (warningSet.has(cls)) {
+      const w = warningMap[cls];
+      const badgeCls = w.trigger === 'consecutive' ? 'consec' : 'rate';
+      badge = ` <span class="heal-warn-badge ${badgeCls}">⚠ ${pct}%</span>`;
+    }
+    barsHtml += `<div class="heal-bar-row"><span class="heal-bar-label">${esc(cls)}</span><div class="heal-bar-track"><div class="heal-bar-fill" style="width:${barW}%;background:${barColor}"></div></div><span class="heal-bar-value">${data.total} · ${pct}%</span>${badge}</div>`;
   }
 
   el.innerHTML =
+    bannerHtml +
     '<div class="heal-panel">' +
       '<div class="heal-donut">' +
         drawDonut(totalHealed, totalFailed, totalUnknown) +

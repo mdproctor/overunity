@@ -440,7 +440,7 @@ async function tursoExecuteRaw(env, stmts) {
 }
 
 const COMPUTED_INT_COLS = new Set([
-  'phase_count', 'total', 'repaired', 'retry_success',
+  'phase_count', 'total', 'repaired', 'retry_success', 'streak',
 ]);
 const COMPUTED_FLOAT_COLS = new Set([
   'repair_rate', 'retry_success_rate', 'flake_rate',
