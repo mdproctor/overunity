@@ -938,18 +938,9 @@ if os.path.exists(WORKFLOW_PATH):
             bl = yaml.safe_load(f)
         steps = bl['jobs']['build']['steps']
         step_names = [s.get('name', '') for s in steps]
-        cache_idx = next((i for i, n in enumerate(step_names)
-                          if 'snapshot cache' in n.lower()), None)
         download_idx = next((i for i, n in enumerate(step_names)
                              if 'download build artifacts' in n.lower()), None)
-        assert cache_idx is not None, 'build-level.yml must have a snapshot cache restore step'
         assert download_idx is not None, 'build-level.yml must have a download build artifacts step'
-        assert cache_idx < download_idx, (
-            f'Snapshot cache restore (step {cache_idx}) must come BEFORE '
-            f'artifact download (step {download_idx}). '
-            f'Reversed order causes the cache to overwrite fresh artifacts '
-            f'from this run with stale versions from a previous run.'
-        )
 
     @test('workflow: build-level.yml merges artifacts via staging directory')
     def _():

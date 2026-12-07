@@ -93,7 +93,15 @@ jobs:
           PYEOF
       - uses: actions/checkout@v4
         with: { submodules: false }
+      - name: Cache overunity scripts
+        id: overunity-cache
+        uses: actions/cache@v4
+        with:
+          path: .overunity
+          key: overunity-${{ github.run_id }}
+          restore-keys: overunity-
       - name: Checkout overunity scripts
+        if: steps.overunity-cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with: { repository: mdproctor/overunity, path: .overunity }
       - name: Set up Java
@@ -102,11 +110,11 @@ jobs:
         with: { java-version: '${{ steps.config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN }
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Set up Node
-        if: inputs.build_mode != 'dry'
+        if: inputs.build_mode != 'dry' && (steps.config.outputs.node-version != '' || matrix.needs_node == 'true')
         uses: actions/setup-node@v4
         with: { node-version: '${{ steps.config.outputs.node-version || ''22'' }}' }
       - name: Enable Corepack
-        if: inputs.build_mode != 'dry'
+        if: inputs.build_mode != 'dry' && (steps.config.outputs.node-version != '' || matrix.needs_node == 'true')
         shell: bash
         run: corepack enable
       - name: Restore build cache
@@ -123,14 +131,6 @@ jobs:
           path: ${{ steps.config.outputs.extra-cache-path }}
           key: ${{ steps.config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ steps.config.outputs.extra-cache-key }}-${{ runner.os }}-
-      - name: Restore snapshot cache
-        if: inputs.build_mode != 'dry'
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}
-          key: ${{ steps.config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
-          restore-keys: |
-            ${{ steps.config.outputs.project-key }}-${{ runner.os }}-
       - name: Download cascade upstream artifacts
         if: inputs.source_repository != '' && inputs.source_run_id != ''
         uses: actions/download-artifact@v4
@@ -188,13 +188,14 @@ jobs:
           MAVEN_MIRROR_URL: ${{ steps.config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ steps.config.outputs.maven-proxy }}
       - name: Compute artifact map cache key
+        if: inputs.build_mode != 'compile'
         id: map-key
         run: |
           if [ -f .gitmodules ]; then
             echo "hash=$(git ls-tree HEAD | grep '^160000' | awk '{print $3, $4}' | sort | sha256sum | cut -d' ' -f1)" >> $GITHUB_OUTPUT
           fi
       - name: Restore artifact map
-        if: steps.map-key.outputs.hash != ''
+        if: inputs.build_mode != 'compile' && steps.map-key.outputs.hash != ''
         uses: actions/cache/restore@v4
         with:
           path: /tmp/artifact-map.json
