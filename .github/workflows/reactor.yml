@@ -614,6 +614,13 @@ jobs:
             echo "::notice::No pipeline file found — using single-repo mode"
             echo "single_repo=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Resolve test timing
+        id: test-timing
+        run: |
+          INPUT="${{ inputs.test_timing }}"
+          CONFIG="${{ needs.read-config.outputs.test-timing }}"
+          EFFECTIVE="${INPUT:-$CONFIG}"
+          echo "effective=${EFFECTIVE:-skip}" >> "$GITHUB_OUTPUT"
       - name: Compute matrices from pipeline.yaml
         id: matrices
         run: |
@@ -653,13 +660,6 @@ jobs:
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
-      - name: Resolve test timing
-        id: test-timing
-        run: |
-          INPUT="${{ inputs.test_timing }}"
-          CONFIG="${{ needs.read-config.outputs.test-timing }}"
-          EFFECTIVE="${INPUT:-$CONFIG}"
-          echo "effective=${EFFECTIVE:-skip}" >> "$GITHUB_OUTPUT"
 
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
