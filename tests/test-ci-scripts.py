@@ -6973,6 +6973,72 @@ def _():
         assert 'test-matrices' in matrix_ref or 'test_matrices' in matrix_ref, \
             f'test-level{n} should read from test-matrices, got: {matrix_ref}'
 
+@test('read-config: runner config defaults')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven'}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('OVERUNITY_CACHE_PROVIDER') == 'github', f"cache-provider default: {config.get('OVERUNITY_CACHE_PROVIDER')}"
+        assert config.get('OVERUNITY_RUNNER_SIZE') == 'standard', f"runner-size default: {config.get('OVERUNITY_RUNNER_SIZE')}"
+        assert config.get('OVERUNITY_SELF_HOSTED') == 'false', f"self-hosted default: {config.get('OVERUNITY_SELF_HOSTED')}"
+        assert config.get('OVERUNITY_RUNNER_LABELS') == '', f"runner-labels default: {config.get('OVERUNITY_RUNNER_LABELS')}"
+    finally:
+        os.unlink(path)
+
+@test('read-config: runner config propagates')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven'},
+                   'runners': {'cache-provider': 'namespace', 'size': 'large-8',
+                               'self-hosted': True, 'labels': ['self-hosted', 'linux']}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('OVERUNITY_CACHE_PROVIDER') == 'namespace', f"got: {config.get('OVERUNITY_CACHE_PROVIDER')}"
+        assert config.get('OVERUNITY_RUNNER_SIZE') == 'large-8', f"got: {config.get('OVERUNITY_RUNNER_SIZE')}"
+        assert config.get('OVERUNITY_SELF_HOSTED') == 'true', f"got: {config.get('OVERUNITY_SELF_HOSTED')}"
+        assert config.get('OVERUNITY_RUNNER_LABELS') == 'self-hosted,linux', f"got: {config.get('OVERUNITY_RUNNER_LABELS')}"
+    finally:
+        os.unlink(path)
+
+@test('read-config: runner runs-on resolves correctly')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven'},
+                   'runners': {'size': 'large-4'}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('OVERUNITY_RUNS_ON') == 'ubuntu-latest-4-cores', f"got: {config.get('OVERUNITY_RUNS_ON')}"
+    finally:
+        os.unlink(path)
+
+@test('read-config: self-hosted uses labels for runs-on')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven'},
+                   'runners': {'self-hosted': True, 'labels': ['self-hosted', 'linux', 'x64']}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('OVERUNITY_RUNS_ON') == 'self-hosted,linux,x64', f"got: {config.get('OVERUNITY_RUNS_ON')}"
+    finally:
+        os.unlink(path)
+
 @test('read-config: test-timing defaults to skip')
 def _():
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:

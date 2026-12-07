@@ -67,6 +67,7 @@ def resolve_config(raw):
     counter = raw.get('counter', {})
     health = raw.get('health', {})
     healing = raw.get('healing', {})
+    runners = raw.get('runners', {})
 
     topology_id = raw.get('topology-id', '')
     org = raw.get('org', '')
@@ -134,7 +135,26 @@ def resolve_config(raw):
         'OVERUNITY_CASCADE': json.dumps(raw.get('cascade', [])),
         'OVERUNITY_PROPAGATION': raw.get('propagation', 'single'),
         'test-timing': build.get('test-timing', 'skip'),
+        'OVERUNITY_CACHE_PROVIDER': runners.get('cache-provider', 'github'),
+        'OVERUNITY_RUNNER_SIZE': runners.get('size', 'standard'),
+        'OVERUNITY_SELF_HOSTED': str(runners.get('self-hosted', False)).lower(),
+        'OVERUNITY_RUNNER_LABELS': ','.join(runners.get('labels', [])),
+        'OVERUNITY_RUNS_ON': _resolve_runs_on(runners),
     }
+
+
+def _resolve_runs_on(runners):
+    if runners.get('self-hosted', False):
+        labels = runners.get('labels', ['self-hosted', 'linux'])
+        return ','.join(labels)
+    size = runners.get('size', 'standard')
+    size_map = {
+        'standard': 'ubuntu-latest',
+        'large-4': 'ubuntu-latest-4-cores',
+        'large-8': 'ubuntu-latest-8-cores',
+        'large-16': 'ubuntu-latest-16-cores',
+    }
+    return size_map.get(size, 'ubuntu-latest')
 
 
 def main():
