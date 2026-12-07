@@ -14,6 +14,11 @@
 
 # ── Provider functions (sourced by orchestration layer) ──────────────
 
+# -T 2C: 2 threads per CPU core (8 threads on 4-vCPU GitHub runners).
+# Safe for compile-only mode where Quarkus augmentation is skipped.
+# Quarkus augmentation (package phase) is NOT thread-safe — test/full
+# mode must use -T 1C or run augmentation as a separate sequential step
+# after parallel compilation.
 provider_build_cmd() {
   local repo="$1"
   local pom="${2:-$repo/pom.xml}"
@@ -70,6 +75,11 @@ if bad: print(f'::warning::{bad} corrupt JAR(s) deleted — Maven will re-resolv
 "
 }
 
+# -N (non-recursive) for POM-packaging: installs just the parent POM,
+# not child modules. Safe because downstream modules reference the parent
+# via <parent>, which only needs the POM itself. Full recursive install
+# for code-packaging modules (platform etc.) since they produce JARs
+# that downstream levels compile against.
 provider_install_base() {
   local base_modules="${OVERUNITY_BASE_MODULES:-}"
   for mod in $base_modules; do
@@ -102,6 +112,11 @@ provider_warm_cache_init() {
   echo "mvn dependency:go-offline -f $first_base/pom.xml --batch-mode -ntp -q"
 }
 
+# excludeGroupIds: skip project artifacts during dependency:go-offline.
+# Without this, go-offline downloads project SNAPSHOTs from GitHub Packages
+# (stale deployed POMs) instead of using locally-installed versions from
+# provider_install_base. The warm cache strips project artifacts before
+# saving anyway — they come from pipeline propagation, not the dep cache.
 provider_warm_cache_repo() {
   local repo="$1"
   local build_file="${2:-$repo/pom.xml}"

@@ -373,6 +373,17 @@ jobs:
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
           OVERUNITY_EXTRA_WARM_COMMANDS: ${{ needs.read-config.outputs.extra-warm-commands || '' }}
+      # Strip before saving the dep cache:
+      # 1. Project artifacts: come from pipeline propagation (upload/download-artifact),
+      #    not from the dep cache. Keeping them wastes cache space and can mask
+      #    propagation failures.
+      # 2. _remote.repositories: Maven tracks which repo an artifact was downloaded
+      #    from. The warm cache downloads from one settings.xml context; level jobs
+      #    use a different one (--offline profile). Without stripping, Maven rejects
+      #    cached artifacts as "unavailable in current build context."
+      # 3. .lastUpdated: stale resolution failure markers. With updatePolicy=never,
+      #    Maven never retries — a past failure is permanent. Stripping forces
+      #    fresh resolution on next cache miss.
       - name: Strip project artifacts and repo tracking from cache
         if: always() && steps.cache-restore.outputs.cache-hit != 'true'
         run: |
@@ -546,6 +557,16 @@ jobs:
           FLAGS=""
           BUILD_MODE="${{ inputs.build_mode }}"
           if [ "$BUILD_MODE" = "compile" ]; then
+            # quarkus.build.skip: skip Quarkus augmentation (package phase). Augmentation
+            #   is not thread-safe with -T 2C — must run separately in test mode.
+            # quarkus.generate-code.skip: skip Quarkus code generation (generate-sources phase)
+            # skipFrontend: skip exec-maven-plugin yarn executions (mosaic POM checks this)
+            #   Does NOT affect engine codegen (also exec-maven-plugin but for Java generation)
+            # installAtEnd: batch all .m2 writes to reactor end — prevents MNG-6843 race
+            #   where -T 2C threads read partially-written JARs during compilation
+            # enforcer.skip: skip dependency convergence checks — individual repo CI enforces
+            # native.provision.skip: skip sherpa-onnx binary downloads
+            # WARNING: -Djandex.skip=true breaks spring-generator (reads sibling Jandex indexes)
             FLAGS="$SKIP_FLAG -Dquarkus.build.skip=true -Dquarkus.generate-code.skip=true -Dnative.provision.skip=true -DskipFrontend=true -DinstallAtEnd=true -Denforcer.skip=true"
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
