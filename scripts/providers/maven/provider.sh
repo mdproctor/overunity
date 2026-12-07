@@ -105,7 +105,12 @@ provider_warm_cache_init() {
 provider_warm_cache_repo() {
   local repo="$1"
   local build_file="${2:-$repo/pom.xml}"
-  echo "mvn dependency:go-offline -f $build_file --batch-mode -ntp -q"
+  local group="${OVERUNITY_ARTIFACT_GROUP:-}"
+  local exclude=""
+  if [ -n "$group" ]; then
+    exclude="-DexcludeGroupIds=$(echo "$group" | tr '/' '.')"
+  fi
+  echo "mvn dependency:go-offline $exclude -f $build_file --batch-mode -ntp -q"
 }
 
 provider_check_base_installed() {
