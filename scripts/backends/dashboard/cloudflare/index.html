@@ -872,12 +872,33 @@ function findPhaseLevel(name){
     });
   });
 }
+function highestActiveLevel(phases){
+  if(!window._pipeline||!phases)return -1;
+  const m={};phases.forEach(p=>m[p.name]=p);
+  let highest=-1;
+  window._pipeline.levels.forEach((lv,i)=>{
+    const names=[];
+    if(lv.base)names.push(lv.base);
+    (lv.stacks||[]).forEach(s=>{
+      const nm=lv.names||{};
+      if(Array.isArray(s))s.forEach(n=>names.push(nm[n]||n));
+      else names.push(s.name||(s.repos&&s.repos[0]));
+    });
+    if(names.some(n=>{const ph=m[n];return ph&&(ph.status==='in_progress'||ph.status==='success'||ph.status==='failure'||ph.status==='testing');}))highest=i;
+  });
+  return highest;
+}
 function phaseBox(p,clickFn,run){
   if(!p){console.warn('Phase not found in API data');return'<div class="phase pending"><div class="name">?</div></div>';}
   const ctx=run||window._currentRun;
   const isResumed=ctx&&ctx.resume_from;
   let displayStatus=p.status;
   if(ctx&&ctx.conclusion&&(displayStatus==='in_progress'||displayStatus==='pending'))displayStatus='success';
+  if(!ctx?.conclusion&&window._pipeline&&(displayStatus==='pending'||displayStatus==='in_progress')){
+    const myLevel=findPhaseLevel(p.name);
+    const activeLevel=highestActiveLevel(ctx?.phases||[]);
+    if(myLevel>=0&&activeLevel>myLevel&&displayStatus==='pending')displayStatus='success';
+  }
   if(isResumed&&window._pipeline){
     const resumeLevelIdx=window._pipeline.levels.findIndex(lv=>lv.id===ctx.resume_from);
     const phaseLevelIdx=findPhaseLevel(p.name);
