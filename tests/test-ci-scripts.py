@@ -3835,7 +3835,7 @@ def _():
     assert '_writeCount' in content, 'Missing _writeCount embedded budget counter'
     assert '800' in content or '80%' in content, 'Missing 80% budget warning threshold'
 
-@test('dashboard: stat-only updates do not trigger KV write in phase handler')
+@test('dashboard: phase handler always writes to KV for global consistency')
 def _():
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
@@ -3843,17 +3843,8 @@ def _():
     assert phase_start != -1, 'Missing phase handler'
     next_else = content.find('} else if (key ===', phase_start)
     phase_section = content[phase_start:next_else] if next_else != -1 else content[phase_start:]
-    kv_puts = []
-    idx = 0
-    while True:
-        pos = phase_section.find("env.KV.put(", idx)
-        if pos == -1:
-            break
-        kv_puts.append(pos)
-        idx = pos + 1
-    for put_pos in kv_puts:
-        before = phase_section[:put_pos]
-        assert 'transitionCount > 0' in before, f'KV.put in phase handler at position {put_pos} not guarded by transitionCount check'
+    assert "env.KV.put(" in phase_section, 'Phase handler must write to KV on every merge for global consistency'
+    assert "fromKV: true" in phase_section, 'Phase handler must read from KV (not edge cache) to prevent cross-PoP data loss'
 
 @test('dashboard: cache-first — phase handler reads from internal cache before KV')
 def _():
@@ -3867,18 +3858,18 @@ def _():
     assert 'readCurrentState' in phase_section, 'Phase handler must read from internal cache via readCurrentState'
     assert "env.KV.get('current')" not in phase_section, 'Phase handler should not read directly from KV — use readCurrentState'
 
-@test('dashboard: cache-first — KV writes only at checkpoint intervals')
+@test('dashboard: KV-first — phase handler writes KV before cache for consistency')
 def _():
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
-    assert 'CHECKPOINT_INTERVAL' in content, 'Missing CHECKPOINT_INTERVAL constant'
-    assert '_transitionsSinceFlush' in content, 'Missing _transitionsSinceFlush counter'
-    assert 'function shouldCheckpoint' in content, 'Missing shouldCheckpoint function for checkpoint gating'
     phase_start = content.find("key.startsWith('phase-')")
     next_else = content.find('} else if (key ===', phase_start)
     phase_section = content[phase_start:next_else]
-    assert 'shouldCheckpoint' in phase_section, 'Phase handler must use shouldCheckpoint for checkpoint gating'
-    assert 'cacheCurrentState' in phase_section, 'Phase handler must always write to internal cache'
+    kv_pos = phase_section.find("env.KV.put(")
+    cache_pos = phase_section.find("cacheCurrentState")
+    assert kv_pos != -1, 'Phase handler must write to KV'
+    assert cache_pos != -1, 'Phase handler must update edge cache after KV'
+    assert kv_pos < cache_pos, 'KV write must come before cache update — KV is source of truth'
 
 @test('dashboard: cache-first — finalize reads from internal cache for latest state')
 def _():
