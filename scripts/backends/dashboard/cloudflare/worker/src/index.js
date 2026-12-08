@@ -200,11 +200,24 @@ export default {
         if (current) {
           current = await assemblePhases(env, prefix, current);
         }
+        function slimPhase(p) { return { name: p.name, status: p.status, duration_s: p.duration_s, tests_run: p.tests_run, tests_failed: p.tests_failed, tests_flaky: p.tests_flaky, test_status: p.test_status, test_duration_s: p.test_duration_s, modules: p.modules, loc: p.loc }; }
+        if (current && current.phases) {
+          current.phases = current.phases.map(p => { const s = { ...p }; delete s.test_results; delete s.all_module_times; delete s.slowest_modules; return s; });
+          let lastActive = -1;
+          for (let i = 0; i < current.phases.length; i++) { const s = current.phases[i].status; if (s === 'success' || s === 'failure' || s === 'in_progress' || s === 'testing') lastActive = i; }
+          if (lastActive > 0) for (let i = 0; i < lastActive; i++) { if (current.phases[i].status === 'pending') current.phases[i].status = 'success'; }
+        }
+        function resolveStalePhases(phases) {
+          if (!phases) return phases;
+          let lastActive = -1;
+          for (let i = 0; i < phases.length; i++) { const s = phases[i].status; if (s === 'success' || s === 'failure' || s === 'in_progress' || s === 'testing') lastActive = i; }
+          if (lastActive > 0) for (let i = 0; i < lastActive; i++) { if (phases[i].status === 'pending') phases[i].status = 'success'; }
+          return phases;
+        }
         const rawHistory = historyResult.entries.slice(0, 15);
         const history = rawHistory.map((h, i) => {
-          if (i < 3) return h;
           const slim = { ...h };
-          if (slim.phases) slim.phases = slim.phases.map(p => ({ name: p.name, status: p.status, duration_s: p.duration_s, tests_run: p.tests_run, tests_failed: p.tests_failed, tests_flaky: p.tests_flaky, test_status: p.test_status, modules: p.modules }));
+          if (slim.phases) { slim.phases = slim.phases.map(i < 1 ? p => { const s = { ...p }; delete s.test_results; delete s.all_module_times; return s; } : slimPhase); resolveStalePhases(slim.phases); }
           return slim;
         });
         const _archives = historyResult._archives;
