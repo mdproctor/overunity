@@ -5,6 +5,7 @@ import type { Workspace } from './shared/types.js';
 import './sidebar/sidebar-nav.js';
 import './topology/topology-builder.js';
 import './topology/topology-review.js';
+import './wizard/setup-wizard.js';
 
 export interface Route {
   view: 'home' | 'topology' | 'topology-review' | 'topology-config' | 'wizard' | 'infra' | 'dashboard';
@@ -58,6 +59,13 @@ export class OverunityConsole extends LitElement {
     }
   }
 
+  private async handleWizardComplete(e: CustomEvent<{ topology: import('./shared/types.js').Topology }>) {
+    const topology = e.detail.topology;
+    await this.store.addTopology(topology);
+    this.workspace = await this.store.load();
+    location.hash = `#/topology/${topology.id}`;
+  }
+
   private handleTopologySelect(e: CustomEvent<{ id: string }>) {
     location.hash = `#/topology/${e.detail.id}`;
   }
@@ -80,7 +88,7 @@ export class OverunityConsole extends LitElement {
   private renderContent() {
     switch (this.route.view) {
       case 'wizard':
-        return html`<div class="placeholder">Setup Wizard (Batch 6)</div>`;
+        return html`<setup-wizard @wizard-complete=${this.handleWizardComplete}></setup-wizard>`;
       case 'topology': {
         const topo = this.workspace?.topologies.find(t => t.id === this.route.id);
         if (!topo) return html`<div class="placeholder">Topology not found</div>`;
