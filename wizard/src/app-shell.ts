@@ -4,6 +4,7 @@ import { WorkspaceStore } from './shared/state.js';
 import type { Workspace } from './shared/types.js';
 import './sidebar/sidebar-nav.js';
 import './topology/topology-builder.js';
+import './topology/topology-review.js';
 
 export interface Route {
   view: 'home' | 'topology' | 'topology-review' | 'topology-config' | 'wizard' | 'infra' | 'dashboard';
@@ -85,8 +86,11 @@ export class OverunityConsole extends LitElement {
         if (!topo) return html`<div class="placeholder">Topology not found</div>`;
         return html`<topology-builder .topology=${topo}></topology-builder>`;
       }
-      case 'topology-review':
-        return html`<div class="placeholder">Review for ${this.route.id} (Batch 6)</div>`;
+      case 'topology-review': {
+        const reviewTopo = this.workspace?.topologies.find(t => t.id === this.route.id);
+        if (!reviewTopo) return html`<div class="placeholder">Topology not found</div>`;
+        return html`<topology-review .topology=${reviewTopo}></topology-review>`;
+      }
       case 'topology-config':
         return html`<div class="placeholder">Config for ${this.route.id} (Batch 7)</div>`;
       case 'infra':
