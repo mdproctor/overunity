@@ -877,7 +877,7 @@ function phaseBox(p,clickFn,run){
   const ctx=run||window._currentRun;
   const isResumed=ctx&&ctx.resume_from;
   let displayStatus=p.status;
-  if(ctx&&ctx.conclusion&&displayStatus==='in_progress')displayStatus='success';
+  if(ctx&&ctx.conclusion&&(displayStatus==='in_progress'||displayStatus==='pending'))displayStatus='success';
   if(isResumed&&window._pipeline){
     const resumeLevelIdx=window._pipeline.levels.findIndex(lv=>lv.id===ctx.resume_from);
     const phaseLevelIdx=findPhaseLevel(p.name);
