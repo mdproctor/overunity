@@ -133,7 +133,8 @@ TIMING_SETUP_END=$(date +%s)
 
 # Purge stale casehub SNAPSHOTs for repos at this level before the diff snapshot.
 # Ensures artifact collection captures fresh builds, not stale warm-cache copies.
-if [ "$BUILD_MODE" != "dry" ] && [ -n "$ARTIFACT_GROUP" ]; then
+# Skip for test-only jobs — they use pre-compiled artifacts from the compile level.
+if [ "$BUILD_MODE" != "dry" ] && [ -n "$ARTIFACT_GROUP" ] && [ "$TEST_ONLY" != "true" ]; then
   bash "$SCRIPTS_PATH/purge-level-snapshots.sh" "$CACHE_PATH/$ARTIFACT_GROUP" $REPOS
 fi
 
