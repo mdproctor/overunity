@@ -200,7 +200,13 @@ export default {
         if (current) {
           current = await assemblePhases(env, prefix, current);
         }
-        const history = historyResult.entries;
+        const rawHistory = historyResult.entries.slice(0, 15);
+        const history = rawHistory.map((h, i) => {
+          if (i < 3) return h;
+          const slim = { ...h };
+          if (slim.phases) slim.phases = slim.phases.map(p => ({ name: p.name, status: p.status, duration_s: p.duration_s, tests_run: p.tests_run, tests_failed: p.tests_failed, tests_flaky: p.tests_flaky, test_status: p.test_status, modules: p.modules }));
+          return slim;
+        });
         const _archives = historyResult._archives;
         const data = JSON.stringify({ current, history, _archives });
 
