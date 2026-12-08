@@ -838,7 +838,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level2:
     needs: [read-config, config, prepare, level1]
@@ -858,7 +861,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level3:
     needs: [read-config, config, prepare, level2]
@@ -878,7 +884,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level4:
     needs: [read-config, config, prepare, level3]
@@ -898,7 +907,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level5:
     needs: [read-config, config, prepare, level4]
@@ -918,7 +930,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level6:
     needs: [read-config, config, prepare, level5]
@@ -938,7 +953,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level7:
     needs: [read-config, config, prepare, level6]
@@ -958,7 +976,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   # ── Parallel test jobs ─────────────────────────────────────────
   # Each test-levelN depends ONLY on its compile level (needs: [levelN]).
@@ -987,7 +1008,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   test-level2:
     needs: [read-config, config, level2]
@@ -1011,7 +1035,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   test-level3:
     needs: [read-config, config, level3]
@@ -1035,7 +1062,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   test-level4:
     needs: [read-config, config, level4]
@@ -1059,7 +1089,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   test-level5:
     needs: [read-config, config, level5]
@@ -1083,7 +1116,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   test-level6:
     needs: [read-config, config, level6]
@@ -1107,7 +1143,10 @@ jobs:
       single_repo: ${{ needs.config.outputs.single-repo }}
       runs_on: ${{ needs.read-config.outputs.runs-on }}
       self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets: inherit
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   # Finalize — dashboard + pointer advance
   finalize:
