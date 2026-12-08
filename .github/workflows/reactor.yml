@@ -542,6 +542,7 @@ jobs:
     outputs:
       build-flags: ${{ steps.flags.outputs.build-flags }}
       build-args: ${{ steps.flags.outputs.build-args }}
+      test-flags: ${{ steps.flags.outputs.test-flags }}
       matrices: ${{ steps.matrices.outputs.matrices }}
       timeouts: ${{ steps.matrices.outputs.timeouts }}
       test-matrices: ${{ steps.matrices.outputs.test_matrices }}
