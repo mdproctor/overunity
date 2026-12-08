@@ -1,4 +1,4 @@
-import type { Level, Stack } from '../shared/types.js';
+import type { Level, Stack, SliceConfig } from '../shared/types.js';
 
 export interface IdRect {
   id: string;
@@ -22,9 +22,17 @@ interface CellEntry {
   x: number;
 }
 
+export interface GhostClone {
+  sourceId: string;
+  levelId: string;
+  x: number;
+}
+
 export class PipelineGridModel {
   private dividers: LevelDivider[] = [];
   private cells: CellEntry[] = [];
+  private sliceConfigs = new Map<string, SliceConfig>();
+  private ghostClones: GhostClone[] = [];
 
   addLevel(id?: string): LevelDivider {
     const levelId = id ?? `L${this.dividers.length}`;
@@ -51,6 +59,8 @@ export class PipelineGridModel {
     if (!cell) return;
     const levelId = cell.levelId;
     this.cells = this.cells.filter(c => c.id !== id);
+    this.sliceConfigs.delete(id);
+    this.ghostClones = this.ghostClones.filter(g => g.sourceId !== id);
     this.compactLevel(levelId);
   }
 
@@ -82,12 +92,41 @@ export class PipelineGridModel {
     return [...this.dividers];
   }
 
+  setSliceConfig(repoId: string, config: SliceConfig | undefined): void {
+    if (config) {
+      this.sliceConfigs.set(repoId, config);
+    } else {
+      this.sliceConfigs.delete(repoId);
+    }
+  }
+
+  addSplice(repoId: string, targetLevelId: string): void {
+    const existing = this.ghostClones.filter(g => g.levelId === targetLevelId);
+    this.ghostClones.push({ sourceId: repoId, levelId: targetLevelId, x: existing.length });
+  }
+
+  removeSplice(repoId: string, levelId: string): void {
+    this.ghostClones = this.ghostClones.filter(g => !(g.sourceId === repoId && g.levelId === levelId));
+  }
+
+  getGhostClones(): GhostClone[] {
+    return [...this.ghostClones];
+  }
+
   toLevels(): Level[] {
     return this.dividers.map(d => {
       const levelCells = this.cells
         .filter(c => c.levelId === d.levelId)
         .sort((a, b) => a.x - b.x);
-      const stacks: Stack[] = levelCells.map(c => ({ repos: [c.repoName] }));
+      const stacks: Stack[] = levelCells.map(c => {
+        const slice = this.sliceConfigs.get(c.repoName);
+        return slice ? { repos: [c.repoName], testSlices: slice } : { repos: [c.repoName] };
+      });
+      const ghostsAtLevel = this.ghostClones.filter(g => g.levelId === d.levelId);
+      for (const ghost of ghostsAtLevel) {
+        const slice = this.sliceConfigs.get(ghost.sourceId);
+        stacks.push(slice ? { repos: [ghost.sourceId], testSlices: slice } : { repos: [ghost.sourceId] });
+      }
       return {
         id: d.levelId,
         stacks,

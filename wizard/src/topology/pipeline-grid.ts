@@ -1,6 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import type { PipelineGridModel, LevelDivider } from './pipeline-grid-model.js';
+import type { PipelineGridModel, LevelDivider, GhostClone } from './pipeline-grid-model.js';
 
 @customElement('pipeline-grid')
 export class PipelineGrid extends LitElement {
@@ -105,6 +105,13 @@ export class PipelineGrid extends LitElement {
               ${c.id}
             </div>
           `)}
+          ${this.model.getGhostClones()
+            .filter(g => g.levelId === divider.levelId)
+            .map(g => html`
+              <div class="cell ghost" @click=${() => this.selectCell(g.sourceId)}>
+                ${g.sourceId}
+              </div>
+            `)}
         </div>
       </div>
     `;
