@@ -135,6 +135,28 @@ jobs:
         if: inputs.build_mode != 'dry' && steps.needs-node.outputs.result == 'true'
         shell: bash
         run: corepack enable
+      - name: Compute npm cache key
+        if: inputs.build_mode != 'dry' && steps.needs-node.outputs.result == 'true'
+        id: npm-cache-key
+        run: |
+          HASH=""
+          for repo in ${{ matrix.repos }}; do
+            for f in "$repo/package-lock.json" "$repo/yarn.lock" "$repo/src/main/webui/package-lock.json" "$repo/src/main/webui/yarn.lock"; do
+              if [ -f "$f" ]; then HASH="$HASH$(sha256sum "$f" | cut -d' ' -f1)"; fi
+            done
+          done
+          if [ -n "$HASH" ]; then
+            echo "hash=$(echo "$HASH" | sha256sum | cut -d' ' -f1)" >> $GITHUB_OUTPUT
+          fi
+      - name: Restore npm cache
+        if: inputs.build_mode != 'dry' && steps.npm-cache-key.outputs.hash != ''
+        uses: actions/cache@v5
+        with:
+          path: |
+            **/node_modules
+            **/.yarn/cache
+          key: npm-${{ runner.os }}-${{ steps.npm-cache-key.outputs.hash }}
+          restore-keys: npm-${{ runner.os }}-
       - name: Restore build cache
         if: inputs.build_mode != 'dry' && inputs.self_hosted != 'true'
         uses: actions/cache@v5
