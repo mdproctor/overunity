@@ -6923,6 +6923,21 @@ def _():
     assert 'test_timing' in call_inputs, 'test_timing missing from workflow_call inputs'
     assert 'test_timing' in dispatch_inputs, 'test_timing missing from workflow_dispatch inputs'
 
+@test('reactor.yml: test-timing resolved BEFORE compute-matrices')
+def _():
+    """The 'Resolve test timing' step must run before 'Compute matrices'
+    because compute-matrices references steps.test-timing.outputs.effective.
+    This ordering has regressed twice — this test prevents a third."""
+    config_job = workflow['jobs'].get('config', {})
+    steps = config_job.get('steps', [])
+    step_names = [s.get('name', '') for s in steps]
+    resolve_idx = next((i for i, n in enumerate(step_names) if 'resolve test timing' in n.lower()), None)
+    compute_idx = next((i for i, n in enumerate(step_names) if 'compute matrices' in n.lower()), None)
+    assert resolve_idx is not None, 'Missing "Resolve test timing" step'
+    assert compute_idx is not None, 'Missing "Compute matrices" step'
+    assert resolve_idx < compute_idx, \
+        f'"Resolve test timing" (step {resolve_idx}) must come BEFORE "Compute matrices" (step {compute_idx}) — test-timing is empty otherwise'
+
 @test('reactor.yml: test-level jobs depend only on their compile level')
 def _():
     jobs = workflow.get('jobs', {})

@@ -636,6 +636,13 @@ jobs:
             echo "::notice::No pipeline file found — using single-repo mode"
             echo "single_repo=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Resolve test timing
+        id: test-timing
+        run: |
+          INPUT="${{ inputs.test_timing }}"
+          CONFIG="${{ needs.read-config.outputs.test-timing }}"
+          EFFECTIVE="${INPUT:-$CONFIG}"
+          echo "effective=${EFFECTIVE:-skip}" >> "$GITHUB_OUTPUT"
       - name: Compute matrices from pipeline.yaml
         id: matrices
         run: |
@@ -659,29 +666,11 @@ jobs:
           FLAGS=""
           BUILD_MODE="${{ inputs.build_mode }}"
           if [ "$BUILD_MODE" = "compile" ]; then
-            # quarkus.build.skip: skip Quarkus augmentation (package phase). Augmentation
-            #   is not thread-safe with -T 2C — must run separately in test mode.
-            # quarkus.generate-code.skip: skip Quarkus code generation (generate-sources phase)
-            # skipFrontend: skip exec-maven-plugin yarn executions (mosaic POM checks this)
-            #   Does NOT affect engine codegen (also exec-maven-plugin but for Java generation)
-            # installAtEnd: batch all .m2 writes to reactor end — prevents MNG-6843 race
-            #   where -T 2C threads read partially-written JARs during compilation
-            # enforcer.skip: skip dependency convergence checks — individual repo CI enforces
-            # native.provision.skip: skip sherpa-onnx binary downloads
-            # WARNING: -Djandex.skip=true breaks spring-generator (reads sibling Jandex indexes)
-            # casehub-packages.phase=none: skip maven-dependency-plugin:unpack of npm packages
-            #   at initialize phase (claudony, mosaic — saves ~38s per frontend repo)
             FLAGS="$SKIP_FLAG -Dquarkus.build.skip=true -Dquarkus.generate-code.skip=true -Dnative.provision.skip=true -DskipFrontend=true -DinstallAtEnd=true -Denforcer.skip=true -Dcasehub-packages.phase=none"
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
-      - name: Resolve test timing
-        id: test-timing
-        run: |
-          INPUT="${{ inputs.test_timing }}"
-          CONFIG="${{ needs.read-config.outputs.test-timing }}"
-          EFFECTIVE="${INPUT:-$CONFIG}"
-          echo "effective=${EFFECTIVE:-skip}" >> "$GITHUB_OUTPUT"
+          echo "test-flags=-DskipFrontend=true -Dcasehub-packages.phase=none -Dnative.provision.skip=true" >> "$GITHUB_OUTPUT"
 
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
