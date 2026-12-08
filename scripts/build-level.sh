@@ -72,6 +72,7 @@ export OVERUNITY_CACHE_PATH="$CACHE_PATH"
 export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
 export OVERUNITY_BUILD_FLAGS="$BUILD_FLAGS"
 export OVERUNITY_BUILD_EXTRA="$BUILD_ARGS"
+export OVERUNITY_TEST_ONLY="${TEST_ONLY:-false}"
 if [ "$BUILD_FILE_OVERRIDES" != "{}" ] && [ "$(echo $REPOS | wc -w)" -eq 1 ]; then
   REPO_KEY=$(echo $REPOS | xargs)
   echo "::notice::Build-file override: JSON=$BUILD_FILE_OVERRIDES REPO_KEY=$REPO_KEY"

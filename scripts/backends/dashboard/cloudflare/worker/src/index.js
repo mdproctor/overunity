@@ -92,14 +92,34 @@ function mergePhase(current, phase) {
   );
   if (!match) return 0;
   const prevStatus = match.status;
-  const isTransition = phase.status && phase.status !== prevStatus;
-  Object.assign(match, { ...phase, name: match.name });
+
+  if (phase.test_status) {
+    match.test_status = phase.test_status;
+    if (phase.test_started) match.test_started = phase.test_started;
+    if (phase.test_ended) match.test_ended = phase.test_ended;
+    if (phase.test_duration_s != null) match.test_duration_s = phase.test_duration_s;
+    if (phase.tests_run != null) match.tests_run = phase.tests_run;
+    if (phase.tests_failed != null) match.tests_failed = phase.tests_failed;
+    if (phase.tests_skipped != null) match.tests_skipped = phase.tests_skipped;
+    if (phase.tests_flaky != null) match.tests_flaky = phase.tests_flaky;
+    if (phase.slowest_tests) match.slowest_tests = phase.slowest_tests;
+    if (phase.slowest_modules) match.slowest_modules = phase.slowest_modules;
+    if (phase.all_module_times) match.all_module_times = phase.all_module_times;
+    const compileOk = match.status === 'success';
+    const testOk = match.test_status === 'success';
+    if (!compileOk) { /* keep compile status */ }
+    else if (!testOk) match.status = 'failure';
+  } else {
+    Object.assign(match, { ...phase, name: match.name });
+  }
+
+  const isTransition = match.status !== prevStatus;
   if (isTransition) {
     if (!current.events) current.events = [];
     let eventType = null;
-    if (phase.status === 'in_progress') eventType = 'phase.started';
-    else if (phase.status === 'success') eventType = 'phase.success';
-    else if (phase.status === 'failure') eventType = 'phase.failure';
+    if (match.status === 'in_progress') eventType = 'phase.started';
+    else if (match.status === 'success') eventType = 'phase.success';
+    else if (match.status === 'failure') eventType = 'phase.failure';
     if (eventType) {
       current.events.push({ type: eventType, phase: phase.name, run_id: current.run_id, ts: Date.now() });
       if (current.events.length > 200) current.events = current.events.slice(-200);

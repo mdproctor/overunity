@@ -166,6 +166,7 @@ case "${1:-}" in
     STATUS="${3:?status required}"
     LOGFILE="${4:-}"
     STARTED_AT="${5:-}"
+    IS_TEST="${OVERUNITY_TEST_ONLY:-false}"
     NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     RUN_ID="${GITHUB_RUN_ID:-0}"
     SAFE_NAME="${RUN_ID}-$(echo "$NAME" | tr ' :+/()' '------' | tr '[:upper:]' '[:lower:]')"
@@ -183,6 +184,26 @@ case "${1:-}" in
     fi
     echo "$STATS" > "$TMPDIR_PF/stats.json"
 
+    if [ "$IS_TEST" = "true" ]; then
+      PHASE_DATA=$(python3 -c "
+import json
+stats = json.load(open('$TMPDIR_PF/stats.json'))
+data = {'name': '$NAME', 'test_status': '$STATUS', 'updated': '$NOW'}
+if '$STATUS' in ('success', 'failure', 'skipped'):
+    data['test_started'] = '$STARTED_AT' or '$NOW'
+    data['test_ended'] = '$NOW'
+    try:
+        from datetime import datetime
+        s = datetime.fromisoformat((data.get('test_started') or '$NOW').replace('Z','+00:00'))
+        e = datetime.fromisoformat('$NOW'.replace('Z','+00:00'))
+        data['test_duration_s'] = int((e - s).total_seconds())
+    except: pass
+    data.update(stats)
+elif '$STATUS' == 'in_progress':
+    data['test_started'] = '$STARTED_AT' or '$NOW'
+print(json.dumps(data))
+")
+    else
     PHASE_DATA=$(python3 -c "
 import json
 existing = json.load(open('$TMPDIR_PF/existing.json'))
@@ -224,6 +245,7 @@ elif '$STATUS' in ('success', 'failure', 'skipped'):
     data['cicd.pipeline.task.type'] = 'test' if (fc == 'test_failure' or fc == 'flaky_test' or tf > 0 or (tr > 0 and tfl > 0)) else 'build'
 print(json.dumps(data, indent=2))
 ")
+    fi
     rm -rf "$TMPDIR_PF"
     if [ "${6:-}" = "--dry-run" ]; then
       echo "$PHASE_DATA"

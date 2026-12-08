@@ -6923,6 +6923,14 @@ def _():
     assert 'test_timing' in call_inputs, 'test_timing missing from workflow_call inputs'
     assert 'test_timing' in dispatch_inputs, 'test_timing missing from workflow_dispatch inputs'
 
+@test('dashboard: test-level phases write test_status, not status')
+def _():
+    """Test-level phase updates must write to test_status (not status) so they
+    don't overwrite the compile result. The compile result stays in status."""
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    assert 'test_status' in content, 'Worker must handle test_status field for test-level phase updates'
+
 @test('reactor.yml: prepare job sends phase-update for base modules on completion')
 def _():
     """L0 base modules (platform) are built in the Prepare job, not in
