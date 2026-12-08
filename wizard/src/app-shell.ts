@@ -1,9 +1,96 @@
-import { LitElement, html } from 'lit';
-import { customElement } from 'lit/decorators.js';
+import { LitElement, html, css } from 'lit';
+import { customElement, state } from 'lit/decorators.js';
+import { WorkspaceStore } from './shared/state.js';
+import type { Workspace } from './shared/types.js';
+import './sidebar/sidebar-nav.js';
+
+export interface Route {
+  view: 'home' | 'topology' | 'topology-review' | 'topology-config' | 'wizard' | 'infra' | 'dashboard';
+  id?: string;
+}
+
+export function parseRoute(hash: string): Route {
+  const path = hash.replace(/^#\/?/, '');
+  if (!path) return { view: 'home' };
+
+  const parts = path.split('/');
+  if (parts[0] === 'wizard') return { view: 'wizard' };
+  if (parts[0] === 'topology' && parts[1]) {
+    if (parts[2] === 'review') return { view: 'topology-review', id: parts[1] };
+    if (parts[2] === 'config') return { view: 'topology-config', id: parts[1] };
+    return { view: 'topology', id: parts[1] };
+  }
+  if (parts[0] === 'infra' && parts[1]) return { view: 'infra', id: parts[1] };
+  if (parts[0] === 'dashboard' && parts[1]) return { view: 'dashboard', id: parts[1] };
+  return { view: 'home' };
+}
 
 @customElement('overunity-console')
 export class OverunityConsole extends LitElement {
+  @state() private route: Route = { view: 'home' };
+  @state() private workspace: Workspace | null = null;
+  private store = new WorkspaceStore();
+
+  static override styles = css`
+    :host { display: flex; height: 100vh; width: 100vw; }
+    .sidebar { width: 240px; min-width: 240px; border-right: 1px solid var(--border);
+      background: var(--surface); overflow-y: auto; }
+    .main { flex: 1; overflow-y: auto; padding: 20px; }
+    .placeholder { color: var(--muted); text-align: center; margin-top: 40vh;
+      font-size: 14px; }
+  `;
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.route = parseRoute(location.hash);
+    window.addEventListener('hashchange', () => {
+      this.route = parseRoute(location.hash);
+    });
+    this.loadWorkspace();
+  }
+
+  private async loadWorkspace() {
+    this.workspace = await this.store.load();
+    if (this.workspace.topologies.length === 0 && this.route.view === 'home') {
+      location.hash = '#/wizard';
+    }
+  }
+
+  private handleTopologySelect(e: CustomEvent<{ id: string }>) {
+    location.hash = `#/topology/${e.detail.id}`;
+  }
+
   override render() {
-    return html`<div>Overunity Console</div>`;
+    return html`
+      <div class="sidebar">
+        <sidebar-nav
+          .topologies=${this.workspace?.topologies ?? []}
+          .activeId=${this.route.id ?? ''}
+          @topology-select=${this.handleTopologySelect}
+        ></sidebar-nav>
+      </div>
+      <div class="main">
+        ${this.renderContent()}
+      </div>
+    `;
+  }
+
+  private renderContent() {
+    switch (this.route.view) {
+      case 'wizard':
+        return html`<div class="placeholder">Setup Wizard (Batch 6)</div>`;
+      case 'topology':
+        return html`<div class="placeholder">Pipeline Builder for ${this.route.id} (Batch 3)</div>`;
+      case 'topology-review':
+        return html`<div class="placeholder">Review for ${this.route.id} (Batch 6)</div>`;
+      case 'topology-config':
+        return html`<div class="placeholder">Config for ${this.route.id} (Batch 7)</div>`;
+      case 'infra':
+        return html`<div class="placeholder">Infrastructure (future issue)</div>`;
+      case 'dashboard':
+        return html`<div class="placeholder">Dashboard Config (future issue)</div>`;
+      default:
+        return html`<div class="placeholder">Select a topology or create a new one</div>`;
+    }
   }
 }
