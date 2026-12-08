@@ -14,14 +14,15 @@
 
 # ── Provider functions (sourced by orchestration layer) ──────────────
 
-# -T 1C: 1 thread per CPU core — full parallel utilization without
-# over-subscribing. Quarkus augmentation (package phase) is NOT
-# thread-safe, but neither compile mode (augmentation skipped) nor
-# test mode (doesn't reach package phase) triggers it.
+# -T 2C: 2 threads per CPU core (8 threads on 4-vCPU GitHub runners).
+# Safe for compile-only mode where Quarkus augmentation is skipped.
+# Quarkus augmentation (package phase) is NOT thread-safe — test/full
+# mode must use -T 1C or run augmentation as a separate sequential step
+# after parallel compilation.
 provider_build_cmd() {
   local repo="$1"
   local pom="${2:-$repo/pom.xml}"
-  echo "mvn install -fae -T 1C --batch-mode -ntp -f $pom"
+  echo "mvn install -fae -T 2C --batch-mode -ntp -f $pom"
 }
 
 provider_test_cmd() {
