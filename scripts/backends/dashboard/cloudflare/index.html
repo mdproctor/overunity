@@ -886,6 +886,7 @@ function phaseBox(p,clickFn,run){
   if(isResumed&&p.status==='success'&&p.cached)displayStatus='verified';
   const isTesting=displayStatus==='testing';
   const dur=displayStatus==='in_progress'?ago(p.started):p.duration_s!=null?fmt(p.duration_s):'';
+  if(p.test_status&&displayStatus==='success')displayStatus=p.test_status==='success'?'success':'failure';
   const parts=[];
   if(p.modules!=null)parts.push(p.modules+' mod');
   if(p.tests_run!=null)parts.push(p.tests_run+' tests');
@@ -907,8 +908,11 @@ function phaseBox(p,clickFn,run){
     (parts.length?`<div class="info">${parts.join(' · ')}</div>`:'')+
     (locStr?`<div class="info loc-info">${locStr}</div>`:'')+
     testingExtra+
-    (p.status==='failure'&&p.test_errors?p.test_errors.slice(0,2).map(e=>`<div class="fail-detail" title="${(e.error||'').replace(/"/g,'&quot;')}">${e.test}: ${(e.error||'').slice(0,50)}</div>`).join(''):
-     p.status==='failure'&&p.tests_failed?`<div class="fail-detail">${p.tests_failed} test failure${p.tests_failed>1?'s':''}</div>`:'')+
+    (p.test_status?`<div class="info" style="color:${p.test_status==='success'?'var(--green)':'var(--red)'}">test: ${p.test_status}${p.test_duration_s!=null?' '+fmt(p.test_duration_s):''}</div>`:'')+
+    (p.test_status==='failure'&&p.test_errors?p.test_errors.slice(0,2).map(e=>`<div class="fail-detail" title="${(e.error||'').replace(/"/g,'&quot;')}">${e.test}: ${(e.error||'').slice(0,50)}</div>`).join(''):
+     p.test_status==='failure'&&p.tests_failed?`<div class="fail-detail">${p.tests_failed} test failure${p.tests_failed>1?'s':''}</div>`:
+     p.status==='failure'&&!p.test_status&&p.test_errors?p.test_errors.slice(0,2).map(e=>`<div class="fail-detail" title="${(e.error||'').replace(/"/g,'&quot;')}">${e.test}: ${(e.error||'').slice(0,50)}</div>`).join(''):
+     p.status==='failure'&&!p.test_status&&p.tests_failed?`<div class="fail-detail">${p.tests_failed} test failure${p.tests_failed>1?'s':''}</div>`:'')+
     (p.status==='failure'&&p.timeouts?`<div class="fail-detail">⏱ timeout</div>`:'')+
     (healed?`<div class="info" style="color:var(--yellow)">🔧</div>`:'')+
     `</div>`;
