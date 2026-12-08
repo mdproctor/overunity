@@ -6,6 +6,7 @@ import './sidebar/sidebar-nav.js';
 import './topology/topology-builder.js';
 import './topology/topology-review.js';
 import './wizard/setup-wizard.js';
+import './config/build-config.js';
 
 export interface Route {
   view: 'home' | 'topology' | 'topology-review' | 'topology-config' | 'wizard' | 'infra' | 'dashboard';
@@ -99,8 +100,14 @@ export class OverunityConsole extends LitElement {
         if (!reviewTopo) return html`<div class="placeholder">Topology not found</div>`;
         return html`<topology-review .topology=${reviewTopo}></topology-review>`;
       }
-      case 'topology-config':
-        return html`<div class="placeholder">Config for ${this.route.id} (Batch 7)</div>`;
+      case 'topology-config': {
+        const configTopo = this.workspace?.topologies.find(t => t.id === this.route.id);
+        if (!configTopo) return html`<div class="placeholder">Topology not found</div>`;
+        return html`<build-config-editor
+          .config=${configTopo.buildConfig}
+          @config-changed=${(e: CustomEvent) => { configTopo.buildConfig = e.detail; this.store.save(this.workspace!); }}
+        ></build-config-editor>`;
+      }
       case 'infra':
         return html`<div class="placeholder">Infrastructure (future issue)</div>`;
       case 'dashboard':
