@@ -425,6 +425,28 @@ jobs:
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
           OVERUNITY_EXTRA_WARM_COMMANDS: ${{ needs.read-config.outputs.extra-warm-commands || '' }}
+      - name: Warm npm cache for Quinoa repos
+        if: always() && hashFiles('.gitmodules') != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
+          [ -f "$PIPELINE" ] || exit 0
+          for repo in $(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in (_s['repos'] if isinstance(_s,dict) else _s)])))))"); do
+            for pkg in "$repo/package.json" "$repo/src/main/webui/package.json"; do
+              if [ -f "$pkg" ]; then
+                DIR=$(dirname "$pkg")
+                echo "::notice::Warming npm for $DIR"
+                if [ -f "$DIR/yarn.lock" ]; then
+                  (cd "$DIR" && corepack enable && yarn install --immutable 2>/dev/null || yarn install 2>/dev/null || true)
+                elif [ -f "$DIR/package-lock.json" ]; then
+                  (cd "$DIR" && npm ci 2>/dev/null || npm install 2>/dev/null || true)
+                else
+                  (cd "$DIR" && npm install 2>/dev/null || true)
+                fi
+              fi
+            done
+          done
       # Strip before saving the dep cache:
       # 1. Project artifacts: come from pipeline propagation (upload/download-artifact),
       #    not from the dep cache. Keeping them wastes cache space and can mask
