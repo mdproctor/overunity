@@ -3,6 +3,7 @@ import { customElement, state } from 'lit/decorators.js';
 import { WorkspaceStore } from './shared/state.js';
 import type { Workspace } from './shared/types.js';
 import './sidebar/sidebar-nav.js';
+import './topology/topology-builder.js';
 
 export interface Route {
   view: 'home' | 'topology' | 'topology-review' | 'topology-config' | 'wizard' | 'infra' | 'dashboard';
@@ -79,8 +80,11 @@ export class OverunityConsole extends LitElement {
     switch (this.route.view) {
       case 'wizard':
         return html`<div class="placeholder">Setup Wizard (Batch 6)</div>`;
-      case 'topology':
-        return html`<div class="placeholder">Pipeline Builder for ${this.route.id} (Batch 3)</div>`;
+      case 'topology': {
+        const topo = this.workspace?.topologies.find(t => t.id === this.route.id);
+        if (!topo) return html`<div class="placeholder">Topology not found</div>`;
+        return html`<topology-builder .topology=${topo}></topology-builder>`;
+      }
       case 'topology-review':
         return html`<div class="placeholder">Review for ${this.route.id} (Batch 6)</div>`;
       case 'topology-config':
