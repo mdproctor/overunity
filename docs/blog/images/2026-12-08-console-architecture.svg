@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" font-family="SF Mono, Cascadia Code, monospace" font-size="12">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#161b22"/>
+      <stop offset="100%" stop-color="#0d1117"/>
+    </linearGradient>
+  </defs>
+  <rect width="720" height="400" rx="8" fill="url(#bg)"/>
+
+  <!-- Title -->
+  <text x="360" y="30" fill="#e6edf3" font-size="14" font-weight="700" text-anchor="middle">Overunity Management Console — Three-Layer Model</text>
+
+  <!-- Sidebar -->
+  <rect x="20" y="50" width="160" height="330" rx="6" fill="#1c2128" stroke="#30363d"/>
+  <text x="100" y="72" fill="#7d8590" font-size="9" font-weight="700" text-anchor="middle" letter-spacing="1">SIDEBAR</text>
+
+  <!-- Topologies section -->
+  <rect x="30" y="85" width="140" height="90" rx="4" fill="none" stroke="#3b82f6" stroke-dasharray="4"/>
+  <text x="100" y="102" fill="#3b82f6" font-size="10" font-weight="600" text-anchor="middle">Topologies</text>
+  <text x="40" y="120" fill="#e6edf3" font-size="10">casehub-all</text>
+  <text x="135" y="120" fill="#7d8590" font-size="9">32 repos</text>
+  <text x="40" y="137" fill="#e6edf3" font-size="10">mvel</text>
+  <text x="135" y="137" fill="#7d8590" font-size="9">1 repo</text>
+  <text x="40" y="157" fill="#3b82f6" font-size="10">+ Add topology</text>
+
+  <!-- Infrastructure section -->
+  <rect x="30" y="185" width="140" height="80" rx="4" fill="none" stroke="#22c55e" stroke-dasharray="4"/>
+  <text x="100" y="202" fill="#22c55e" font-size="10" font-weight="600" text-anchor="middle">Infrastructure</text>
+  <text x="40" y="220" fill="#7d8590" font-size="10">Dashboard Workers</text>
+  <text x="40" y="237" fill="#7d8590" font-size="10">Storage (Turso)</text>
+  <text x="40" y="254" fill="#7d8590" font-size="10">Publish (R2)</text>
+
+  <!-- Dashboards section -->
+  <rect x="30" y="275" width="140" height="95" rx="4" fill="none" stroke="#f59e0b" stroke-dasharray="4"/>
+  <text x="100" y="292" fill="#f59e0b" font-size="10" font-weight="600" text-anchor="middle">Dashboards</text>
+  <text x="40" y="310" fill="#e6edf3" font-size="10">casehub-ci</text>
+  <text x="40" y="327" fill="#e6edf3" font-size="10">personal</text>
+  <text x="40" y="347" fill="#f59e0b" font-size="10">+ New dashboard</text>
+
+  <!-- Main content area -->
+  <rect x="195" y="50" width="505" height="330" rx="6" fill="#1c2128" stroke="#30363d"/>
+  <text x="447" y="72" fill="#7d8590" font-size="9" font-weight="700" text-anchor="middle" letter-spacing="1">PIPELINE BUILDER (CENTERPIECE)</text>
+
+  <!-- Repo palette -->
+  <rect x="205" y="85" width="120" height="195" rx="4" fill="#0d1117" stroke="#30363d"/>
+  <text x="265" y="102" fill="#7d8590" font-size="9" font-weight="600" text-anchor="middle">REPO PALETTE</text>
+  <text x="215" y="122" fill="#f59e0b" font-size="9" font-weight="600">Maven</text>
+  <rect x="215" y="128" width="100" height="18" rx="3" fill="#161b22" stroke="#30363d"/>
+  <text x="225" y="141" fill="#e6edf3" font-size="9">platform</text>
+  <rect x="215" y="150" width="100" height="18" rx="3" fill="#161b22" stroke="#30363d"/>
+  <text x="225" y="163" fill="#e6edf3" font-size="9">engine</text>
+  <rect x="215" y="172" width="100" height="18" rx="3" fill="#161b22" stroke="#30363d"/>
+  <text x="225" y="185" fill="#e6edf3" font-size="9">work</text>
+  <text x="215" y="210" fill="#3b82f6" font-size="9" font-weight="600">npm</text>
+  <rect x="215" y="216" width="100" height="18" rx="3" fill="#161b22" stroke="#30363d"/>
+  <text x="225" y="229" fill="#e6edf3" font-size="9">chat-app</text>
+  <rect x="215" y="238" width="100" height="18" rx="3" fill="#161b22" stroke="#30363d"/>
+  <text x="225" y="251" fill="#e6edf3" font-size="9">pages</text>
+
+  <!-- Pipeline grid -->
+  <rect x="335" y="85" width="250" height="195" rx="4" fill="#0d1117" stroke="#30363d"/>
+  <text x="460" y="102" fill="#7d8590" font-size="9" font-weight="600" text-anchor="middle">GRAVITY GRID</text>
+
+  <!-- L0 -->
+  <text x="345" y="122" fill="#7d8590" font-size="8" font-weight="700">L0</text>
+  <rect x="365" y="110" width="65" height="20" rx="3" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <text x="397" y="124" fill="#e6edf3" font-size="9" text-anchor="middle">platform</text>
+
+  <!-- L1 -->
+  <line x1="345" y1="138" x2="575" y2="138" stroke="#30363d" stroke-dasharray="3"/>
+  <text x="345" y="155" fill="#7d8590" font-size="8" font-weight="700">L1</text>
+  <rect x="365" y="143" width="55" height="20" rx="3" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <text x="392" y="157" fill="#e6edf3" font-size="9" text-anchor="middle">ledger</text>
+  <rect x="425" y="143" width="55" height="20" rx="3" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <text x="452" y="157" fill="#e6edf3" font-size="9" text-anchor="middle">worker</text>
+  <rect x="485" y="143" width="55" height="20" rx="3" fill="rgba(59,130,246,0.12)" stroke="rgba(59,130,246,0.25)" stroke-dasharray="3"/>
+  <text x="512" y="157" fill="#e6edf3" font-size="9" text-anchor="middle">qhorus</text>
+  <text x="547" y="155" fill="#7d8590" font-size="7">👻</text>
+
+  <!-- L2 -->
+  <line x1="345" y1="171" x2="575" y2="171" stroke="#30363d" stroke-dasharray="3"/>
+  <text x="345" y="188" fill="#7d8590" font-size="8" font-weight="700">L2</text>
+  <rect x="365" y="176" width="55" height="20" rx="3" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <text x="392" y="190" fill="#e6edf3" font-size="9" text-anchor="middle">work</text>
+  <text x="425" y="190" fill="#f59e0b" font-size="8">2sl</text>
+  <rect x="445" y="176" width="55" height="20" rx="3" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <text x="472" y="190" fill="#e6edf3" font-size="9" text-anchor="middle">engine</text>
+  <text x="505" y="190" fill="#f59e0b" font-size="8">3sl</text>
+
+  <!-- Property palette -->
+  <rect x="595" y="85" width="95" height="195" rx="4" fill="#0d1117" stroke="#30363d"/>
+  <text x="642" y="102" fill="#7d8590" font-size="9" font-weight="600" text-anchor="middle">PROPERTIES</text>
+  <text x="605" y="122" fill="#7d8590" font-size="9">Selected:</text>
+  <text x="605" y="137" fill="#e6edf3" font-size="10" font-weight="600">engine</text>
+  <text x="605" y="160" fill="#7d8590" font-size="9">Slices: 3</text>
+  <text x="605" y="177" fill="#7d8590" font-size="9">Timeout: 45m</text>
+  <text x="605" y="194" fill="#7d8590" font-size="9">Resume: ✓</text>
+
+  <!-- Live preview -->
+  <rect x="205" y="290" width="490" height="80" rx="4" fill="#0d1117" stroke="#30363d"/>
+  <text x="450" y="307" fill="#7d8590" font-size="9" font-weight="600" text-anchor="middle">LIVE PREVIEW — &lt;overunity-pipeline&gt;</text>
+  <!-- Mini pipeline -->
+  <rect x="280" y="315" width="50" height="14" rx="2" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <text x="305" y="325" fill="#e6edf3" font-size="7" text-anchor="middle">L0</text>
+  <line x1="305" y1="329" x2="305" y2="335" stroke="#484f58"/>
+  <rect x="250" y="337" width="40" height="14" rx="2" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <rect x="295" y="337" width="40" height="14" rx="2" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <rect x="340" y="337" width="40" height="14" rx="2" fill="rgba(59,130,246,0.12)" stroke="rgba(59,130,246,0.25)" stroke-dasharray="2"/>
+  <text x="270" y="347" fill="#e6edf3" font-size="7" text-anchor="middle">L1</text>
+  <line x1="305" y1="351" x2="305" y2="357" stroke="#484f58"/>
+  <rect x="260" y="357" width="40" height="14" rx="2" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <rect x="310" y="357" width="40" height="14" rx="2" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.25)"/>
+  <text x="280" y="367" fill="#e6edf3" font-size="7" text-anchor="middle">L2</text>
+
+  <!-- Arrows showing relationships -->
+  <text x="195" y="395" fill="#7d8590" font-size="8">Topologies connect to Infrastructure instances. Dashboards aggregate data from Infrastructure.</text>
+</svg>
