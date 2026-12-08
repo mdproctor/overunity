@@ -168,6 +168,49 @@ a:hover { text-decoration: underline; }
 @keyframes toast-in { from { opacity:0; transform:translateY(-10px); } to { opacity:1; transform:translateY(0); } }
 .build-actions button:disabled { opacity: 0.5; cursor: wait; }
 
+.compare-overlay { display: none; }
+.compare-overlay.open { display: block; }
+.compare-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.compare-toolbar h2 { font-size: 14px; font-weight: 700; }
+.compare-close { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 4px 12px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.compare-close:hover { color: var(--text); border-color: var(--muted); }
+.compare-columns { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; margin-bottom: 12px; }
+.compare-col { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+.compare-col.baseline { border-top: 2px solid var(--blue); }
+.compare-col.target { border-top: 2px solid var(--purple); }
+.compare-col-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px; }
+.compare-col-header .run-label { font-size: 13px; font-weight: 700; }
+.compare-col-header .run-meta { font-size: 10px; color: var(--muted); }
+.compare-col-header .conclusion { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 10px; }
+.compare-col-header .conclusion.success { background: rgba(34,197,94,0.2); color: var(--green); }
+.compare-col-header .conclusion.failure { background: rgba(239,68,68,0.2); color: var(--red); }
+.compare-col-header .swap-btn { background: none; border: 1px dashed var(--border); border-radius: 4px; padding: 2px 8px; font-size: 9px; color: var(--muted); cursor: pointer; }
+.compare-col-header .swap-btn:hover { color: var(--text); border-color: var(--muted); }
+.compare-col .stat-row { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; font-size: 11px; }
+.compare-col .stat-row span { color: var(--muted); }
+.compare-col .stat-row strong { color: var(--text); }
+.compare-deltas { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; padding: 10px 0; min-width: 90px; }
+.compare-delta { font-size: 11px; font-weight: 600; text-align: center; }
+.compare-delta.better { color: var(--green); }
+.compare-delta.worse { color: var(--red); }
+.compare-delta.neutral { color: var(--muted); }
+.compare-delta .delta-label { font-size: 8px; color: var(--muted); text-transform: uppercase; display: block; }
+.compare-diff-section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 10px; }
+.compare-diff-section h3 { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+.compare-diff-table { width: 100%; font-size: 11px; border-collapse: collapse; }
+.compare-diff-table th { text-align: left; color: var(--muted); font-size: 9px; text-transform: uppercase; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.compare-diff-table td { padding: 4px 8px; border-bottom: 1px solid rgba(48,54,61,0.5); }
+.compare-diff-table .new-fail { color: var(--red); }
+.compare-diff-table .resolved { color: var(--green); }
+.compare-diff-table .phase-flip { font-weight: 600; }
+.compare-diff-table .phase-flip.to-red { color: var(--red); }
+.compare-diff-table .phase-flip.to-green { color: var(--green); }
+.compare-no-diff { color: var(--muted); font-size: 11px; font-style: italic; padding: 8px; }
+.compare-picker { max-height: 300px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; }
+.compare-picker-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; font-size: 11px; border-bottom: 1px solid rgba(48,54,61,0.5); }
+.compare-picker-item:hover { background: rgba(255,255,255,0.02); }
+@media(max-width:800px){ .compare-columns { grid-template-columns: 1fr; } .compare-deltas { flex-direction: row; } }
+
 .health-gauge { display: flex; align-items: center; gap: 24px; justify-content: center; padding: 20px 16px; }
 .health-arc { text-align: center; position: relative; }
 .health-arc svg { display: block; margin: 0 auto; }
@@ -372,6 +415,8 @@ a:hover { text-decoration: underline; }
   <h2>Build History</h2>
   <div id="history"></div>
 </div>
+
+<div id="compare-overlay" class="compare-overlay"></div>
 
 <div class="card">
   <h2>Event Log</h2>
@@ -1489,6 +1534,8 @@ function renderHistory(hist){
       `<button class="hbtn" title="Copy link" onclick="event.stopPropagation();copyLink(${h.run_id})">🔗</button>`+
       `<button class="hbtn" title="Copy build-all command" onclick="event.stopPropagation();copyBuildAll('${h.commit||''}')">📋</button>`+
       `<a class="hbtn" title="Browse published artifacts" href="#" target="_blank" onclick="event.stopPropagation()">📦</a>`+
+      `<button class="hbtn" title="Compare with previous build" onclick="event.stopPropagation();compareWithPrevious(${h.run_id})">⇄</button>`+
+      (h.conclusion==='failure'?`<button class="hbtn" title="Compare with last green" onclick="event.stopPropagation();compareWithLastGreen(${h.run_id})" style="color:var(--green)">⇄✓</button>`:'')+
       `</div><div class="history-detail" id="hd-${i}"><div id="hp-${i}"></div></div></div>`;
   }).join('');
 }
@@ -1518,6 +1565,203 @@ function toggleHist(i){
   document.querySelectorAll('.history-detail.open').forEach(x=>x.classList.remove('open'));
   document.querySelectorAll('.hexpand.open').forEach(x=>x.classList.remove('open'));
   if(!open){d.classList.add('open');a.classList.add('open');const h=(window._orderedHistory||window._data.history)[i];if(h?.phases)renderPipe(h.phases,'hp-'+i,null,h);}
+}
+
+// ── Build comparison ─────────────────────────────────────────────
+async function fetchBuildDetail(runId) {
+  const resp = await timedFetch(WORKER_URL + '/storage/build/' + runId);
+  if (!resp.ok) return null;
+  return resp.json();
+}
+
+async function openComparison(baselineId, targetId) {
+  const overlay = document.getElementById('compare-overlay');
+  overlay.classList.add('open');
+  overlay.innerHTML = '<div class="card"><div class="no-data">Loading comparison…</div></div>';
+  const [baseline, target] = await Promise.all([
+    fetchBuildDetail(baselineId),
+    fetchBuildDetail(targetId),
+  ]);
+  if (!baseline || !target) {
+    overlay.innerHTML = '<div class="card"><div class="no-data">Could not load build details (storage backend may not be configured)</div></div>';
+    return;
+  }
+  renderComparison(baseline, target);
+}
+
+function compareWithPrevious(runId) {
+  const hist = window._orderedHistory || [];
+  const idx = hist.findIndex(h => h.run_id === runId);
+  if (idx < 0 || idx >= hist.length - 1) { toast('No previous build to compare', 'info', 2000); return; }
+  openComparison(hist[idx + 1].run_id, runId);
+}
+
+function compareWithLastGreen(runId) {
+  const hist = window._orderedHistory || [];
+  const green = hist.find(h => h.conclusion === 'success');
+  if (!green) { toast('No green build found in history', 'info', 2000); return; }
+  openComparison(green.run_id, runId);
+}
+
+function closeComparison() {
+  document.getElementById('compare-overlay').classList.remove('open');
+  document.getElementById('compare-overlay').innerHTML = '';
+}
+
+function swapBuildSide(side, currentBaselineId, currentTargetId) {
+  const hist = window._orderedHistory || [];
+  const overlay = document.getElementById('compare-overlay');
+  let picker = document.getElementById('compare-picker');
+  if (!picker) return;
+  let html = '';
+  hist.forEach(h => {
+    if (!h) return;
+    html += `<div class="compare-picker-item" onclick="pickBuild('${side}',${h.run_id},${currentBaselineId},${currentTargetId})">` +
+      `<span class="hdot ${h.conclusion}"></span>` +
+      `<span>Run #${h.run_id}</span>` +
+      `<span style="color:var(--muted)">${esc((h.commit || '').slice(0, 7))}</span>` +
+      `<span>${fmt(h.duration_s)}</span>` +
+      `<span style="color:var(--muted)">${shortDate(h.started)}</span></div>`;
+  });
+  picker.innerHTML = html;
+  picker.style.display = 'block';
+}
+
+function pickBuild(side, pickedId, currentBaselineId, currentTargetId) {
+  const picker = document.getElementById('compare-picker');
+  if (picker) picker.style.display = 'none';
+  if (side === 'baseline') openComparison(pickedId, currentTargetId);
+  else openComparison(currentBaselineId, pickedId);
+}
+
+function renderComparison(baseline, target) {
+  const overlay = document.getElementById('compare-overlay');
+  const dDur = target.duration_s - baseline.duration_s;
+  const dTests = (target.total_tests || 0) - (baseline.total_tests || 0);
+  const dFailed = (target.total_failed || 0) - (baseline.total_failed || 0);
+  const dFlaky = (target.total_flaky || 0) - (baseline.total_flaky || 0);
+
+  function deltaStr(val, unit, invertColor) {
+    if (val === 0) return '<span class="compare-delta neutral">—</span>';
+    const cls = invertColor ? (val > 0 ? 'better' : 'worse') : (val > 0 ? 'worse' : 'better');
+    const sign = val > 0 ? '+' : '';
+    return '<span class="compare-delta ' + cls + '">' + sign + (unit === 's' ? fmt(Math.abs(val)) : val) + (unit === 's' ? '' : ' ' + unit) + '</span>';
+  }
+
+  function buildCol(b, side) {
+    return '<div class="compare-col ' + side + '">' +
+      '<div class="compare-col-header">' +
+        '<div><div class="run-label">' + (side === 'baseline' ? 'Baseline' : 'Target') + ': Run #' + b.run_id + '</div>' +
+        '<div class="run-meta">' + esc((b.commit || '').slice(0, 7)) + ' · ' + shortDate(b.started) + ' · ' + esc(b.branch || '') + '</div></div>' +
+        '<span class="conclusion ' + b.conclusion + '">' + b.conclusion + '</span>' +
+        '<button class="swap-btn" onclick="swapBuildSide(\'' + side + '\',' + baseline.run_id + ',' + target.run_id + ')">change</button>' +
+      '</div>' +
+      '<div class="stat-row">' +
+        '<span>Duration: <strong>' + fmt(b.duration_s) + '</strong></span>' +
+        '<span>Tests: <strong>' + (b.total_tests || 0).toLocaleString() + '</strong></span>' +
+        '<span>Failed: <strong>' + (b.total_failed || 0) + '</strong></span>' +
+        '<span>Flaky: <strong>' + (b.total_flaky || 0) + '</strong></span>' +
+        '<span>Heals: <strong>' + (b.total_heals || 0) + '</strong></span>' +
+      '</div>' +
+      '<div id="compare-pipe-' + side + '"></div>' +
+    '</div>';
+  }
+
+  const phaseMap = {};
+  for (const p of (baseline.phases || [])) phaseMap[p.name] = { baseline: p };
+  for (const p of (target.phases || [])) {
+    if (!phaseMap[p.name]) phaseMap[p.name] = {};
+    phaseMap[p.name].target = p;
+  }
+
+  let phaseDiffRows = '';
+  for (const [name, sides] of Object.entries(phaseMap)) {
+    const bDur = sides.baseline?.duration_s || 0;
+    const tDur = sides.target?.duration_s || 0;
+    const diff = tDur - bDur;
+    const pct = bDur > 0 ? Math.round((diff / bDur) * 100) : 0;
+    const bStatus = sides.baseline?.status || '—';
+    const tStatus = sides.target?.status || '—';
+    const flipped = bStatus !== tStatus && bStatus !== '—' && tStatus !== '—';
+    phaseDiffRows += '<tr>' +
+      '<td>' + esc(name) + '</td>' +
+      '<td>' + fmt(bDur) + '</td><td>' + fmt(tDur) + '</td>' +
+      '<td class="compare-delta ' + (diff > 5 ? 'worse' : diff < -5 ? 'better' : 'neutral') + '">' + (diff === 0 ? '—' : (diff > 0 ? '+' : '') + fmt(Math.abs(diff)) + (pct ? ' (' + (pct > 0 ? '+' : '') + pct + '%)' : '')) + '</td>' +
+      '<td>' + (flipped ? '<span class="phase-flip ' + (tStatus === 'failure' ? 'to-red' : 'to-green') + '">' + bStatus + ' → ' + tStatus + '</span>' : '—') + '</td>' +
+      '</tr>';
+  }
+
+  const baselineFailed = new Set();
+  const targetFailed = new Set();
+  for (const p of (baseline.phases || [])) for (const t of (p.failed_tests || [])) baselineFailed.add(p.name + '::' + t);
+  for (const p of (target.phases || [])) for (const t of (p.failed_tests || [])) targetFailed.add(p.name + '::' + t);
+  const regressions = [...targetFailed].filter(t => !baselineFailed.has(t));
+  const resolved = [...baselineFailed].filter(t => !targetFailed.has(t));
+
+  function testDiffTable(items, cls) {
+    if (!items.length) return '';
+    return '<table class="compare-diff-table"><tr><th>Phase</th><th>Test</th></tr>' +
+      items.map(t => { const [ph, ...rest] = t.split('::'); return '<tr class="' + cls + '"><td>' + esc(ph) + '</td><td>' + esc(rest.join('::')) + '</td></tr>'; }).join('') +
+      '</table>';
+  }
+
+  const baselineFlaky = new Set();
+  const targetFlaky = new Set();
+  for (const p of (baseline.phases || [])) for (const t of (p.flaky_tests || [])) baselineFlaky.add(p.name + '::' + t);
+  for (const p of (target.phases || [])) for (const t of (p.flaky_tests || [])) targetFlaky.add(p.name + '::' + t);
+  const newFlaky = [...targetFlaky].filter(t => !baselineFlaky.has(t));
+  const goneFlaky = [...baselineFlaky].filter(t => !targetFlaky.has(t));
+
+  let flakyHtml = '';
+  if (newFlaky.length || goneFlaky.length) {
+    flakyHtml = '<table class="compare-diff-table"><tr><th>Phase</th><th>Test</th><th>Change</th></tr>';
+    for (const t of newFlaky) { const [ph, ...rest] = t.split('::'); flakyHtml += '<tr class="new-fail"><td>' + esc(ph) + '</td><td>' + esc(rest.join('::')) + '</td><td>new</td></tr>'; }
+    for (const t of goneFlaky) { const [ph, ...rest] = t.split('::'); flakyHtml += '<tr class="resolved"><td>' + esc(ph) + '</td><td>' + esc(rest.join('::')) + '</td><td>gone</td></tr>'; }
+    flakyHtml += '</table>';
+  } else {
+    flakyHtml = '<div class="compare-no-diff">No flaky test changes</div>';
+  }
+
+  const baselineHeals = new Set((baseline.heal_events || []).map(e => e.error_class));
+  const targetHeals = new Set((target.heal_events || []).map(e => e.error_class));
+  const newHeals = [...targetHeals].filter(c => !baselineHeals.has(c));
+  const goneHeals = [...baselineHeals].filter(c => !targetHeals.has(c));
+
+  let healHtml = '';
+  if (newHeals.length || goneHeals.length) {
+    healHtml = '<div style="font-size:11px">';
+    for (const c of newHeals) healHtml += '<div class="new-fail">+ ' + esc(c) + '</div>';
+    for (const c of goneHeals) healHtml += '<div class="resolved">− ' + esc(c) + '</div>';
+    healHtml += '</div>';
+  } else {
+    healHtml = '<div class="compare-no-diff">No healing event changes</div>';
+  }
+
+  overlay.innerHTML =
+    '<div class="compare-toolbar"><h2>Build Comparison</h2><button class="compare-close" onclick="closeComparison()">✕ Close</button></div>' +
+    '<div class="compare-columns">' +
+      buildCol(baseline, 'baseline') +
+      '<div class="compare-deltas">' +
+        '<div>' + deltaStr(dDur, 's', false) + '<span class="delta-label">duration</span></div>' +
+        '<div>' + deltaStr(dTests, '', true) + '<span class="delta-label">tests</span></div>' +
+        '<div>' + deltaStr(dFailed, '', false) + '<span class="delta-label">failed</span></div>' +
+        '<div>' + deltaStr(dFlaky, '', false) + '<span class="delta-label">flaky</span></div>' +
+      '</div>' +
+      buildCol(target, 'target') +
+    '</div>' +
+    '<div id="compare-picker" class="compare-picker" style="display:none"></div>' +
+    '<div class="compare-diff-section"><h3>Phase Timing</h3>' +
+      '<table class="compare-diff-table"><tr><th>Phase</th><th>Baseline</th><th>Target</th><th>Delta</th><th>Status</th></tr>' + phaseDiffRows + '</table>' +
+    '</div>' +
+    (regressions.length ? '<div class="compare-diff-section"><h3>New Failures (' + regressions.length + ')</h3>' + testDiffTable(regressions, 'new-fail') + '</div>' : '') +
+    (resolved.length ? '<div class="compare-diff-section"><h3>Resolved Failures (' + resolved.length + ')</h3>' + testDiffTable(resolved, 'resolved') + '</div>' : '') +
+    '<div class="compare-diff-section"><h3>Flaky Tests</h3>' + flakyHtml + '</div>' +
+    '<div class="compare-diff-section"><h3>Healing Events</h3>' + healHtml + '</div>';
+
+  renderPipe(baseline.phases, 'compare-pipe-baseline', null, baseline);
+  renderPipe(target.phases, 'compare-pipe-target', null, target);
+
+  overlay.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // ── Refresh ───────────────────────────────────────────────────────
