@@ -27,7 +27,7 @@ The worst pipeline is called out explicitly when it's below the green threshold,
 
 Alert banners appear only when warning or critical pipelines exist, with critical listed first. The topology cards pick up health badges and color-coded left borders. The rankings table gets a health column sorted worst-first so the most concerning pipeline is always at the top.
 
-![Fleet health data flow](images/fleet-health-data-flow.svg)
+<img src="images/fleet-health-data-flow.svg" alt="Fleet health data flow" width="720">
 
 ## Reusing what exists
 
