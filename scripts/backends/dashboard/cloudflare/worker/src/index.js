@@ -197,9 +197,6 @@ export default {
           readHistory(env, prefix),
         ]);
         let current = currentRaw ? JSON.parse(currentRaw) : null;
-        if (current) {
-          current = await assemblePhases(env, prefix, current);
-        }
         function slimPhase(p) { return { name: p.name, status: p.status, duration_s: p.duration_s, tests_run: p.tests_run, tests_failed: p.tests_failed, tests_flaky: p.tests_flaky, test_status: p.test_status, test_duration_s: p.test_duration_s, modules: p.modules, loc: p.loc }; }
         if (current && current.phases) {
           current.phases = current.phases.map(p => { const s = { ...p }; delete s.test_results; delete s.all_module_times; delete s.slowest_modules; return s; });
@@ -277,19 +274,17 @@ export default {
         }
       }
 
-      // Race-free phase writes: each phase gets its own KV key.
-      // No read-modify-write on a shared blob — concurrent updates from
-      // different CI runners cannot clobber each other. The read path
-      // (GET /progress) assembles the current state from individual keys.
+      // Phase updates write to CDN cache ONLY — no KV puts.
+      // KV free tier has 1,000 writes/day. With 30+ phases per build and
+      // 10+ builds/day, per-phase KV puts exceed the limit. CDN cache is
+      // free and unlimited. KV is only written on init and finalize.
+      // Race condition: concurrent CDN puts from different PoPs may overwrite.
+      // This is acceptable — the structural inference on read fixes stale data.
       if (key === 'phases') {
         const phases = JSON.parse(body);
         const current = await readCurrentState(url, env, prefix, { fromKV: true });
         if (current?.phases) {
           for (const phase of phases) {
-            if (phase.name) {
-              const phaseKey = `${prefix}phase:${runId}:${phase.name.toLowerCase()}`;
-              await env.KV.put(phaseKey, JSON.stringify(phase), { expirationTtl: 86400 });
-            }
             mergePhase(current, phase);
           }
           await cacheCurrentState(url, current, prefix);
@@ -299,8 +294,6 @@ export default {
         try {
           const phase = JSON.parse(body);
           if (phase.name) {
-            const phaseKey = `${prefix}phase:${runId}:${phase.name.toLowerCase()}`;
-            await env.KV.put(phaseKey, JSON.stringify(phase), { expirationTtl: 86400 });
             const current = await readCurrentState(url, env, prefix, { fromKV: true });
             if (current?.phases) {
               mergePhase(current, phase);
