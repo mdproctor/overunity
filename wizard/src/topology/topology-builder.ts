@@ -3,6 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { PipelineGridModel } from './pipeline-grid-model.js';
 import type { Topology, RepoEntry } from '../shared/types.js';
 import { generatePipelineYaml } from '../shared/yaml-generator.js';
+import { autoSuggest } from './auto-suggest.js';
 import './pipeline-grid.js';
 import './repo-palette.js';
 
@@ -30,6 +31,10 @@ export class TopologyBuilder extends LitElement {
     .props-title { font-size: 9px; font-weight: 700; text-transform: uppercase;
       color: var(--muted); margin-bottom: 8px; }
     .props-empty { font-size: 11px; color: var(--muted); font-style: italic; }
+    .auto-btn { font-size: 10px; color: var(--green); cursor: pointer;
+      padding: 4px 8px; border: 1px solid var(--green); border-radius: 4px;
+      text-align: center; margin-bottom: 8px; background: transparent; }
+    .auto-btn:hover { background: rgba(34,197,94,0.1); }
   `;
 
   override willUpdate(changed: Map<string, unknown>) {
@@ -71,6 +76,20 @@ export class TopologyBuilder extends LitElement {
     this.selectedCellId = e.detail.id;
   }
 
+  private handleAutoSuggest() {
+    const levels = autoSuggest(this.topology.repos, []);
+    this.model = new PipelineGridModel();
+    for (const level of levels) {
+      this.model.addLevel(level.id);
+      for (const stack of level.stacks) {
+        for (const repo of stack.repos) {
+          this.model.addRepo(repo, level.id);
+        }
+      }
+    }
+    this.updatePreview();
+  }
+
   private updatePreview() {
     const levels = this.model.toLevels();
     const previewTopology = { ...this.topology, levels };
@@ -92,6 +111,7 @@ export class TopologyBuilder extends LitElement {
       </div>
       <div class="builder">
         <div class="grid-area">
+          <button class="auto-btn" @click=${this.handleAutoSuggest}>Auto-assign levels</button>
           <pipeline-grid
             .model=${this.model}
             @grid-changed=${this.handleGridChanged}
