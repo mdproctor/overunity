@@ -3828,48 +3828,39 @@ def _():
     phase_section = content[phase_start:content.find('} else if (key ===', phase_start)]
     assert 'mergePhase' in phase_section, 'Phase handler should delegate to mergePhase'
 
-@test('dashboard: Worker has budget monitoring via embedded counter')
+@test('dashboard: phase KV keys have TTL for automatic cleanup')
 def _():
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
-    assert '_writeCount' in content, 'Missing _writeCount embedded budget counter'
-    assert '800' in content or '80%' in content, 'Missing 80% budget warning threshold'
+    assert 'expirationTtl' in content, 'Phase KV keys must have expirationTtl for automatic cleanup'
 
-@test('dashboard: phase handler always writes to KV for global consistency')
+@test('dashboard: phase writes are race-free — individual KV keys per phase')
 def _():
+    """Each phase update writes to its own KV key (prefix + 'phase:' + name).
+    No read-modify-write on a shared blob — concurrent updates from different
+    CI runners cannot clobber each other."""
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
     phase_start = content.find("key.startsWith('phase-')")
     assert phase_start != -1, 'Missing phase handler'
     next_else = content.find('} else if (key ===', phase_start)
     phase_section = content[phase_start:next_else] if next_else != -1 else content[phase_start:]
-    assert "env.KV.put(" in phase_section, 'Phase handler must write to KV on every merge for global consistency'
-    assert "fromKV: true" in phase_section, 'Phase handler must read from KV (not edge cache) to prevent cross-PoP data loss'
+    assert "phase:" in phase_section, 'Phase handler must write to individual KV key (prefix + phase:name), not merge into shared blob'
 
-@test('dashboard: cache-first — phase handler reads from internal cache before KV')
+@test('dashboard: progress read assembles from individual phase keys')
 def _():
+    """GET /progress must list individual phase KV keys and merge them into
+    the response — not rely on a pre-merged blob that can be corrupted by
+    concurrent writes."""
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
-    assert 'readCurrentState' in content, 'Missing readCurrentState helper'
-    assert "/_/" in content and "current" in content, 'Missing internal cache key pattern /_/...current'
-    phase_start = content.find("key.startsWith('phase-')")
-    next_else = content.find('} else if (key ===', phase_start)
-    phase_section = content[phase_start:next_else]
-    assert 'readCurrentState' in phase_section, 'Phase handler must read from internal cache via readCurrentState'
-    assert "env.KV.get('current')" not in phase_section, 'Phase handler should not read directly from KV — use readCurrentState'
-
-@test('dashboard: KV-first — phase handler writes KV before cache for consistency')
-def _():
-    with open(DASHBOARD_WORKER) as f:
-        content = f.read()
-    phase_start = content.find("key.startsWith('phase-')")
-    next_else = content.find('} else if (key ===', phase_start)
-    phase_section = content[phase_start:next_else]
-    kv_pos = phase_section.find("env.KV.put(")
-    cache_pos = phase_section.find("cacheCurrentState")
-    assert kv_pos != -1, 'Phase handler must write to KV'
-    assert cache_pos != -1, 'Phase handler must update edge cache after KV'
-    assert kv_pos < cache_pos, 'KV write must come before cache update — KV is source of truth'
+    get_section_start = content.find("request.method === 'GET'")
+    if get_section_start == -1:
+        get_section_start = content.find("method === 'GET'")
+    assert get_section_start != -1, 'Missing GET handler'
+    get_section = content[get_section_start:get_section_start + 2000]
+    assert 'KV.list' in get_section or 'assemblePhases' in get_section or 'phase:' in get_section, \
+        'Progress read must assemble from individual phase keys (KV.list or assemblePhases), not read a pre-merged blob'
 
 @test('dashboard: cache-first — finalize reads from internal cache for latest state')
 def _():

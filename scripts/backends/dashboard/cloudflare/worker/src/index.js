@@ -108,14 +108,34 @@ function mergePhase(current, phase) {
   return isTransition ? 1 : 0;
 }
 
+async function assemblePhases(env, prefix, current) {
+  if (!current?.phases) return current;
+  const runId = current.run_id || 0;
+  const phasePrefix = `${prefix}phase:${runId}:`;
+  const listed = await env.KV.list({ prefix: phasePrefix });
+  const phaseUpdates = {};
+  for (const key of listed.keys) {
+    const raw = await env.KV.get(key.name);
+    if (raw) {
+      try {
+        const data = JSON.parse(raw);
+        if (data.name) phaseUpdates[data.name.toLowerCase()] = data;
+      } catch (e) {}
+    }
+  }
+  for (const phase of current.phases) {
+    const update = phaseUpdates[phase.name.toLowerCase()];
+    if (update) {
+      Object.assign(phase, { ...update, name: phase.name });
+    }
+  }
+  return current;
+}
+
 function shouldCheckpoint(current, transitionCount) {
   current._transitionsSinceFlush = (current._transitionsSinceFlush || 0) + transitionCount;
   if (current._transitionsSinceFlush >= CHECKPOINT_INTERVAL) {
     current._transitionsSinceFlush = 0;
-    current._writeCount = (current._writeCount || 0) + 1;
-    if (current._writeCount >= 800) {
-      console.log(`KV write budget warning: ${current._writeCount}/1000 writes today`);
-    }
     return true;
   }
   return false;
@@ -156,7 +176,10 @@ export default {
           env.KV.get(prefix + 'current'),
           readHistory(env, prefix),
         ]);
-        const current = currentRaw ? JSON.parse(currentRaw) : null;
+        let current = currentRaw ? JSON.parse(currentRaw) : null;
+        if (current) {
+          current = await assemblePhases(env, prefix, current);
+        }
         const history = historyResult.entries;
         const _archives = historyResult._archives;
         const data = JSON.stringify({ current, history, _archives });
@@ -215,37 +238,35 @@ export default {
         }
       }
 
-      // KV-first writes: phase merges always read from and write to KV
-      // for global consistency. Cache API is updated after KV for fast
-      // dashboard reads. No checkpoint skipping — every phase transition
-      // is persisted immediately. KV write budget: ~36 transitions per
-      // build (one per phase status change). Correctness over budget.
+      // Race-free phase writes: each phase gets its own KV key.
+      // No read-modify-write on a shared blob — concurrent updates from
+      // different CI runners cannot clobber each other. The read path
+      // (GET /progress) assembles the current state from individual keys.
       if (key === 'phases') {
         const phases = JSON.parse(body);
         const current = await readCurrentState(url, env, prefix, { fromKV: true });
         if (current?.phases) {
-          let transitionCount = 0;
           for (const phase of phases) {
-            transitionCount += mergePhase(current, phase);
+            if (phase.name) {
+              const phaseKey = `${prefix}phase:${runId}:${phase.name.toLowerCase()}`;
+              await env.KV.put(phaseKey, JSON.stringify(phase), { expirationTtl: 86400 });
+            }
+            mergePhase(current, phase);
           }
-          await env.KV.put(prefix + 'current', JSON.stringify(current));
           await cacheCurrentState(url, current, prefix);
-          if (transitionCount > 0) {
-            await refreshDashboardCache(url, env, current, prefix);
-          }
+          await refreshDashboardCache(url, env, current, prefix);
         }
       } else if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
           if (phase.name) {
+            const phaseKey = `${prefix}phase:${runId}:${phase.name.toLowerCase()}`;
+            await env.KV.put(phaseKey, JSON.stringify(phase), { expirationTtl: 86400 });
             const current = await readCurrentState(url, env, prefix, { fromKV: true });
             if (current?.phases) {
-              const transitionCount = mergePhase(current, phase);
-              await env.KV.put(prefix + 'current', JSON.stringify(current));
+              mergePhase(current, phase);
               await cacheCurrentState(url, current, prefix);
-              if (transitionCount > 0) {
-                await refreshDashboardCache(url, env, current, prefix);
-              }
+              await refreshDashboardCache(url, env, current, prefix);
             }
           }
         } catch (e) {}
