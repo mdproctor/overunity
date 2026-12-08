@@ -827,6 +827,17 @@ jobs:
           retention-days: 1
           compression-level: 1
 
+      - name: Report base module phases complete
+        if: always() && inputs.build_mode != 'dry'
+        run: |
+          for mod in ${{ needs.read-config.outputs.base-modules }}; do
+            STATUS="success"
+            if [ "${{ job.status }}" != "success" ]; then STATUS="failure"; fi
+            bash .overunity/scripts/update-progress.sh phase-update "$mod" "$STATUS" "" "" 2>/dev/null || true
+          done
+        env:
+          CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+
   # Levels 1-7: each calls the build-level.yml inner workflow.
   # Build logic lives in scripts/build-level.sh. Config unpacking
   # and GitHub Actions setup happen inside build-level.yml.

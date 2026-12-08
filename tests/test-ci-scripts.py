@@ -6923,6 +6923,17 @@ def _():
     assert 'test_timing' in call_inputs, 'test_timing missing from workflow_call inputs'
     assert 'test_timing' in dispatch_inputs, 'test_timing missing from workflow_dispatch inputs'
 
+@test('reactor.yml: prepare job sends phase-update for base modules on completion')
+def _():
+    """L0 base modules (platform) are built in the Prepare job, not in
+    build-level.sh. Without a phase-update call, the dashboard shows
+    platform as in_progress forever — even as L1+ complete around it."""
+    prepare = workflow['jobs'].get('prepare', {})
+    steps = prepare.get('steps', [])
+    step_texts = ' '.join(str(s) for s in steps)
+    assert 'phase-update' in step_texts or 'update-progress' in step_texts, \
+        'Prepare job must send phase-update for base modules (platform) on completion'
+
 @test('reactor.yml: test-timing resolved BEFORE compute-matrices')
 def _():
     """The 'Resolve test timing' step must run before 'Compute matrices'
