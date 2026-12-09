@@ -1,6 +1,9 @@
 import { v4 as uuid } from 'uuid';
+import type { DeployState } from './deploy-types.js';
 
 export type RuntimeMode = 'electron' | 'browser' | 'download';
+
+export type BackendCategory = 'dashboard' | 'publish' | 'events' | 'storage' | 'counter';
 
 export interface LevelAppearance {
   levelId: string;
@@ -57,29 +60,11 @@ export interface RepoOverride {
 }
 
 export interface BackendRef {
-  type: 'dashboard' | 'publish' | 'events' | 'storage' | 'counter';
-  infraId?: string;
-  config: Record<string, string>;
+  type: BackendCategory;
+  infraId: string;
 }
 
-export interface BuildConfig {
-  provider: string;
-  javaVersion?: string;
-  nodeVersion?: string;
-  baseModules: string[];
-  artifactGroup: string;
-  testTiming: 'skip' | 'per-level' | 'after-pipeline';
-  flakyDetection: boolean;
-  mavenMirror?: string;
-  mavenProxy?: string;
-  mirrorSeed?: string[];
-  mirrorPrime?: string[];
-  submoduleDepth: number;
-  cachePath?: string;
-  extraCachePath?: string;
-  extraCacheKey?: string;
-  extraWarmCommands?: string[];
-}
+
 
 export interface Topology {
   id: string;
@@ -88,17 +73,19 @@ export interface Topology {
   topologyId?: string;
   repos: RepoEntry[];
   levels: Level[];
-  buildConfig: BuildConfig;
+  buildConfig: Record<string, unknown>;
   backendRefs: BackendRef[];
   overrides: Record<string, RepoOverride>;
 }
 
 export interface InfraConfig {
   id: string;
-  type: string;
+  type: BackendCategory;
+  implementation: string;
   name: string;
-  url?: string;
-  status: 'configured' | 'deployed' | 'error';
+  config: Record<string, unknown>;
+  status: 'configured' | 'deploying' | 'deployed' | 'error';
+  deployState?: DeployState;
 }
 
 export interface DataSource {
@@ -138,11 +125,11 @@ export function createTopology(opts: { name: string; org: string }): Topology {
     levels: [],
     buildConfig: {
       provider: 'maven',
-      baseModules: [],
-      artifactGroup: '',
-      testTiming: 'skip',
-      flakyDetection: false,
-      submoduleDepth: 50,
+      'base-modules': [],
+      'artifact-group': '',
+      'test-timing': 'skip',
+      'flaky-detection': false,
+      'submodule-depth': 50,
     },
     backendRefs: [],
     overrides: {},
