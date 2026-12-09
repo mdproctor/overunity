@@ -1,0 +1,18 @@
+{
+  "properties": {
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "title": "R2 Worker URL",
+      "x-help": "The deployed R2 Worker endpoint for artifact uploads",
+      "x-order": 1
+    },
+    "token-secret": {
+      "type": "string",
+      "title": "Token Secret Name",
+      "x-help": "GitHub secret name containing the R2 auth token",
+      "x-order": 2
+    }
+  },
+  "required": ["url", "token-secret"]
+}

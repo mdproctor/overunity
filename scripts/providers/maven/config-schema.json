@@ -1,0 +1,41 @@
+{
+  "properties": {
+    "java-version": {
+      "type": "string",
+      "title": "Java Version",
+      "default": "22",
+      "x-order": 1
+    },
+    "maven-mirror": {
+      "type": "string",
+      "format": "uri",
+      "title": "Maven Mirror URL",
+      "x-help": "Pull-through cache URL for Maven Central",
+      "x-order": 2
+    },
+    "maven-proxy": {
+      "type": "string",
+      "format": "uri",
+      "title": "Maven Proxy URL",
+      "x-help": "Worker URL for pre-seeded artifact store",
+      "x-visibility": "advanced",
+      "x-order": 3
+    },
+    "mirror-seed": {
+      "type": "array",
+      "items": { "type": "string" },
+      "title": "Mirror Seed Artifacts",
+      "x-help": "Artifacts to pre-seed in the mirror cache",
+      "x-visibility": "advanced",
+      "x-order": 4
+    },
+    "mirror-prime": {
+      "type": "array",
+      "items": { "type": "string" },
+      "title": "Mirror Prime Artifacts",
+      "x-help": "Artifacts to prime on cache warm",
+      "x-visibility": "advanced",
+      "x-order": 5
+    }
+  }
+}

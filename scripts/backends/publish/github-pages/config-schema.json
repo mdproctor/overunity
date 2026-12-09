@@ -1,0 +1,25 @@
+{
+  "properties": {
+    "repo": {
+      "type": "string",
+      "title": "Publish Repository",
+      "x-help": "GitHub repo for orphan-push publishing (e.g. org/packages)",
+      "x-order": 1
+    },
+    "repos": {
+      "type": "array",
+      "items": { "type": "string" },
+      "title": "Repos to Publish",
+      "x-help": "List of repos whose artifacts are published",
+      "x-order": 2
+    },
+    "token-secret": {
+      "type": "string",
+      "title": "Token Secret Name",
+      "default": "GH_PAT",
+      "x-help": "GitHub secret name for authenticated push",
+      "x-order": 3
+    }
+  },
+  "required": ["repo"]
+}

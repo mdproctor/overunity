@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "title": "Counter Worker URL",
+      "x-help": "The deployed Upstash Counter Worker endpoint",
+      "x-order": 1
+    },
+    "token-secret": {
+      "type": "string",
+      "title": "Token Secret Name",
+      "default": "OVERUNITY_COUNTER_TOKEN",
+      "x-help": "GitHub secret name containing the counter auth token",
+      "x-order": 2
+    }
+  },
+  "required": ["url", "token-secret"]
+}

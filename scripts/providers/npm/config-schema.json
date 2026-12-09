@@ -1,0 +1,10 @@
+{
+  "properties": {
+    "node-version": {
+      "type": "string",
+      "title": "Node Version",
+      "default": "22",
+      "x-order": 1
+    }
+  }
+}

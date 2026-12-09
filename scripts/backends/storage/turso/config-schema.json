@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "title": "Storage Worker URL",
+      "x-help": "The deployed Turso Worker endpoint",
+      "x-order": 1
+    },
+    "token-secret": {
+      "type": "string",
+      "title": "Token Secret Name",
+      "default": "OVERUNITY_STORAGE_TOKEN",
+      "x-help": "GitHub secret name containing the storage auth token",
+      "x-order": 2
+    }
+  },
+  "required": ["url", "token-secret"]
+}

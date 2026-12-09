@@ -1,0 +1,28 @@
+{
+  "properties": {
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "title": "Worker URL",
+      "x-help": "The deployed Cloudflare Worker endpoint",
+      "x-order": 1
+    },
+    "token-secret": {
+      "type": "string",
+      "title": "Token Secret Name",
+      "default": "CI_DASHBOARD_TOKEN",
+      "x-help": "GitHub secret name containing the write token",
+      "x-order": 2
+    },
+    "debounce": {
+      "type": "integer",
+      "title": "Debounce (seconds)",
+      "default": 3,
+      "minimum": 0,
+      "x-visibility": "advanced",
+      "x-help": "Seconds to defer in_progress dashboard writes",
+      "x-order": 3
+    }
+  },
+  "required": ["url", "token-secret"]
+}

@@ -1,0 +1,10 @@
+{
+  "properties": {
+    "java-version": {
+      "type": "string",
+      "title": "Java Version",
+      "default": "22",
+      "x-order": 1
+    }
+  }
+}
