@@ -13,12 +13,14 @@
   "dependencies": {
     "idb": "^8.0.0",
     "js-yaml": "^4.1.0",
+    "jszip": "^3.10.2",
     "libsodium-wrappers": "^0.8.4",
     "lit": "^3.3.3",
     "uuid": "^11.0.0"
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
+    "@types/jszip": "^3.4.0",
     "@types/libsodium-wrappers": "^0.7.14",
     "@types/uuid": "^10.0.0",
     "fake-indexeddb": "^6.0.0",

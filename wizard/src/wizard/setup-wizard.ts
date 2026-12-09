@@ -14,6 +14,7 @@ import '../topology/topology-builder.js';
 import '../topology/topology-review.js';
 import '../config/build-config.js';
 import '../config/backend-config.js';
+import '../apply/file-output.js';
 
 interface ExtensionManifest {
   backends: Record<string, { composedSchema: any; implementations: any[] }>;
@@ -371,14 +372,11 @@ export class SetupWizard extends LitElement {
 
   private renderApply(runtime: string) {
     return html`
-      <p>Runtime mode: <span class="runtime-badge">${runtime}</span></p>
-      <div class="hint" style="margin-bottom: 12px;">
-        ${runtime === 'download'
-          ? 'Download the generated files and place them in your repo root.'
-          : runtime === 'browser'
-            ? 'File System Access API available — direct write coming soon.'
-            : 'Electron native write coming soon.'}
-      </div>
+      <file-output
+        .topology=${this.topology}
+        .workspace=${this.workspace}
+        .runtimeMode=${runtime as any}
+      ></file-output>
       ${this.client ? html`
         <h3 style="font-size: 12px; margin: 16px 0 8px; color: var(--text);">Secrets</h3>
         <secrets-setup .topology=${this.topology} .workspace=${this.workspace} .client=${this.client}></secrets-setup>
