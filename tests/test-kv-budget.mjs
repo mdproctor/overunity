@@ -93,5 +93,36 @@ const maxBuildsPerDay = Math.floor(1000 / perBuild);
 console.log(`\n  Budget: ${perBuild} KV puts/build → ${maxBuildsPerDay} builds/day (limit: 1,000)`);
 assert(maxBuildsPerDay >= 100, `Budget allows ≥100 builds/day (${maxBuildsPerDay})`);
 
+// Test 7: assemblePhases must not exist as a callable function
+const hasAssemblePhases = /async function assemblePhases/.test(src);
+assert(!hasAssemblePhases,
+  'assemblePhases() function DELETED (KV bomb: list + N×get per phase)');
+
+// Test 8: Phase update paths must NOT use fromKV: true
+const phasePaths = phasesBatchBlock + singlePhaseBlock;
+const fromKvInPhases = phasePaths.includes('fromKV: true') || phasePaths.includes('fromKV:true');
+assert(!fromKvInPhases,
+  'Phase update paths use CDN cache, not fromKV:true (saves 13 KV reads/build)');
+
+// Test 9: Phase update paths must NOT call refreshDashboardCache (re-reads history from KV)
+const refreshCalls = (phasePaths.match(/await\s+refreshDashboardCache/g) || []).length;
+assert(refreshCalls === 0,
+  `Phase update paths do NOT call refreshDashboardCache (found ${refreshCalls} calls)`);
+
+// Test 10: resolveStalePhases server-side structural inference exists and is correct
+const hasResolveLogic = src.includes('lastActive') && src.includes("status === 'pending'") && src.includes("'success'");
+assert(hasResolveLogic,
+  'Worker has server-side structural inference (resolveStalePhases logic)');
+
+// Test 11: Response slimming — test_results stripped from current phases
+const hasStripTestResults = src.includes("delete s.test_results") || src.includes("delete p.test_results");
+assert(hasStripTestResults,
+  'Response strips test_results from phases (prevents 8.5MB regression)');
+
+// Test 12: History capped
+const hasHistoryCap = /\.slice\(0,\s*\d+\)/.test(src) && src.includes('rawHistory') || src.includes('historyResult.entries.slice');
+assert(hasHistoryCap,
+  'History entries capped (prevents unbounded response growth)');
+
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

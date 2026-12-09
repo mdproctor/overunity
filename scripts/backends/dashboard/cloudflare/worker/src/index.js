@@ -128,29 +128,9 @@ function mergePhase(current, phase) {
   return isTransition ? 1 : 0;
 }
 
-async function assemblePhases(env, prefix, current) {
-  if (!current?.phases) return current;
-  const runId = current.run_id || 0;
-  const phasePrefix = `${prefix}phase:${runId}:`;
-  const listed = await env.KV.list({ prefix: phasePrefix });
-  const phaseUpdates = {};
-  for (const key of listed.keys) {
-    const raw = await env.KV.get(key.name);
-    if (raw) {
-      try {
-        const data = JSON.parse(raw);
-        if (data.name) phaseUpdates[data.name.toLowerCase()] = data;
-      } catch (e) {}
-    }
-  }
-  for (const phase of current.phases) {
-    const update = phaseUpdates[phase.name.toLowerCase()];
-    if (update) {
-      Object.assign(phase, { ...update, name: phase.name });
-    }
-  }
-  return current;
-}
+// assemblePhases DELETED — it did KV.list + N×KV.get per phase.
+// Phase updates now go to CDN cache only. If this function is ever
+// reintroduced, test-kv-budget.mjs will catch it.
 
 function shouldCheckpoint(current, transitionCount) {
   current._transitionsSinceFlush = (current._transitionsSinceFlush || 0) + transitionCount;
@@ -282,23 +262,26 @@ export default {
       // This is acceptable — the structural inference on read fixes stale data.
       if (key === 'phases') {
         const phases = JSON.parse(body);
-        const current = await readCurrentState(url, env, prefix, { fromKV: true });
+        // CDN cache, not KV — saves ~13 KV reads/build
+        const current = await readCurrentState(url, env, prefix);
         if (current?.phases) {
           for (const phase of phases) {
             mergePhase(current, phase);
           }
           await cacheCurrentState(url, current, prefix);
-          await refreshDashboardCache(url, env, current, prefix);
+          // Invalidate progress cache so next GET rebuilds from KV + fresh current
+          // but DON'T call refreshDashboardCache (it re-reads history from KV)
+          await clearInternalCache(url, prefix);
         }
       } else if (key.startsWith('phase-') && body) {
         try {
           const phase = JSON.parse(body);
           if (phase.name) {
-            const current = await readCurrentState(url, env, prefix, { fromKV: true });
+            const current = await readCurrentState(url, env, prefix);
             if (current?.phases) {
               mergePhase(current, phase);
               await cacheCurrentState(url, current, prefix);
-              await refreshDashboardCache(url, env, current, prefix);
+              await clearInternalCache(url, prefix);
             }
           }
         } catch (e) {}
