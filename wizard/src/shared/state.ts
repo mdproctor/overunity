@@ -1,9 +1,10 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { Workspace, Topology } from './types.js';
+import type { Workspace, Topology, BackendRef } from './types.js';
 import { createWorkspace } from './types.js';
+import { migrateWorkspace, detectStaleDeployments } from './migration.js';
 
 const STORE_NAME = 'workspace';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const DEFAULT_KEY = 'current';
 
 export class WorkspaceStore {
@@ -29,11 +30,26 @@ export class WorkspaceStore {
 
   async load(): Promise<Workspace> {
     const db = await this.getDb();
-    const ws = await db.get(STORE_NAME, DEFAULT_KEY);
-    if (ws) return ws as Workspace;
+    let ws = await db.get(STORE_NAME, DEFAULT_KEY);
+    if (ws) {
+      ws = migrateWorkspace(ws);
+      detectStaleDeployments(ws as Workspace);
+      await db.put(STORE_NAME, ws, DEFAULT_KEY);
+      return ws as Workspace;
+    }
     const defaultWs = createWorkspace('Default');
     await db.put(STORE_NAME, defaultWs, DEFAULT_KEY);
     return defaultWs;
+  }
+
+  getInfraReferences(ws: Workspace, infraId: string): BackendRef[] {
+    const refs: BackendRef[] = [];
+    for (const t of ws.topologies) {
+      for (const ref of t.backendRefs) {
+        if (ref.infraId === infraId) refs.push(ref);
+      }
+    }
+    return refs;
   }
 
   async save(ws: Workspace): Promise<void> {

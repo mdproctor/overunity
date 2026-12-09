@@ -59,17 +59,25 @@ describe('end-to-end: scan → detect → parse → suggest', () => {
   it('secrets manager identifies requirements from topology', () => {
     const client = new GitHubClient('ghp_test');
     const mgr = new SecretsManager(client);
+    const workspace = {
+      id: 'ws', name: 'test', topologies: [], dashboards: [], preferences: {},
+      infrastructure: [{
+        id: 'infra-dash', type: 'dashboard' as const, implementation: 'cloudflare',
+        name: 'Dashboard', config: { 'token-secret': 'CI_DASHBOARD_TOKEN' },
+        status: 'configured' as const,
+      }],
+    };
     const topology = {
       id: 'test', name: 'test', org: 'myorg',
       repos: [
         { id: '1', name: 'platform', provider: 'maven', appearances: [{ levelId: 'L0' }] },
         { id: '2', name: 'engine', provider: 'maven', appearances: [{ levelId: 'L1' }] },
       ],
-      levels: [], buildConfig: { provider: 'maven', baseModules: [], artifactGroup: '', testTiming: 'skip' as const, flakyDetection: false, submoduleDepth: 50 },
-      backendRefs: [{ type: 'dashboard' as const, config: { backend: 'cloudflare', 'token-secret': 'CI_DASHBOARD_TOKEN' } }],
+      levels: [], buildConfig: { provider: 'maven', 'base-modules': [] as string[], 'artifact-group': '', 'test-timing': 'skip', 'flaky-detection': false, 'submodule-depth': 50 },
+      backendRefs: [{ type: 'dashboard' as const, infraId: 'infra-dash' }],
       overrides: {},
     };
-    const secrets = mgr.getRequiredSecrets(topology);
+    const secrets = mgr.getRequiredSecrets(topology, workspace);
     expect(secrets).toHaveLength(2);
     expect(secrets[0].name).toBe('GH_PAT');
     expect(secrets[0].repos).toEqual(['platform', 'engine']);

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { SecretsManager } from './secrets-manager.js';
-import { createTopology } from '../shared/types.js';
+import { createTopology, createWorkspace } from '../shared/types.js';
+import type { InfraConfig } from '../shared/types.js';
 import type { GitHubClient } from './github-client.js';
 
 function mockClient(): GitHubClient {
@@ -17,22 +18,30 @@ function mockClient(): GitHubClient {
 describe('SecretsManager', () => {
   it('identifies GH_PAT as required for any topology', () => {
     const t = createTopology({ name: 'test', org: 'myorg' });
+    const ws = createWorkspace('test');
     t.repos = [
       { id: '1', name: 'engine', provider: 'maven', appearances: [{ levelId: 'L0' }] },
       { id: '2', name: 'work', provider: 'maven', appearances: [{ levelId: 'L1' }] },
     ];
     const mgr = new SecretsManager(mockClient());
-    const secrets = mgr.getRequiredSecrets(t);
+    const secrets = mgr.getRequiredSecrets(t, ws);
     expect(secrets.some(s => s.name === 'GH_PAT')).toBe(true);
     expect(secrets.find(s => s.name === 'GH_PAT')!.repos).toEqual(['engine', 'work']);
   });
 
   it('identifies DASHBOARD_TOKEN when dashboard backend configured', () => {
     const t = createTopology({ name: 'test', org: 'myorg' });
+    const ws = createWorkspace('test');
+    const infra: InfraConfig = {
+      id: 'infra-dash', type: 'dashboard', implementation: 'cloudflare',
+      name: 'Dashboard', config: { 'token-secret': 'CI_DASHBOARD_TOKEN' },
+      status: 'configured',
+    };
+    ws.infrastructure = [infra];
     t.repos = [{ id: '1', name: 'engine', provider: 'maven', appearances: [{ levelId: 'L0' }] }];
-    t.backendRefs = [{ type: 'dashboard', config: { backend: 'cloudflare', 'token-secret': 'CI_DASHBOARD_TOKEN' } }];
+    t.backendRefs = [{ type: 'dashboard', infraId: 'infra-dash' }];
     const mgr = new SecretsManager(mockClient());
-    const secrets = mgr.getRequiredSecrets(t);
+    const secrets = mgr.getRequiredSecrets(t, ws);
     expect(secrets.some(s => s.name === 'CI_DASHBOARD_TOKEN')).toBe(true);
   });
 
@@ -59,8 +68,9 @@ describe('SecretsManager', () => {
 
   it('returns empty requirements for topology with no repos', () => {
     const t = createTopology({ name: 'test', org: 'myorg' });
+    const ws = createWorkspace('test');
     const mgr = new SecretsManager(mockClient());
-    const secrets = mgr.getRequiredSecrets(t);
+    const secrets = mgr.getRequiredSecrets(t, ws);
     expect(secrets.find(s => s.name === 'GH_PAT')!.repos).toEqual([]);
   });
 });

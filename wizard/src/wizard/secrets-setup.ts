@@ -1,12 +1,13 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import type { Topology } from '../shared/types.js';
+import type { Topology, Workspace } from '../shared/types.js';
 import { SecretsManager, type SecretRequirement, type DistributeResult } from '../github/secrets-manager.js';
 import type { GitHubClient } from '../github/github-client.js';
 
 @customElement('secrets-setup')
 export class SecretsSetup extends LitElement {
   @property({ attribute: false }) topology!: Topology;
+  @property({ attribute: false }) workspace!: Workspace;
   @property({ attribute: false }) client!: GitHubClient;
   @state() private requirements: SecretRequirement[] = [];
   @state() private values: Record<string, string> = {};
@@ -36,7 +37,7 @@ export class SecretsSetup extends LitElement {
   override willUpdate(changed: Map<string, unknown>) {
     if (changed.has('topology') && this.topology) {
       const mgr = new SecretsManager(this.client);
-      this.requirements = mgr.getRequiredSecrets(this.topology);
+      this.requirements = mgr.getRequiredSecrets(this.topology, this.workspace);
     }
   }
 

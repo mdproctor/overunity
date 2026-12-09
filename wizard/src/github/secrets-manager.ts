@@ -1,5 +1,5 @@
 import type { GitHubClient } from './github-client.js';
-import type { Topology } from '../shared/types.js';
+import type { Topology, Workspace } from '../shared/types.js';
 import sodium from 'libsodium-wrappers';
 
 export interface SecretRequirement {
@@ -22,18 +22,20 @@ export interface DistributeResult {
 export class SecretsManager {
   constructor(private client: GitHubClient) {}
 
-  getRequiredSecrets(topology: Topology): SecretRequirement[] {
+  getRequiredSecrets(topology: Topology, workspace: Workspace): SecretRequirement[] {
     const allRepos = topology.repos.map(r => r.name);
     const secrets: SecretRequirement[] = [
       { name: 'GH_PAT', description: 'Personal Access Token with repo scope for cross-repo dispatch',
         scope: 'all-repos', repos: allRepos },
     ];
     for (const ref of topology.backendRefs) {
-      const tokenKey = ref.config['token-secret'] ?? ref.config.tokenSecret;
+      const infra = workspace.infrastructure.find(i => i.id === ref.infraId);
+      if (!infra) continue;
+      const tokenKey = infra.config['token-secret'] as string | undefined;
       if (tokenKey) {
         secrets.push({
           name: tokenKey,
-          description: `Auth token for ${ref.type} backend (${ref.config.backend ?? ref.config.target ?? 'unknown'})`,
+          description: `Auth token for ${ref.type} backend (${infra.implementation})`,
           scope: 'caller-repo', repos: allRepos.slice(0, 1),
         });
       }

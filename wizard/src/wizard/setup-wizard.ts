@@ -1,7 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { WIZARD_STEPS, advanceStep, type WizardStep } from './wizard-steps.js';
-import { createTopology, createRepoEntry, type Topology, type RepoEntry } from '../shared/types.js';
+import { createTopology, createRepoEntry, createWorkspace, type Topology, type RepoEntry, type Workspace } from '../shared/types.js';
 import { autoSuggest, type DepEdge } from '../topology/auto-suggest.js';
 import { detectRuntime } from '../shared/capability-detect.js';
 import { GitHubClient } from '../github/github-client.js';
@@ -27,6 +27,7 @@ export class SetupWizard extends LitElement {
   @state() private scannedRepos: ScannedRepo[] = [];
   @state() private scanning = false;
   @state() private depEdges: DepEdge[] = [];
+  @state() private workspace: Workspace = createWorkspace('Default');
   private client: GitHubClient | null = null;
 
   static override styles = css`
@@ -257,7 +258,7 @@ export class SetupWizard extends LitElement {
       </div>
       ${this.client ? html`
         <h3 style="font-size: 12px; margin: 16px 0 8px; color: var(--text);">Secrets</h3>
-        <secrets-setup .topology=${this.topology} .client=${this.client}></secrets-setup>
+        <secrets-setup .topology=${this.topology} .workspace=${this.workspace} .client=${this.client}></secrets-setup>
       ` : ''}
       <div class="nav-buttons" style="margin-top: 16px;">
         <div class="btn" @click=${this.back}>Back</div>
