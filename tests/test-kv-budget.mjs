@@ -105,9 +105,10 @@ assert(!fromKvInPhases,
   'Phase update paths use CDN cache, not fromKV:true (saves 13 KV reads/build)');
 
 // Test 9: Phase update paths must NOT call refreshDashboardCache (re-reads history from KV)
-const refreshCalls = (phasePaths.match(/await\s+refreshDashboardCache/g) || []).length;
-assert(refreshCalls === 0,
-  `Phase update paths do NOT call refreshDashboardCache (found ${refreshCalls} calls)`);
+// refreshDashboardCache IS called but with cached history (readCachedProgress), not KV
+const hasReadHistory = phasePaths.includes('readHistory(');
+assert(!hasReadHistory,
+  'Phase update paths do NOT call readHistory (uses readCachedProgress instead)');
 
 // Test 10: resolveStalePhases server-side structural inference exists and is correct
 const hasResolveLogic = src.includes('lastActive') && src.includes("status === 'pending'") && src.includes("'success'");

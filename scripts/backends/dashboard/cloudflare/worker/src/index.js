@@ -63,6 +63,15 @@ async function refreshDashboardCache(url, env, current, prefix, historyData) {
   }));
 }
 
+async function readCachedProgress(url, prefix) {
+  prefix = prefix || '';
+  const cache = caches.default;
+  const cacheKey = new Request(new URL(`/${prefix}progress`, url.origin).toString());
+  const cached = await cache.match(cacheKey);
+  if (cached) { try { return JSON.parse(await cached.text()); } catch (e) {} }
+  return null;
+}
+
 async function clearInternalCache(url, prefix) {
   prefix = prefix || '';
   const cache = caches.default;
@@ -262,16 +271,17 @@ export default {
       // This is acceptable — the structural inference on read fixes stale data.
       if (key === 'phases') {
         const phases = JSON.parse(body);
-        // CDN cache, not KV — saves ~13 KV reads/build
+        // CDN cache for read, not KV — saves ~13 KV reads/build
         const current = await readCurrentState(url, env, prefix);
         if (current?.phases) {
           for (const phase of phases) {
             mergePhase(current, phase);
           }
           await cacheCurrentState(url, current, prefix);
-          // Invalidate progress cache so next GET rebuilds from KV + fresh current
-          // but DON'T call refreshDashboardCache (it re-reads history from KV)
-          await clearInternalCache(url, prefix);
+          // Rebuild progress cache with updated current but reuse cached history
+          // (history only changes at finalize — no KV read needed here)
+          const cachedProgress = await readCachedProgress(url, prefix);
+          await refreshDashboardCache(url, env, current, prefix, { entries: cachedProgress?.history || [], _archives: cachedProgress?._archives || [] });
         }
       } else if (key.startsWith('phase-') && body) {
         try {
@@ -281,7 +291,8 @@ export default {
             if (current?.phases) {
               mergePhase(current, phase);
               await cacheCurrentState(url, current, prefix);
-              await clearInternalCache(url, prefix);
+              const cachedProgress = await readCachedProgress(url, prefix);
+              await refreshDashboardCache(url, env, current, prefix, { entries: cachedProgress?.history || [], _archives: cachedProgress?._archives || [] });
             }
           }
         } catch (e) {}
