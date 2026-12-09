@@ -171,6 +171,14 @@ jobs:
           path: ${{ steps.config.outputs.extra-cache-path }}
           key: ${{ steps.config.outputs.extra-cache-key }}-${{ runner.os }}
           restore-keys: ${{ steps.config.outputs.extra-cache-key }}-${{ runner.os }}-
+      - name: Restore snapshot cache (resume only)
+        if: inputs.resume_from != '' && inputs.build_mode != 'dry' && inputs.self_hosted != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}
+          key: ${{ steps.config.outputs.project-key }}-${{ runner.os }}-dummy-never-matches
+          restore-keys: |
+            ${{ steps.config.outputs.project-key }}-${{ runner.os }}-
       - name: Download cascade upstream artifacts
         if: inputs.source_repository != '' && inputs.source_run_id != ''
         uses: actions/download-artifact@v4
