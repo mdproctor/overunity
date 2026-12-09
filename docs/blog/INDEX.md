@@ -36,3 +36,4 @@
 | [2026-12-07-mdp04-fleet-index-page.md](2026-12-07-mdp04-fleet-index-page.md) | 2026-12-07 | Fleet health card for federated sources landing — breakdown, alerts, topology badges, rankings column |
 | [2026-12-07-mdp05-dora-and-flaky-panels.md](2026-12-07-mdp05-dora-and-flaky-panels.md) | 2026-12-07 | DORA-lite metrics and flaky test tracker — two dashboard panels from the same Worker/storage/dashboard pattern |
 | [2026-12-08-mdp01-management-console-design.md](2026-12-08-mdp01-management-console-design.md) | 2026-12-08 | Designed the overunity management console — visual pipeline builder on casehub pages gravity grid, three-layer model, auto-suggest, slices/splices, extension awareness |
+| [2026-12-09-mdp01-schema-driven-config.md](2026-12-09-mdp01-schema-driven-config.md) | 2026-12-09 | Schema-driven backend config replaces hard-coded wizard forms with JSON Schema composition and deploy providers |
