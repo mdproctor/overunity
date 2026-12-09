@@ -1,5 +1,5 @@
 import YAML from 'js-yaml';
-import type { Topology, Level, Stack, BuildConfig, BackendRef, SliceConfig } from './types.js';
+import type { Topology, Level, Stack, SliceConfig, Workspace, BackendCategory } from './types.js';
 
 function stackToYaml(stack: Stack): any {
   if (stack.testSlices) {
@@ -37,50 +37,34 @@ export function generatePipelineYaml(topology: Topology): string {
   return YAML.dump(doc, { lineWidth: -1, quotingType: '"', forceQuotes: false });
 }
 
-export function generateOverunityYaml(topology: Topology): string {
-  const bc = topology.buildConfig;
+const DISCRIMINATOR_KEY: Record<BackendCategory, string> = {
+  dashboard: 'backend',
+  publish: 'target',
+  events: 'backend',
+  storage: 'backend',
+  counter: 'backend',
+};
+
+export function generateOverunityYaml(topology: Topology, workspace?: Workspace): string {
   const doc: any = { org: topology.org };
   if (topology.topologyId) doc['topology-id'] = topology.topologyId;
 
-  const build: any = { provider: bc.provider };
-  if (bc.javaVersion) build['java-version'] = bc.javaVersion;
-  if (bc.nodeVersion) build['node-version'] = bc.nodeVersion;
-  if (bc.baseModules.length > 0) build['base-modules'] = bc.baseModules;
-  if (bc.artifactGroup) build['artifact-group'] = bc.artifactGroup;
-  if (bc.testTiming !== 'skip') build['test-timing'] = bc.testTiming;
-  if (bc.flakyDetection) build['flaky-detection'] = true;
-  if (bc.submoduleDepth !== 50) build['submodule-depth'] = bc.submoduleDepth;
-  if (bc.mavenMirror) build['maven-mirror'] = bc.mavenMirror;
-  if (bc.mavenProxy) build['maven-proxy'] = bc.mavenProxy;
-  if (bc.mirrorSeed?.length) build['mirror-seed'] = bc.mirrorSeed;
-  if (bc.mirrorPrime?.length) build['mirror-prime'] = bc.mirrorPrime;
-  if (bc.cachePath) build['cache-path'] = bc.cachePath;
-  if (bc.extraCachePath) build['extra-cache-path'] = bc.extraCachePath;
-  if (bc.extraCacheKey) build['extra-cache-key'] = bc.extraCacheKey;
-  if (bc.extraWarmCommands?.length) build['extra-warm-commands'] = bc.extraWarmCommands;
+  const build: any = {};
+  for (const [key, value] of Object.entries(topology.buildConfig)) {
+    if (value != null && value !== '' && !(Array.isArray(value) && value.length === 0)) {
+      build[key] = value;
+    }
+  }
   doc.build = build;
-
   doc.pipeline = 'pipeline.yaml';
 
   for (const ref of topology.backendRefs) {
+    if (!workspace) continue;
+    const infra = workspace.infrastructure.find(i => i.id === ref.infraId);
+    if (!infra) continue;
     const section: any = {};
-    if (ref.type === 'dashboard') {
-      section.backend = ref.config.backend || 'none';
-      if (ref.config.url) section.url = ref.config.url;
-      if (ref.config.tokenSecret) section['token-secret'] = ref.config.tokenSecret;
-    } else if (ref.type === 'publish') {
-      section.target = ref.config.target || 'none';
-      if (ref.config.repo) section.repo = ref.config.repo;
-      if (ref.config.url) section.url = ref.config.url;
-    } else if (ref.type === 'events') {
-      section.backend = ref.config.backend || 'none';
-    } else if (ref.type === 'storage') {
-      section.backend = ref.config.backend || 'none';
-      if (ref.config.url) section.url = ref.config.url;
-    } else if (ref.type === 'counter') {
-      section.backend = ref.config.backend || 'none';
-      if (ref.config.url) section.url = ref.config.url;
-    }
+    Object.assign(section, infra.config);
+    section[DISCRIMINATOR_KEY[ref.type]] = infra.implementation;
     doc[ref.type] = section;
   }
 
@@ -153,40 +137,26 @@ export function parsePipelineYaml(yaml: string): Level[] {
 }
 
 export function parseOverunityYaml(yaml: string): {
-  buildConfig: BuildConfig;
-  backendRefs: BackendRef[];
+  buildConfig: Record<string, unknown>;
+  backendSections: Record<string, any>;
   org: string;
   topologyId?: string;
 } {
   const doc = YAML.load(yaml) as any;
-  const b = doc.build || {};
-  const buildConfig: BuildConfig = {
-    provider: b.provider || 'maven',
-    javaVersion: b['java-version'],
-    nodeVersion: b['node-version'],
-    baseModules: b['base-modules'] || [],
-    artifactGroup: b['artifact-group'] || '',
-    testTiming: b['test-timing'] || 'skip',
-    flakyDetection: b['flaky-detection'] || false,
-    submoduleDepth: b['submodule-depth'] ?? 50,
-    mavenMirror: b['maven-mirror'],
-    mavenProxy: b['maven-proxy'],
-    mirrorSeed: b['mirror-seed'],
-    mirrorPrime: b['mirror-prime'],
-    cachePath: b['cache-path'],
-    extraCachePath: b['extra-cache-path'],
-    extraCacheKey: b['extra-cache-key'],
-    extraWarmCommands: b['extra-warm-commands'],
-  };
-  const backendRefs: BackendRef[] = [];
-  for (const type of ['dashboard', 'publish', 'events', 'storage', 'counter'] as const) {
+  const buildConfig: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(doc.build || {})) {
+    buildConfig[key] = value;
+  }
+  if (!buildConfig.provider) buildConfig.provider = 'maven';
+  const backendSections: Record<string, any> = {};
+  for (const type of ['dashboard', 'publish', 'events', 'storage', 'counter']) {
     if (doc[type]) {
-      backendRefs.push({ type, config: doc[type] });
+      backendSections[type] = doc[type];
     }
   }
   return {
     buildConfig,
-    backendRefs,
+    backendSections,
     org: doc.org || '',
     topologyId: doc['topology-id'],
   };
