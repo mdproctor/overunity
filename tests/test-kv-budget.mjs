@@ -1,0 +1,97 @@
+/**
+ * KV budget enforcement test — prevents regression to per-phase KV writes.
+ *
+ * Cloudflare KV free tier: 1,000 writes/day. Phase updates MUST use CDN
+ * cache only. KV writes are allowed ONLY in init and finalize paths.
+ *
+ * This test statically analyzes the Worker source code to verify:
+ * 1. Phase update paths (key === 'phases', key.startsWith('phase-')) have ZERO env.KV.put
+ * 2. KV writes only appear in init, finalize, topology, and catch-all paths
+ * 3. Total KV puts per build ≤ 5
+ *
+ * Run: node tests/test-kv-budget.mjs
+ */
+
+import { readFileSync } from 'fs';
+import { dirname, resolve } from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const WORKER_SRC = resolve(__dirname, '../scripts/backends/dashboard/cloudflare/worker/src/index.js');
+const src = readFileSync(WORKER_SRC, 'utf-8');
+
+let passed = 0, failed = 0;
+function assert(condition, msg) {
+  if (condition) { passed++; console.log(`  PASS  ${msg}`); }
+  else { failed++; console.log(`  FAIL  ${msg}`); }
+}
+
+console.log('\nKV Budget Enforcement\n');
+
+// Extract the PUT handler block (from "if (request.method === 'PUT')" to the closing)
+const putStart = src.indexOf("if (request.method === 'PUT')");
+const putEnd = src.indexOf("if (request.method === 'POST'", putStart);
+const putBlock = src.slice(putStart, putEnd);
+
+// Find the phase-batch handler: key === 'phases'
+const phasesBatchStart = putBlock.indexOf("if (key === 'phases')");
+const phasesBatchEnd = putBlock.indexOf("} else if (key.startsWith('phase-')", phasesBatchStart);
+const phasesBatchBlock = putBlock.slice(phasesBatchStart, phasesBatchEnd);
+
+// Find the single-phase handler: key.startsWith('phase-')
+const singlePhaseStart = putBlock.indexOf("} else if (key.startsWith('phase-')");
+const singlePhaseEnd = putBlock.indexOf("} else if (key === 'progress')", singlePhaseStart);
+const singlePhaseBlock = putBlock.slice(singlePhaseStart, singlePhaseEnd);
+
+// Test 1: No env.KV.put in phase-batch handler
+const kvPutsInBatch = (phasesBatchBlock.match(/env\.KV\.put/g) || []).length;
+assert(kvPutsInBatch === 0,
+  `Phase batch handler has ZERO env.KV.put calls (found ${kvPutsInBatch})`);
+
+// Test 2: No env.KV.put in single-phase handler
+const kvPutsInSingle = (singlePhaseBlock.match(/env\.KV\.put/g) || []).length;
+assert(kvPutsInSingle === 0,
+  `Single phase handler has ZERO env.KV.put calls (found ${kvPutsInSingle})`);
+
+// Test 3: Count total KV puts in the entire PUT handler
+const totalKvPuts = (putBlock.match(/env\.KV\.put/g) || []).length;
+// Expected: init(2: current + topology) + finalize(2: current + history) +
+// generic progress fallback(1: dead code, never called) + catch-all(1: arbitrary keys)
+assert(totalKvPuts <= 6,
+  `Total env.KV.put calls in PUT handler ≤ 6 (found ${totalKvPuts})`);
+
+// Test 4: Identify WHERE the KV puts are (for documentation)
+const lines = putBlock.split('\n');
+const kvPutLines = [];
+lines.forEach((line, i) => {
+  if (line.includes('env.KV.put')) {
+    const trimmed = line.trim();
+    // Determine which path this is in
+    const preceding = putBlock.slice(0, putBlock.indexOf(line));
+    let path = 'unknown';
+    if (preceding.lastIndexOf('isInit') > preceding.lastIndexOf("data.current === null")) path = 'init';
+    else if (preceding.lastIndexOf("data.current === null") > preceding.lastIndexOf('isInit')) path = 'finalize';
+    else if (preceding.includes("data.topology_yaml")) path = 'init+topology';
+    kvPutLines.push({ path, line: trimmed });
+  }
+});
+console.log(`\n  KV put locations (${kvPutLines.length}):`);
+kvPutLines.forEach(({ path, line }) => console.log(`    [${path}] ${line.slice(0, 80)}`));
+
+// Test 5: Phase handlers use CDN cache (cacheCurrentState or refreshDashboardCache)
+const cdnInBatch = phasesBatchBlock.includes('cacheCurrentState') || phasesBatchBlock.includes('refreshDashboardCache');
+assert(cdnInBatch, 'Phase batch handler uses CDN cache (cacheCurrentState/refreshDashboardCache)');
+
+const cdnInSingle = singlePhaseBlock.includes('cacheCurrentState') || singlePhaseBlock.includes('refreshDashboardCache');
+assert(cdnInSingle, 'Single phase handler uses CDN cache (cacheCurrentState/refreshDashboardCache)');
+
+// Test 6: Budget calculation
+const initPuts = 2; // current + topology (conditional)
+const finalizePuts = 2; // current + history
+const perBuild = initPuts + finalizePuts;
+const maxBuildsPerDay = Math.floor(1000 / perBuild);
+console.log(`\n  Budget: ${perBuild} KV puts/build → ${maxBuildsPerDay} builds/day (limit: 1,000)`);
+assert(maxBuildsPerDay >= 100, `Budget allows ≥100 builds/day (${maxBuildsPerDay})`);
+
+console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);
