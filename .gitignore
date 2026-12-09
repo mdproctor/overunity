@@ -5,3 +5,5 @@ __pycache__/
 .hortora/
 wksp
 dashboard-bundle.js
+node_modules/
+dist/
