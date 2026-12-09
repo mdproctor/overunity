@@ -1,0 +1,65 @@
+{
+  "properties": {
+    "base-modules": {
+      "type": "array",
+      "items": { "type": "string" },
+      "title": "Base Modules",
+      "x-order": 1
+    },
+    "artifact-group": {
+      "type": "string",
+      "title": "Artifact Group",
+      "x-order": 2
+    },
+    "test-timing": {
+      "type": "string",
+      "enum": ["skip", "per-level", "after-pipeline"],
+      "title": "Test Timing",
+      "x-order": 3
+    },
+    "flaky-detection": {
+      "type": "boolean",
+      "title": "Flaky Detection",
+      "x-order": 4
+    },
+    "submodule-depth": {
+      "type": "integer",
+      "title": "Submodule Depth",
+      "default": 50,
+      "minimum": 0,
+      "x-visibility": "advanced",
+      "x-order": 5
+    },
+    "cache-path": {
+      "type": "string",
+      "title": "Cache Path",
+      "x-visibility": "advanced",
+      "x-order": 6
+    },
+    "extra-cache-path": {
+      "type": "string",
+      "title": "Extra Cache Path",
+      "x-visibility": "advanced",
+      "x-order": 7
+    },
+    "extra-cache-key": {
+      "type": "string",
+      "title": "Extra Cache Key",
+      "x-visibility": "advanced",
+      "x-order": 8
+    },
+    "extra-warm-commands": {
+      "type": "array",
+      "items": { "type": "string" },
+      "title": "Extra Warm Commands",
+      "x-visibility": "advanced",
+      "x-order": 9
+    },
+    "cache-source": {
+      "type": "string",
+      "title": "Cache Source",
+      "x-visibility": "advanced",
+      "x-order": 10
+    }
+  }
+}

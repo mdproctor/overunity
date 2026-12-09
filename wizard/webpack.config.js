@@ -1,6 +1,7 @@
 import HtmlWebpackPlugin from 'html-webpack-plugin';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { scanExtensions } from './src/build/schema-composer.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -25,6 +26,21 @@ export default {
   },
   plugins: [
     new HtmlWebpackPlugin({ template: './src/index.html' }),
+    {
+      apply(compiler) {
+        compiler.hooks.emit.tapAsync('ExtensionManifestPlugin', (compilation, callback) => {
+          const scriptsRoot = path.resolve(__dirname, '../scripts');
+          const baseBuildSchema = path.resolve(__dirname, 'src/build/base-build-schema.json');
+          const manifest = scanExtensions(scriptsRoot, baseBuildSchema);
+          const json = JSON.stringify(manifest, null, 2);
+          compilation.assets['extensions-manifest.json'] = {
+            source: () => json,
+            size: () => json.length,
+          };
+          callback();
+        });
+      },
+    },
   ],
   devServer: {
     port: 8080,
