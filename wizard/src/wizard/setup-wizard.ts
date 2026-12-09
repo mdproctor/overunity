@@ -2,9 +2,13 @@ import { LitElement, html, css } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { WIZARD_STEPS, advanceStep, type WizardStep } from './wizard-steps.js';
 import { createTopology, createRepoEntry, type Topology, type RepoEntry } from '../shared/types.js';
-import { autoSuggest } from '../topology/auto-suggest.js';
+import { autoSuggest, type DepEdge } from '../topology/auto-suggest.js';
 import { detectRuntime } from '../shared/capability-detect.js';
+import { GitHubClient } from '../github/github-client.js';
+import { OrgScanner, type ScannedRepo } from '../github/org-scanner.js';
 import './step-indicator.js';
+import './repo-selector.js';
+import './secrets-setup.js';
 import '../topology/topology-builder.js';
 import '../topology/topology-review.js';
 
@@ -14,8 +18,16 @@ export class SetupWizard extends LitElement {
   @state() private currentStep = 'connect';
   @state() private topology: Topology = createTopology({ name: '', org: '' });
   @state() private orgName = '';
+  @state() private token = '';
+  @state() private tokenValid = false;
+  @state() private tokenLogin = '';
+  @state() private tokenError = '';
   @state() private repoInput = '';
   @state() private repos: RepoEntry[] = [];
+  @state() private scannedRepos: ScannedRepo[] = [];
+  @state() private scanning = false;
+  @state() private depEdges: DepEdge[] = [];
+  private client: GitHubClient | null = null;
 
   static override styles = css`
     :host { display: block; max-width: 900px; margin: 0 auto; padding: 20px; }
@@ -55,6 +67,48 @@ export class SetupWizard extends LitElement {
     }
   }
 
+  private async validateToken() {
+    this.tokenError = '';
+    if (!this.token) { this.tokenError = 'Token is required'; return; }
+    this.client = new GitHubClient(this.token);
+    try {
+      const info = await this.client.validateToken();
+      this.tokenLogin = info.login;
+      const hasRepo = info.scopes.includes('repo');
+      if (!hasRepo) { this.tokenError = 'Token needs repo scope'; this.tokenValid = false; return; }
+      this.tokenValid = true;
+    } catch (err) {
+      this.tokenError = err instanceof Error ? err.message : 'Invalid token';
+      this.tokenValid = false;
+      this.client = null;
+    }
+  }
+
+  private async scanRepos() {
+    if (!this.client) return;
+    this.scanning = true;
+    try {
+      const scanner = new OrgScanner(this.client);
+      this.scannedRepos = await scanner.scanOrg(this.orgName);
+      this.depEdges = await scanner.scanDependencies(this.scannedRepos.filter(r => r.selected));
+    } catch (err) {
+      this.scannedRepos = [];
+    }
+    this.scanning = false;
+  }
+
+  private handleReposChanged(e: CustomEvent<{ repos: ScannedRepo[] }>) {
+    this.scannedRepos = e.detail.repos;
+  }
+
+  private applyScannedRepos() {
+    const selected = this.scannedRepos.filter(r => r.selected);
+    this.repos = selected.map(r => createRepoEntry({ name: r.name, provider: r.provider }));
+    this.topology = { ...this.topology, repos: this.repos, org: this.orgName, name: this.orgName };
+    const levels = autoSuggest(this.repos, this.depEdges);
+    this.topology = { ...this.topology, levels };
+  }
+
   private parseRepos() {
     const lines = this.repoInput.split('\n').map(l => l.trim()).filter(Boolean);
     this.repos = lines.map(name => createRepoEntry({ name, provider: 'maven' }));
@@ -62,7 +116,7 @@ export class SetupWizard extends LitElement {
   }
 
   private handleAutoSuggest() {
-    const levels = autoSuggest(this.repos, []);
+    const levels = autoSuggest(this.repos, this.depEdges);
     this.topology = { ...this.topology, levels };
   }
 
@@ -105,29 +159,58 @@ export class SetupWizard extends LitElement {
         <input type="text" placeholder="e.g. casehubio"
           .value=${this.orgName}
           @input=${(e: InputEvent) => { this.orgName = (e.target as HTMLInputElement).value; }}>
-        <div class="hint">Your GitHub org name. OAuth scanning comes in a future update.</div>
+      </div>
+      <div class="form-group">
+        <label>Personal Access Token</label>
+        <input type="password" placeholder="ghp_..."
+          .value=${this.token}
+          @input=${(e: InputEvent) => { this.token = (e.target as HTMLInputElement).value; this.tokenValid = false; }}>
+        <div class="hint">Classic PAT with <code>repo</code> scope. Used for scanning and secrets setup.</div>
+        ${this.tokenError ? html`<div class="hint" style="color: var(--red);">${this.tokenError}</div>` : ''}
+        ${this.tokenValid ? html`<div class="hint" style="color: var(--green);">Authenticated as ${this.tokenLogin}</div>` : ''}
       </div>
       <div class="nav-buttons">
         <div></div>
-        <div class="btn primary" @click=${() => { this.topology.org = this.orgName; this.advance(); }}>Next</div>
+        <div class="btn primary" @click=${async () => { await this.validateToken(); if (this.tokenValid) { this.topology.org = this.orgName; this.advance(); } }}>
+          ${this.tokenValid ? 'Next' : 'Validate & Continue'}
+        </div>
       </div>
     `;
   }
 
   private renderRepos() {
+    const hasToken = this.tokenValid && this.client;
     return html`
-      <div class="form-group">
-        <label>Repository names (one per line)</label>
-        <textarea placeholder="platform\nengine\nwork\n..."
-          .value=${this.repoInput}
-          @input=${(e: InputEvent) => { this.repoInput = (e.target as HTMLTextAreaElement).value; }}>
-        </textarea>
-        <div class="hint">Enter repo directory names. Auto-scanning from GitHub comes later.</div>
-      </div>
+      ${hasToken ? html`
+        <div style="margin-bottom: 12px;">
+          <div class="btn" style="display: inline-block;" @click=${this.scanRepos}>
+            ${this.scanning ? 'Scanning...' : 'Scan GitHub Org'}
+          </div>
+          <div class="hint">Scans ${this.orgName} repos, detects build tools, parses dependencies.</div>
+        </div>
+        <repo-selector
+          .repos=${this.scannedRepos}
+          .loading=${this.scanning}
+          @repos-changed=${this.handleReposChanged}
+        ></repo-selector>
+      ` : html`
+        <div class="form-group">
+          <label>Repository names (one per line)</label>
+          <textarea placeholder="platform\nengine\nwork\n..."
+            .value=${this.repoInput}
+            @input=${(e: InputEvent) => { this.repoInput = (e.target as HTMLTextAreaElement).value; }}>
+          </textarea>
+          <div class="hint">No token provided — enter repo names manually.</div>
+        </div>
+      `}
       <div class="nav-buttons">
         <div class="btn" @click=${this.back}>Back</div>
-        <div class="btn primary" @click=${() => { this.parseRepos(); this.handleAutoSuggest(); this.advance(); }}>
-          Detect & Continue
+        <div class="btn primary" @click=${() => {
+          if (hasToken && this.scannedRepos.length > 0) { this.applyScannedRepos(); }
+          else { this.parseRepos(); this.handleAutoSuggest(); }
+          this.advance();
+        }}>
+          ${hasToken ? 'Continue' : 'Detect & Continue'}
         </div>
       </div>
     `;
@@ -172,7 +255,11 @@ export class SetupWizard extends LitElement {
             ? 'File System Access API available — direct write coming soon.'
             : 'Electron native write coming soon.'}
       </div>
-      <div class="nav-buttons">
+      ${this.client ? html`
+        <h3 style="font-size: 12px; margin: 16px 0 8px; color: var(--text);">Secrets</h3>
+        <secrets-setup .topology=${this.topology} .client=${this.client}></secrets-setup>
+      ` : ''}
+      <div class="nav-buttons" style="margin-top: 16px;">
         <div class="btn" @click=${this.back}>Back</div>
         <div class="btn primary" @click=${this.complete}>Finish</div>
       </div>
