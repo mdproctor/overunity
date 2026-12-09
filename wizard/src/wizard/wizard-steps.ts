@@ -13,6 +13,18 @@ export const WIZARD_STEPS: WizardStep[] = [
   { id: 'apply', label: 'Apply', status: 'upcoming' },
 ];
 
+export type ConfigSubStep = 'build' | 'dashboard' | 'publish' | 'events' | 'storage' | 'counter' | 'secrets';
+
+export const CONFIG_SUB_STEPS: { id: ConfigSubStep; label: string }[] = [
+  { id: 'build', label: 'Build Config' },
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'publish', label: 'Publish' },
+  { id: 'events', label: 'Events' },
+  { id: 'storage', label: 'Storage' },
+  { id: 'counter', label: 'Counter' },
+  { id: 'secrets', label: 'Secrets' },
+];
+
 export function advanceStep(steps: WizardStep[], currentId: string): WizardStep[] {
   const idx = steps.findIndex(s => s.id === currentId);
   return steps.map((s, i) => ({

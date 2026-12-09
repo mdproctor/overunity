@@ -1,7 +1,8 @@
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { WIZARD_STEPS, advanceStep, type WizardStep } from './wizard-steps.js';
-import { createTopology, createRepoEntry, createWorkspace, type Topology, type RepoEntry, type Workspace } from '../shared/types.js';
+import { WIZARD_STEPS, CONFIG_SUB_STEPS, advanceStep, type WizardStep, type ConfigSubStep } from './wizard-steps.js';
+import { createTopology, createRepoEntry, createWorkspace, type Topology, type RepoEntry, type Workspace, type InfraConfig, type BackendCategory } from '../shared/types.js';
+import { v4 as uuid } from 'uuid';
 import { autoSuggest, type DepEdge } from '../topology/auto-suggest.js';
 import { detectRuntime } from '../shared/capability-detect.js';
 import { GitHubClient } from '../github/github-client.js';
@@ -11,11 +12,24 @@ import './repo-selector.js';
 import './secrets-setup.js';
 import '../topology/topology-builder.js';
 import '../topology/topology-review.js';
+import '../config/build-config.js';
+import '../config/backend-config.js';
+
+interface ExtensionManifest {
+  backends: Record<string, { composedSchema: any; implementations: any[] }>;
+  providers: { composedSchema: any; baseSchema: any; implementations: any[] };
+}
+
+const DISCRIMINATOR_KEYS: Record<string, string> = {
+  dashboard: 'backend', publish: 'target',
+  events: 'backend', storage: 'backend', counter: 'backend',
+};
 
 @customElement('setup-wizard')
 export class SetupWizard extends LitElement {
   @state() private steps: WizardStep[] = [...WIZARD_STEPS];
   @state() private currentStep = 'connect';
+  @state() private configSubStep: ConfigSubStep = 'build';
   @state() private topology: Topology = createTopology({ name: '', org: '' });
   @state() private orgName = '';
   @state() private token = '';
@@ -28,6 +42,7 @@ export class SetupWizard extends LitElement {
   @state() private scanning = false;
   @state() private depEdges: DepEdge[] = [];
   @state() private workspace: Workspace = createWorkspace('Default');
+  @state() private manifest: ExtensionManifest | null = null;
   private client: GitHubClient | null = null;
 
   static override styles = css`
@@ -49,7 +64,21 @@ export class SetupWizard extends LitElement {
     .hint { font-size: 10px; color: var(--muted); margin-top: 4px; }
     .runtime-badge { font-size: 10px; padding: 2px 6px; border-radius: 8px;
       background: rgba(59,130,246,0.15); color: var(--blue); }
+    .sub-steps { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+    .sub-step { padding: 4px 10px; border-radius: 12px; font-size: 10px; cursor: pointer;
+      border: 1px solid var(--border); background: var(--surface); color: var(--muted); }
+    .sub-step:hover { background: var(--surface2, #1c2128); }
+    .sub-step.active { background: var(--blue); border-color: var(--blue); color: white; }
+    .sub-step.done { color: var(--green, #3fb950); border-color: var(--green, #3fb950); }
   `;
+
+  override connectedCallback() {
+    super.connectedCallback();
+    fetch('extensions-manifest.json')
+      .then(r => r.ok ? r.json() : null)
+      .then(m => { if (m) this.manifest = m; })
+      .catch(() => {});
+  }
 
   private advance() {
     this.steps = advanceStep(this.steps, this.currentStep);
@@ -227,23 +256,117 @@ export class SetupWizard extends LitElement {
     `;
   }
 
+  private getOrCreateInfra(category: BackendCategory): InfraConfig {
+    const existing = this.workspace.infrastructure.find(i => i.type === category);
+    if (existing) return existing;
+    const discKey = DISCRIMINATOR_KEYS[category] ?? 'backend';
+    const infra: InfraConfig = {
+      id: uuid(), type: category, implementation: 'none',
+      name: `${category}: none`, config: { [discKey]: 'none' },
+      status: 'configured',
+    };
+    this.workspace = {
+      ...this.workspace,
+      infrastructure: [...this.workspace.infrastructure, infra],
+    };
+    this.topology = {
+      ...this.topology,
+      backendRefs: [...this.topology.backendRefs, { type: category, infraId: infra.id }],
+    };
+    return infra;
+  }
+
+  private handleBackendConfigChanged(category: BackendCategory, config: Record<string, unknown>) {
+    const discKey = DISCRIMINATOR_KEYS[category] ?? 'backend';
+    const impl = (config[discKey] as string) ?? 'none';
+    const infra = this.getOrCreateInfra(category);
+    infra.config = config;
+    infra.implementation = impl;
+    infra.name = `${category}: ${impl}`;
+    this.workspace = { ...this.workspace };
+  }
+
+  private advanceSubStep() {
+    const idx = CONFIG_SUB_STEPS.findIndex(s => s.id === this.configSubStep);
+    if (idx < CONFIG_SUB_STEPS.length - 1) {
+      this.configSubStep = CONFIG_SUB_STEPS[idx + 1].id;
+    } else {
+      this.advance();
+    }
+  }
+
+  private backSubStep() {
+    const idx = CONFIG_SUB_STEPS.findIndex(s => s.id === this.configSubStep);
+    if (idx > 0) {
+      this.configSubStep = CONFIG_SUB_STEPS[idx - 1].id;
+    } else {
+      this.back();
+    }
+  }
+
   private renderConfig() {
+    const runtime = detectRuntime();
     return html`
-      <div class="form-group">
-        <label>Build Provider</label>
-        <input type="text" .value=${this.topology.buildConfig.provider}
-          @input=${(e: InputEvent) => {
-            this.topology = {
-              ...this.topology,
-              buildConfig: { ...this.topology.buildConfig, provider: (e.target as HTMLInputElement).value },
-            };
-          }}>
+      <div class="sub-steps">
+        ${CONFIG_SUB_STEPS.map(s => html`
+          <div class="sub-step ${s.id === this.configSubStep ? 'active' : ''}"
+               @click=${() => { this.configSubStep = s.id; }}>
+            ${s.label}
+          </div>
+        `)}
       </div>
+
+      ${this.renderConfigSubStep(runtime)}
+
       <div class="nav-buttons">
-        <div class="btn" @click=${this.back}>Back</div>
-        <div class="btn primary" @click=${this.advance}>Next</div>
+        <div class="btn" @click=${() => this.backSubStep()}>Back</div>
+        <div class="btn primary" @click=${() => this.advanceSubStep()}>
+          ${this.configSubStep === 'secrets' ? 'Next' : 'Continue'}
+        </div>
       </div>
     `;
+  }
+
+  private renderConfigSubStep(runtime: string) {
+    switch (this.configSubStep) {
+      case 'build':
+        return html`<build-config-editor
+          .config=${this.topology.buildConfig}
+          .providerSchema=${this.manifest?.providers.composedSchema ?? {}}
+          .baseSchema=${this.manifest?.providers.baseSchema ?? {}}
+          @config-changed=${(e: CustomEvent) => {
+            this.topology = { ...this.topology, buildConfig: e.detail };
+          }}
+        ></build-config-editor>`;
+
+      case 'dashboard':
+      case 'publish':
+      case 'events':
+      case 'storage':
+      case 'counter': {
+        const category = this.configSubStep as BackendCategory;
+        const catManifest = this.manifest?.backends[category];
+        const infra = this.getOrCreateInfra(category);
+        return html`<backend-config
+          .category=${category}
+          .schema=${catManifest?.composedSchema ?? {}}
+          .config=${infra.config as Record<string, unknown>}
+          .discriminatorKey=${DISCRIMINATOR_KEYS[category] ?? 'backend'}
+          .runtimeMode=${runtime}
+          .deploySteps=${[]}
+          .deployStatuses=${[]}
+          @config-changed=${(e: CustomEvent) => this.handleBackendConfigChanged(category, e.detail)}
+        ></backend-config>`;
+      }
+
+      case 'secrets':
+        return this.client ? html`
+          <secrets-setup .topology=${this.topology} .workspace=${this.workspace} .client=${this.client}></secrets-setup>
+        ` : html`<div class="hint">Connect a GitHub token to manage secrets.</div>`;
+
+      default:
+        return nothing;
+    }
   }
 
   private renderApply(runtime: string) {

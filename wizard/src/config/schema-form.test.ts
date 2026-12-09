@@ -27,14 +27,14 @@ describe('schema-form', () => {
     it('selects variant matching discriminator value', () => {
       const variant = selectOneOfVariant(schema, 'backend', 'cloudflare');
       expect(variant).toBeDefined();
-      expect(variant!.properties.url).toBeDefined();
-      expect(variant!.properties['token-secret']).toBeDefined();
+      expect(variant?.properties?.url).toBeDefined();
+      expect(variant?.properties?.['token-secret']).toBeDefined();
     });
 
     it('returns none variant for none', () => {
       const variant = selectOneOfVariant(schema, 'backend', 'none');
       expect(variant).toBeDefined();
-      expect(Object.keys(variant!.properties)).toEqual(['backend']);
+      expect(Object.keys(variant?.properties ?? {})).toEqual(['backend']);
     });
 
     it('returns undefined for unknown discriminator', () => {

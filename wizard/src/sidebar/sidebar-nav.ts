@@ -1,10 +1,12 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
-import type { Topology } from '../shared/types.js';
+import type { Topology, InfraConfig } from '../shared/types.js';
+import '../config/infra-list.js';
 
 @customElement('sidebar-nav')
 export class SidebarNav extends LitElement {
   @property({ attribute: false }) topologies: Topology[] = [];
+  @property({ attribute: false }) infrastructure: InfraConfig[] = [];
   @property() activeId = '';
 
   static override styles = css`
@@ -52,7 +54,12 @@ export class SidebarNav extends LitElement {
 
       <div class="section">
         <div class="section-title">Infrastructure</div>
-        <div class="stub">Coming soon</div>
+        <infra-list
+          .infrastructure=${this.infrastructure}
+          @infra-select=${(e: CustomEvent<{ id: string }>) => {
+            location.hash = `#/infra/${e.detail.id}`;
+          }}
+        ></infra-list>
       </div>
 
       <div class="section">

@@ -7,6 +7,7 @@ import './topology/topology-builder.js';
 import './topology/topology-review.js';
 import './wizard/setup-wizard.js';
 import './config/build-config.js';
+import './config/infra-detail.js';
 
 export interface Route {
   view: 'home' | 'topology' | 'topology-review' | 'topology-config' | 'wizard' | 'infra' | 'dashboard';
@@ -29,10 +30,21 @@ export function parseRoute(hash: string): Route {
   return { view: 'home' };
 }
 
+interface ExtensionManifest {
+  backends: Record<string, { composedSchema: any; implementations: any[] }>;
+  providers: { composedSchema: any; baseSchema: any; implementations: any[] };
+}
+
+const DISCRIMINATOR_KEYS: Record<string, string> = {
+  dashboard: 'backend', publish: 'target',
+  events: 'backend', storage: 'backend', counter: 'backend',
+};
+
 @customElement('overunity-console')
 export class OverunityConsole extends LitElement {
   @state() private route: Route = { view: 'home' };
   @state() private workspace: Workspace | null = null;
+  @state() private manifest: ExtensionManifest | null = null;
   private store = new WorkspaceStore();
 
   static override styles = css`
@@ -58,6 +70,10 @@ export class OverunityConsole extends LitElement {
     if (this.workspace.topologies.length === 0 && this.route.view === 'home') {
       location.hash = '#/wizard';
     }
+    try {
+      const res = await fetch('extensions-manifest.json');
+      if (res.ok) this.manifest = await res.json();
+    } catch { /* manifest unavailable in test */ }
   }
 
   private async handleWizardComplete(e: CustomEvent<{ topology: import('./shared/types.js').Topology }>) {
@@ -76,6 +92,7 @@ export class OverunityConsole extends LitElement {
       <div class="sidebar">
         <sidebar-nav
           .topologies=${this.workspace?.topologies ?? []}
+          .infrastructure=${this.workspace?.infrastructure ?? []}
           .activeId=${this.route.id ?? ''}
           @topology-select=${this.handleTopologySelect}
         ></sidebar-nav>
@@ -105,11 +122,25 @@ export class OverunityConsole extends LitElement {
         if (!configTopo) return html`<div class="placeholder">Topology not found</div>`;
         return html`<build-config-editor
           .config=${configTopo.buildConfig}
+          .providerSchema=${this.manifest?.providers.composedSchema ?? {}}
+          .baseSchema=${this.manifest?.providers.baseSchema ?? {}}
           @config-changed=${(e: CustomEvent) => { configTopo.buildConfig = e.detail; this.store.save(this.workspace!); }}
         ></build-config-editor>`;
       }
-      case 'infra':
-        return html`<div class="placeholder">Infrastructure (future issue)</div>`;
+      case 'infra': {
+        const infra = this.workspace?.infrastructure.find(i => i.id === this.route.id);
+        if (!infra) return html`<div class="placeholder">Infrastructure not found</div>`;
+        const catManifest = this.manifest?.backends[infra.type];
+        return html`<infra-detail
+          .infra=${infra}
+          .schema=${catManifest?.composedSchema ?? {}}
+          .discriminatorKey=${DISCRIMINATOR_KEYS[infra.type] ?? 'backend'}
+          @infra-config-changed=${(e: CustomEvent<{ id: string; config: Record<string, unknown> }>) => {
+            infra.config = e.detail.config;
+            this.store.save(this.workspace!);
+          }}
+        ></infra-detail>`;
+      }
       case 'dashboard':
         return html`<div class="placeholder">Dashboard Config (future issue)</div>`;
       default:
