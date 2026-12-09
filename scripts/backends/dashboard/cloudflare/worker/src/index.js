@@ -278,10 +278,11 @@ export default {
             mergePhase(current, phase);
           }
           await cacheCurrentState(url, current, prefix);
-          // Rebuild progress cache with updated current but reuse cached history
-          // (history only changes at finalize — no KV read needed here)
-          const cachedProgress = await readCachedProgress(url, prefix);
-          await refreshDashboardCache(url, env, current, prefix, { entries: cachedProgress?.history || [], _archives: cachedProgress?._archives || [] });
+          // Write merged current to KV — CDN cache is per-PoP, can't be
+          // read by GETs hitting a different data center. 1 KV write per
+          // batch (~13/build = 76 builds/day, within 1,000 limit).
+          await env.KV.put(prefix + 'current', JSON.stringify(current));
+          await clearInternalCache(url, prefix);
         }
       } else if (key.startsWith('phase-') && body) {
         try {
@@ -291,8 +292,8 @@ export default {
             if (current?.phases) {
               mergePhase(current, phase);
               await cacheCurrentState(url, current, prefix);
-              const cachedProgress = await readCachedProgress(url, prefix);
-              await refreshDashboardCache(url, env, current, prefix, { entries: cachedProgress?.history || [], _archives: cachedProgress?._archives || [] });
+              await env.KV.put(prefix + 'current', JSON.stringify(current));
+              await clearInternalCache(url, prefix);
             }
           }
         } catch (e) {}

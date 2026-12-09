@@ -44,21 +44,24 @@ const singlePhaseEnd = putBlock.indexOf("} else if (key === 'progress')", single
 const singlePhaseBlock = putBlock.slice(singlePhaseStart, singlePhaseEnd);
 
 // Test 1: No env.KV.put in phase-batch handler
+// 1 KV put per batch (merged current) — CDN cache is per-PoP so KV
+// is needed for cross-PoP consistency. ~13 batches/build = 76 builds/day.
 const kvPutsInBatch = (phasesBatchBlock.match(/env\.KV\.put/g) || []).length;
-assert(kvPutsInBatch === 0,
-  `Phase batch handler has ZERO env.KV.put calls (found ${kvPutsInBatch})`);
+assert(kvPutsInBatch === 1,
+  `Phase batch handler has exactly 1 env.KV.put (current) (found ${kvPutsInBatch})`);
 
 // Test 2: No env.KV.put in single-phase handler
 const kvPutsInSingle = (singlePhaseBlock.match(/env\.KV\.put/g) || []).length;
-assert(kvPutsInSingle === 0,
-  `Single phase handler has ZERO env.KV.put calls (found ${kvPutsInSingle})`);
+assert(kvPutsInSingle === 1,
+  `Single phase handler has exactly 1 env.KV.put (current) (found ${kvPutsInSingle})`);
 
 // Test 3: Count total KV puts in the entire PUT handler
 const totalKvPuts = (putBlock.match(/env\.KV\.put/g) || []).length;
 // Expected: init(2: current + topology) + finalize(2: current + history) +
 // generic progress fallback(1: dead code, never called) + catch-all(1: arbitrary keys)
-assert(totalKvPuts <= 6,
-  `Total env.KV.put calls in PUT handler ≤ 6 (found ${totalKvPuts})`);
+// init(2) + finalize(2) + phase-batch(1) + single-phase(1) + fallbacks(2) = 8
+assert(totalKvPuts <= 8,
+  `Total env.KV.put calls in PUT handler ≤ 8 (found ${totalKvPuts})`);
 
 // Test 4: Identify WHERE the KV puts are (for documentation)
 const lines = putBlock.split('\n');
@@ -88,10 +91,12 @@ assert(cdnInSingle, 'Single phase handler uses CDN cache (cacheCurrentState/refr
 // Test 6: Budget calculation
 const initPuts = 2; // current + topology (conditional)
 const finalizePuts = 2; // current + history
-const perBuild = initPuts + finalizePuts;
+const phaseBatchPuts = 13; // ~13 build-level jobs per build, 1 KV put each
+const perBuild = initPuts + finalizePuts + phaseBatchPuts;
 const maxBuildsPerDay = Math.floor(1000 / perBuild);
-console.log(`\n  Budget: ${perBuild} KV puts/build → ${maxBuildsPerDay} builds/day (limit: 1,000)`);
-assert(maxBuildsPerDay >= 100, `Budget allows ≥100 builds/day (${maxBuildsPerDay})`);
+console.log(`\n  Budget: ${perBuild} KV puts/build (init:${initPuts} + finalize:${finalizePuts} + phases:${phaseBatchPuts}) → ${maxBuildsPerDay} builds/day (limit: 1,000)`);
+// 58 builds/day is enough — we run ~10-15/day at most. Alert at <30.
+assert(maxBuildsPerDay >= 30, `Budget allows ≥30 builds/day (${maxBuildsPerDay})`);
 
 // Test 7: assemblePhases must not exist as a callable function
 const hasAssemblePhases = /async function assemblePhases/.test(src);
