@@ -1,5 +1,11 @@
 const CHECKPOINT_INTERVAL = 5;
 
+function trackMetric(current, key, delta) {
+  if (!current) return;
+  if (!current._metrics) current._metrics = { kv_writes: 0, kv_reads: 0, r2_writes: 0, cache_hits: 0, cache_misses: 0, http_requests: 0, checkpoints: 0 };
+  current._metrics[key] = (current._metrics[key] || 0) + (delta || 1);
+}
+
 function parseScope(url, env) {
   const path = url.pathname;
   const org = env.ORG_ID || 'default';
@@ -302,6 +308,7 @@ export default {
         const phases = JSON.parse(body);
         const current = ownershipState || await readCurrentState(url, env, prefix);
         if (current?.phases) {
+          trackMetric(current, 'http_requests');
           let transitions = 0;
           let hasFailure = false;
           for (const phase of phases) {
@@ -310,6 +317,8 @@ export default {
           }
           await cacheCurrentState(url, current, prefix);
           if (hasFailure || shouldCheckpoint(current, transitions)) {
+            trackMetric(current, 'kv_writes');
+            trackMetric(current, 'checkpoints');
             await env.KV.put(prefix + 'current', JSON.stringify(current));
             await clearInternalCache(url, prefix);
           }
@@ -322,10 +331,13 @@ export default {
           if (phase.name) {
             const current = ownershipState || await readCurrentState(url, env, prefix);
             if (current?.phases) {
+              trackMetric(current, 'http_requests');
               const transitions = mergePhase(current, phase);
               await cacheCurrentState(url, current, prefix);
               const hasFailure = phase.status === 'failure';
               if (hasFailure || shouldCheckpoint(current, transitions)) {
+                trackMetric(current, 'kv_writes');
+                trackMetric(current, 'checkpoints');
                 await env.KV.put(prefix + 'current', JSON.stringify(current));
                 await clearInternalCache(url, prefix);
               }
@@ -342,6 +354,8 @@ export default {
           const conclusion = request.headers.get('X-Conclusion') || 'unknown';
           const existing = await readCurrentState(url, env, prefix, { fromKV: true });
           if (existing) {
+            trackMetric(existing, 'http_requests');
+            trackMetric(existing, 'kv_reads');
             if (!existing.events) existing.events = [];
             existing.events.push({
               type: conclusion === 'success' ? 'build.success' : conclusion === 'cancelled' ? 'build.cancelled' : 'build.failure',
@@ -354,11 +368,12 @@ export default {
             if (existing.events.length > 200) existing.events = existing.events.slice(-200);
             existing.conclusion = conclusion;
             existing.ended = new Date().toISOString().replace(/\.\d{3}/, '');
+            trackMetric(existing, 'kv_writes');
             await env.KV.put(prefix + 'current', JSON.stringify(existing));
           }
           const historyPayload = { entries: data.history || [], _archives: data._archives || [] };
           const historyJson = JSON.stringify(historyPayload);
-          if (env.R2) { await env.R2.put(prefix + 'history', historyJson); } else { await env.KV.put(prefix + 'history', historyJson); }
+          if (env.R2) { trackMetric(existing, 'r2_writes'); await env.R2.put(prefix + 'history', historyJson); } else { trackMetric(existing, 'kv_writes'); await env.KV.put(prefix + 'history', historyJson); }
           await clearInternalCache(url, prefix);
           await cacheHistory(url, historyPayload, prefix);
           await refreshDashboardCache(url, env, existing, prefix, historyPayload);
@@ -366,6 +381,9 @@ export default {
           if (!current.events) current.events = [];
           current.events.push({ type: 'build.started', run_id: current.run_id, ts: Date.now() });
           current._transitionsSinceFlush = 0;
+          current._metrics = { kv_writes: 0, kv_reads: 0, r2_writes: 0, cache_hits: 0, cache_misses: 0, http_requests: 0, checkpoints: 0 };
+          trackMetric(current, 'http_requests');
+          trackMetric(current, 'kv_writes', 1 + (data.topology_yaml ? 1 : 0));
           await env.KV.put(prefix + 'current', JSON.stringify(current));
           if (data.topology_yaml) {
             await env.KV.put(prefix + 'topology', data.topology_yaml);
