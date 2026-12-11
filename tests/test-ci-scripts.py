@@ -5399,6 +5399,63 @@ print(json.dumps({"ok": True}))
     assert data['ok']
 
 
+@test('update-progress: finish success fixes stale failure and pending phases')
+def _():
+    result = subprocess.run(
+        ['python3', '-c', '''
+import json
+
+data = {
+    "current": {
+        "run_id": 300,
+        "run_url": "https://github.com/test/repo/actions/runs/300",
+        "commit": "abc789",
+        "started": "2026-01-01T00:00:00Z",
+        "phases": [
+            {"name": "platform", "status": "success", "started": "2026-01-01T00:01:00Z",
+             "ended": "2026-01-01T00:03:00Z", "duration_s": 120},
+            {"name": "ledger", "status": "failure", "started": "2026-01-01T00:03:00Z",
+             "ended": "2026-01-01T00:04:00Z", "duration_s": 60},
+            {"name": "engine", "status": "pending"},
+            {"name": "claudony", "status": "in_progress", "started": "2026-01-01T00:04:00Z"},
+            {"name": "fsitrading", "status": "failure", "started": "2026-01-01T00:05:00Z",
+             "ended": "2026-01-01T00:06:00Z", "duration_s": 60}
+        ]
+    },
+    "history": []
+}
+
+cur = data["current"]
+NOW = "2026-01-01T00:10:00Z"
+CONCLUSION = "success"
+
+phases = cur["phases"]
+for p in phases:
+    if CONCLUSION == "success" and p.get("status") != "success":
+        p["status"] = "success"
+        if not p.get("ended"):
+            p["ended"] = NOW
+    elif p.get("status") == "in_progress":
+        if CONCLUSION == "cancelled":
+            p["status"] = "cancelled"
+        else:
+            p["status"] = "failure"
+        p["ended"] = NOW
+
+assert phases[0]["status"] == "success", "already-success stays success"
+assert phases[1]["status"] == "success", f"stale failure must become success, got {phases[1]['status']}"
+assert phases[2]["status"] == "success", f"pending must become success, got {phases[2]['status']}"
+assert phases[3]["status"] == "success", f"in_progress must become success, got {phases[3]['status']}"
+assert phases[4]["status"] == "success", f"stale failure must become success, got {phases[4]['status']}"
+print(json.dumps({"ok": True}))
+'''],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'script failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['ok']
+
+
 @test('run-with-progress: --defer-result writes phase JSON to file')
 def _():
     result = subprocess.run(

@@ -356,17 +356,19 @@ if cur:
     phases = cur.get('phases', [])
     workflow_conclusion = '$CONCLUSION'
     for p in phases:
-        if p.get('status') == 'in_progress':
-            if workflow_conclusion == 'success':
-                p['status'] = 'success'
-            elif workflow_conclusion == 'cancelled':
+        if workflow_conclusion == 'success' and p.get('status') != 'success':
+            p['status'] = 'success'
+            if not p.get('ended'):
+                p['ended'] = '$NOW'
+        elif p.get('status') == 'in_progress':
+            if workflow_conclusion == 'cancelled':
                 p['status'] = 'cancelled'
             else:
                 p['status'] = 'failure'
             p['ended'] = '$NOW'
 
     # Trust the workflow conclusion — it checks actual GitHub Actions job results
-    # Dashboard phase updates can fail (network, timing) without affecting the build
+    # Dashboard phase updates can fail (network, timing, KV race) without affecting the build
     conclusion = workflow_conclusion
 
     failure_classes = {}
