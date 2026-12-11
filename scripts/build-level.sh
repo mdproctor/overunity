@@ -159,16 +159,21 @@ TIMING_BUILD_START=$(date +%s)
 rm -f /tmp/phase-result-*.json
 
 cleanup_deferred() {
+  local file_count=0
   BATCH="["
   FIRST=true
   for f in /tmp/phase-result-*.json; do
     [ -f "$f" ] || continue
+    file_count=$((file_count + 1))
     if [ "$FIRST" = true ]; then FIRST=false; else BATCH="$BATCH,"; fi
     BATCH="$BATCH$(cat "$f")"
   done
   BATCH="$BATCH]"
+  echo "::notice::[deferred] found $file_count phase result files, batch=${#BATCH} bytes"
   if [ "$BATCH" != "[]" ]; then
-    bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH" || echo "::warning::Batch dashboard update failed"
+    bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH" && echo "::notice::[deferred] batch update sent" || echo "::warning::[deferred] batch dashboard update failed (exit=$?)"
+  else
+    echo "::notice::[deferred] no deferred results to send"
   fi
 }
 trap cleanup_deferred EXIT

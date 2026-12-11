@@ -319,8 +319,8 @@ export default {
       if (key === 'phases') {
         const phases = JSON.parse(body);
         const current = ownershipState || await readCurrentState(url, env, prefix);
+        trackMetric(current, 'http_requests');
         if (current?.phases) {
-          trackMetric(current, 'http_requests');
           let transitions = 0;
           let hasFailure = false;
           for (const phase of phases) {
@@ -342,8 +342,8 @@ export default {
           const phase = JSON.parse(body);
           if (phase.name) {
             const current = ownershipState || await readCurrentState(url, env, prefix);
+            trackMetric(current, 'http_requests');
             if (current?.phases) {
-              trackMetric(current, 'http_requests');
               const transitions = mergePhase(current, phase);
               await cacheCurrentState(url, current, prefix);
               const hasFailure = phase.status === 'failure';

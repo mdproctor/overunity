@@ -133,5 +133,32 @@ const hasHistoryCap = /\.slice\(0,\s*\d+\)/.test(src) && src.includes('rawHistor
 assert(hasHistoryCap,
   'History entries capped (prevents unbounded response growth)');
 
+// Test 13: trackMetric(http_requests) must fire BEFORE the current?.phases guard (#116)
+// If http_requests is tracked inside the guard, requests that arrive when
+// current is null/missing phases are invisible to metrics — zero observability.
+{
+  const phasesBlock = phasesBatchBlock;
+  const trackPos = phasesBlock.indexOf("trackMetric(current, 'http_requests')");
+  const guardPos = phasesBlock.indexOf('if (current?.phases)');
+  assert(trackPos !== -1,
+    'Phase batch handler tracks http_requests');
+  assert(guardPos !== -1,
+    'Phase batch handler has current?.phases guard');
+  assert(trackPos < guardPos,
+    'trackMetric(http_requests) must appear BEFORE the current?.phases guard, not inside it');
+}
+
+// Test 14: same trackMetric ordering for single-phase handler (#116)
+{
+  const trackPos = singlePhaseBlock.indexOf("trackMetric(current, 'http_requests')");
+  const guardPos = singlePhaseBlock.indexOf('if (current?.phases)');
+  assert(trackPos !== -1,
+    'Single phase handler tracks http_requests');
+  assert(guardPos !== -1,
+    'Single phase handler has current?.phases guard');
+  assert(trackPos < guardPos,
+    'Single phase: trackMetric(http_requests) must appear BEFORE the current?.phases guard');
+}
+
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

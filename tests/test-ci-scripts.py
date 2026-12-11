@@ -7619,6 +7619,70 @@ def _():
     assert level_entry_count(m, 'l7') == 1, 'L7 should have 1 stack'
 
 
+# ── Deferred batch diagnostics tests (#116) ─────────────────────
+
+@test('build-level: cleanup_deferred logs file count and batch result')
+def _():
+    """cleanup_deferred must output diagnostic ::notice:: lines so CI logs
+    show whether deferred files existed and whether the batch call succeeded."""
+    build_level = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')
+    with open(build_level) as f:
+        src = f.read()
+    # Extract the cleanup_deferred function
+    start = src.find('cleanup_deferred()')
+    assert start != -1, 'cleanup_deferred function not found'
+    end = src.find('\ntrap cleanup_deferred', start)
+    assert end != -1, 'trap statement not found after cleanup_deferred'
+    fn_body = src[start:end]
+    # Must log how many deferred files were found
+    assert '::notice::' in fn_body, (
+        'cleanup_deferred must output ::notice:: diagnostics for CI visibility')
+    assert 'file' in fn_body.lower() or 'count' in fn_body.lower() or 'found' in fn_body.lower(), (
+        'cleanup_deferred must log deferred file count')
+
+
+@test('cloudflare backend: dashboard_write_phases checks HTTP status')
+def _():
+    """dashboard_write_phases must not silently swallow HTTP errors.
+    curl -sf suppresses failures — the function must capture and report status."""
+    backend = os.path.join(REPO_ROOT, 'scripts', 'backends', 'dashboard',
+                           'cloudflare', 'backend.sh')
+    with open(backend) as f:
+        src = f.read()
+    fn_start = src.find('dashboard_write_phases()')
+    assert fn_start != -1, 'dashboard_write_phases not found'
+    fn_end = src.find('\n}', fn_start) + 2
+    fn_body = src[fn_start:fn_end]
+    # Must not use curl -sf (silences HTTP errors AND output)
+    assert 'curl -sf' not in fn_body, (
+        'dashboard_write_phases must not use curl -sf — it silences HTTP errors. '
+        'Use curl -s with explicit status checking instead.')
+
+
+@test('update-progress: dry-run produces batch-compatible JSON')
+def _():
+    """The --dry-run path must produce JSON that is valid as an element
+    of the phase-batch JSON array."""
+    up = os.path.join(REPO_ROOT, 'scripts', 'update-progress.sh')
+    result = subprocess.run(
+        ['bash', up, 'phase-update', 'test-repo', 'success',
+         '/dev/null', '2026-01-01T00:00:00Z', '--dry-run'],
+        capture_output=True, text=True,
+        env={**os.environ, 'OVERUNITY_DASHBOARD_BACKEND': 'none'}
+    )
+    assert result.returncode == 0, f'dry-run failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    assert data['name'] == 'test-repo', f'wrong name: {data.get("name")}'
+    assert data['status'] == 'success', f'wrong status: {data.get("status")}'
+    assert 'started' in data, 'dry-run output must include started timestamp'
+    assert 'ended' in data, 'dry-run output must include ended timestamp'
+    assert 'duration_s' in data, 'dry-run output must include duration'
+    # Must be embeddable in a JSON array
+    batch = json.dumps([data])
+    parsed = json.loads(batch)
+    assert len(parsed) == 1 and parsed[0]['name'] == 'test-repo'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

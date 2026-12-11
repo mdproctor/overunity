@@ -42,11 +42,16 @@ dashboard_write_phase() {
 
 dashboard_write_phases() {
   local body="$1"
-  curl -sf -X PUT "$CI_DASHBOARD_URL/phases" \
+  local http_code
+  http_code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$CI_DASHBOARD_URL/phases" \
     -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" \
     -H "Content-Type: application/json" \
     -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
-    -d "$body" > /dev/null
+    -d "$body")
+  if [ "$http_code" != "200" ]; then
+    echo "::warning::[phases] PUT $CI_DASHBOARD_URL/phases returned HTTP $http_code" >&2
+    return 1
+  fi
 }
 
 dashboard_write_init() {
