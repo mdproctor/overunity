@@ -281,11 +281,12 @@ export default {
       // Server-side run_id ownership enforcement.
       // Init writes (X-Init: true) establish new ownership — always accepted.
       // All other writes with X-Run-Id must match the current owner.
-      // This prevents cancelled/stale builds from corrupting the current build's data.
+      // Read current once here — reused by phase handlers below.
+      let ownershipState = null;
       if (runId && !isInit) {
-        const current = await readCurrentState(url, env, prefix);
-        if (current) {
-          const ownerRunId = current.run_id || null;
+        ownershipState = await readCurrentState(url, env, prefix);
+        if (ownershipState) {
+          const ownerRunId = ownershipState.run_id || null;
           if (ownerRunId && parseInt(runId) !== ownerRunId) {
             return new Response(
               JSON.stringify({ error: 'stale_run', owner: ownerRunId, rejected: parseInt(runId) }),
@@ -299,7 +300,7 @@ export default {
       // transitions or on failure). Keeps KV writes O(transitions/5) not O(repos).
       if (key === 'phases') {
         const phases = JSON.parse(body);
-        const current = await readCurrentState(url, env, prefix);
+        const current = ownershipState || await readCurrentState(url, env, prefix);
         if (current?.phases) {
           let transitions = 0;
           let hasFailure = false;
@@ -319,7 +320,7 @@ export default {
         try {
           const phase = JSON.parse(body);
           if (phase.name) {
-            const current = await readCurrentState(url, env, prefix);
+            const current = ownershipState || await readCurrentState(url, env, prefix);
             if (current?.phases) {
               const transitions = mergePhase(current, phase);
               await cacheCurrentState(url, current, prefix);
