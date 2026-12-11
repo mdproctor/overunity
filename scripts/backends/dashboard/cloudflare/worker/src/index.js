@@ -78,6 +78,24 @@ async function clearInternalCache(url, prefix) {
   await cache.delete(new Request(new URL(`/_/${prefix}current`, url.origin).toString()));
 }
 
+async function cacheHistory(url, historyData, prefix) {
+  prefix = prefix || '';
+  const cache = caches.default;
+  const cacheKey = new Request(new URL(`/_/${prefix}history`, url.origin).toString());
+  await cache.put(cacheKey, new Response(JSON.stringify(historyData), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' }
+  }));
+}
+
+async function readCachedHistory(url, prefix) {
+  prefix = prefix || '';
+  const cache = caches.default;
+  const cacheKey = new Request(new URL(`/_/${prefix}history`, url.origin).toString());
+  const cached = await cache.match(cacheKey);
+  if (cached) { try { return JSON.parse(await cached.text()); } catch (e) {} }
+  return null;
+}
+
 async function readHistory(env, prefix) {
   prefix = prefix || '';
   let raw;
@@ -195,10 +213,11 @@ export default {
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
 
-        const [current, historyResult] = await Promise.all([
+        const [current, cachedHist] = await Promise.all([
           readCurrentState(url, env, prefix),
-          readHistory(env, prefix),
+          readCachedHistory(url, prefix),
         ]);
+        const historyResult = cachedHist || await readHistory(env, prefix);
         function slimPhase(p) { return { name: p.name, status: p.status, duration_s: p.duration_s, tests_run: p.tests_run, tests_failed: p.tests_failed, tests_flaky: p.tests_flaky, test_status: p.test_status, test_duration_s: p.test_duration_s, modules: p.modules, loc: p.loc }; }
         if (current && current.phases) {
           current.phases = current.phases.map(p => { const s = { ...p }; delete s.test_results; delete s.all_module_times; delete s.slowest_modules; return s; });
@@ -293,6 +312,8 @@ export default {
             await env.KV.put(prefix + 'current', JSON.stringify(current));
             await clearInternalCache(url, prefix);
           }
+          const batchHist = await readCachedHistory(url, prefix);
+          if (batchHist) await refreshDashboardCache(url, env, current, prefix, batchHist);
         }
       } else if (key.startsWith('phase-') && body) {
         try {
@@ -307,6 +328,8 @@ export default {
                 await env.KV.put(prefix + 'current', JSON.stringify(current));
                 await clearInternalCache(url, prefix);
               }
+              const singleHist = await readCachedHistory(url, prefix);
+              if (singleHist) await refreshDashboardCache(url, env, current, prefix, singleHist);
             }
           }
         } catch (e) {}
@@ -334,6 +357,7 @@ export default {
           const historyJson = JSON.stringify(historyPayload);
           if (env.R2) { await env.R2.put(prefix + 'history', historyJson); } else { await env.KV.put(prefix + 'history', historyJson); }
           await clearInternalCache(url, prefix);
+          await cacheHistory(url, historyPayload, prefix);
           await refreshDashboardCache(url, env, existing, prefix, historyPayload);
         } else if (isInit) {
           if (!current.events) current.events = [];
@@ -343,8 +367,10 @@ export default {
           if (data.topology_yaml) {
             await env.KV.put(prefix + 'topology', data.topology_yaml);
           }
+          const initHistory = { entries: data.history || [], _archives: data._archives || [] };
           await cacheCurrentState(url, current, prefix);
-          await refreshDashboardCache(url, env, current, prefix);
+          await cacheHistory(url, initHistory, prefix);
+          await refreshDashboardCache(url, env, current, prefix, initHistory);
         } else {
           await env.KV.put(prefix + 'current', JSON.stringify(current));
           await cacheCurrentState(url, current, prefix);
