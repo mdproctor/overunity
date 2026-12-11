@@ -19,12 +19,14 @@ Two files. Push. Done.
 ```yaml
 # .github/workflows/ci.yml
 name: CI
-on: [push, workflow_dispatch]
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: write
   packages: read
   actions: write
+  pull-requests: write
+  checks: write
 
 jobs:
   build:
@@ -35,7 +37,8 @@ jobs:
 ```
 
 The `permissions` block is required — the reactor needs write access
-for artifact management. If your dashboard/publish secrets have different
+for artifact management and `pull-requests: write` / `checks: write`
+for PR annotations. If your dashboard/publish secrets have different
 names than `DASHBOARD_TOKEN` and `GH_PAT`, map them explicitly instead
 of using `secrets: inherit`
 (see [configuration.md](configuration.md#secrets)).
@@ -92,6 +95,7 @@ name: CI
 on:
   push:
     branches: [main]
+  pull_request:
   repository_dispatch:
     types: [cascade]
   workflow_dispatch:
@@ -105,6 +109,8 @@ permissions:
   contents: write
   packages: read
   actions: write
+  pull-requests: write
+  checks: write
 
 jobs:
   build:
@@ -390,6 +396,78 @@ Overrides work for any provider — the orchestration resolves the build
 file path and passes it to the provider. The provider knows how to use
 it with its build tool (`mvn -f`, `npm --prefix`, `cargo --manifest-path`,
 etc.).
+
+## PR-Triggered Builds
+
+Overunity's reactor is a reusable workflow (`workflow_call`), so PR
+triggers live in your caller workflow. When the caller triggers on
+`pull_request`, the reactor auto-detects the PR number from
+`github.event.pull_request.number` and posts build results as a PR
+comment — no extra configuration needed.
+
+### Basic setup
+
+Add `pull_request` to your workflow triggers (shown in the Quick Start
+example above):
+
+```yaml
+on: [push, pull_request, workflow_dispatch]
+```
+
+### With path filters
+
+Skip builds on docs-only changes:
+
+```yaml
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - 'LICENSE'
+  workflow_dispatch:
+```
+
+### Skipping publish on PR builds
+
+By default, the reactor publishes artifacts when `publish.target` is
+configured. To skip publishing on PR builds, pass `build_mode: compile`:
+
+```yaml
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+    with:
+      config_path: overunity.yaml
+      build_mode: ${{ github.event_name == 'pull_request' && 'compile' || 'full' }}
+    secrets: inherit
+```
+
+This runs a compile-only build on PRs (fast feedback, no publish) and
+a full build on push to main.
+
+### Manual PR number override
+
+For workflows where the PR number isn't auto-detected (e.g. push
+triggers for a branch with an open PR), pass it explicitly:
+
+```yaml
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+    with:
+      config_path: overunity.yaml
+      pr_number: '42'
+    secrets: inherit
+```
+
+### Permissions for PR annotations
+
+PR annotations require `pull-requests: write` and `checks: write`
+in the caller workflow's `permissions` block. Without these, the
+build runs normally but the PR comment is silently skipped.
 
 ## Optional Features
 
