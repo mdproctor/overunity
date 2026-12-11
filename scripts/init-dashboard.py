@@ -172,7 +172,7 @@ def main():
 
     history = old.get('history', [])
     prev = old.get('current')
-    if prev and prev.get('run_id'):
+    if prev and prev.get('run_id') and not prev.get('conclusion'):
         phases = prev.get('phases', [])
         entry = {
             'run_id': prev.get('run_id'),

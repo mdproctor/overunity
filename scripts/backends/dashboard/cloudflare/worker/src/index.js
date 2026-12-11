@@ -352,6 +352,8 @@ export default {
               existing.events.push({ ...hd, ts: Date.now() });
             }
             if (existing.events.length > 200) existing.events = existing.events.slice(-200);
+            existing.conclusion = conclusion;
+            existing.ended = new Date().toISOString().replace(/\.\d{3}/, '');
             await env.KV.put(prefix + 'current', JSON.stringify(existing));
           }
           const historyPayload = { entries: data.history || [], _archives: data._archives || [] };
