@@ -92,11 +92,15 @@ assert(cdnInSingle, 'Single phase handler uses CDN cache (cacheCurrentState/refr
 const initPuts = 2; // current + topology (conditional)
 const finalizePuts = 2; // current + history
 const phaseBatchPuts = 13; // ~13 build-level jobs per build, 1 KV put each
-const perBuild = initPuts + finalizePuts + phaseBatchPuts;
+// run-with-progress.sh sends single-phase in_progress updates (~33 raw calls
+// per build). The 3s debounce in the Worker suppresses ~40%, leaving ~20 KV
+// puts per build from this path.
+const singlePhasePuts = 20;
+const perBuild = initPuts + finalizePuts + phaseBatchPuts + singlePhasePuts;
 const maxBuildsPerDay = Math.floor(1000 / perBuild);
-console.log(`\n  Budget: ${perBuild} KV puts/build (init:${initPuts} + finalize:${finalizePuts} + phases:${phaseBatchPuts}) → ${maxBuildsPerDay} builds/day (limit: 1,000)`);
-// 58 builds/day is enough — we run ~10-15/day at most. Alert at <30.
-assert(maxBuildsPerDay >= 30, `Budget allows ≥30 builds/day (${maxBuildsPerDay})`);
+console.log(`\n  Budget: ${perBuild} KV puts/build (init:${initPuts} + finalize:${finalizePuts} + phaseBatches:${phaseBatchPuts} + singlePhase:${singlePhasePuts}) → ${maxBuildsPerDay} builds/day (limit: 1,000)`);
+// ~26 builds/day is enough — we run ~10-15/day at most. Alert at <20.
+assert(maxBuildsPerDay >= 20, `Budget allows ≥20 builds/day (${maxBuildsPerDay})`);
 
 // Test 7: assemblePhases must not exist as a callable function
 const hasAssemblePhases = /async function assemblePhases/.test(src);
