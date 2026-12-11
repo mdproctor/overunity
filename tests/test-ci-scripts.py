@@ -7453,6 +7453,129 @@ def _():
     assert result[0]['history'] == [0]
 
 
+# ── Changed-repos filtering tests (#114) ──────────────────────────
+
+def run_matrices_with_changed(changed_repos, pipeline_path=PIPELINE_PATH):
+    """Run compute-matrices with --changed-repos and return parsed matrices."""
+    cmd = [sys.executable, COMPUTE_MATRICES, '--pipeline', pipeline_path]
+    if changed_repos:
+        cmd.extend(['--changed-repos', changed_repos])
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    matrices_line = next(l for l in result.stdout.strip().split('\n') if l.startswith('matrices='))
+    return json.loads(matrices_line.split('=', 1)[1])
+
+
+def level_entry_count(matrices, key):
+    """Count matrix entries for a level key."""
+    return len(matrices.get(key, {}).get('include', []))
+
+
+@test('changed-repos: no flag builds everything')
+def _():
+    full = run_matrices_with_changed('')
+    assert level_entry_count(full, 'l0') == 1, 'L0 should have 1 entry (platform)'
+    assert level_entry_count(full, 'l1') == 4, 'L1 should have 4 stacks'
+    assert level_entry_count(full, 'l4') == 4, 'L4 should have 4 stacks'
+    assert level_entry_count(full, 'l7') == 1, 'L7 should have 1 stack'
+
+
+@test('changed-repos: L0 change rebuilds everything downstream')
+def _():
+    m = run_matrices_with_changed('platform')
+    assert level_entry_count(m, 'l0') == 1, 'L0 should have platform'
+    assert 'platform' in m['l0']['include'][0]['repos']
+    # Everything downstream builds fully
+    assert level_entry_count(m, 'l1') == 4, 'L1 should have all 4 stacks'
+    assert level_entry_count(m, 'l4') == 4, 'L4 should have all 4 stacks'
+    assert level_entry_count(m, 'l7') == 1, 'L7 should have 1 stack'
+
+
+@test('changed-repos: mid-level change filters correctly')
+def _():
+    m = run_matrices_with_changed('connectors')
+    # L0 should be empty (before the change)
+    assert level_entry_count(m, 'l0') == 0, 'L0 should be empty'
+    # L1 should have only the connectors stack
+    assert level_entry_count(m, 'l1') == 1, 'L1 should have 1 stack (connectors only)'
+    assert 'connectors' in m['l1']['include'][0]['repos']
+    # L2+ should build everything
+    assert level_entry_count(m, 'l2') == 3, 'L2 should have all 3 stacks'
+    assert level_entry_count(m, 'l4') == 4, 'L4 should have all 4 stacks'
+    assert level_entry_count(m, 'l7') == 1, 'L7 should have 1 stack'
+
+
+@test('changed-repos: last level change skips everything before')
+def _():
+    m = run_matrices_with_changed('scaffold')
+    for lvl in ['l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6']:
+        assert level_entry_count(m, lvl) == 0, f'{lvl} should be empty'
+    assert level_entry_count(m, 'l7') == 1, 'L7 should have 1 stack'
+    assert 'scaffold' in m['l7']['include'][0]['repos']
+    assert 'fsitrading' in m['l7']['include'][0]['repos'], \
+        'whole stack should build (scaffold and fsitrading share a stack)'
+
+
+@test('changed-repos: repo in multi-repo stack includes whole stack')
+def _():
+    m = run_matrices_with_changed('ledger')
+    assert level_entry_count(m, 'l0') == 0, 'L0 should be empty'
+    assert level_entry_count(m, 'l1') == 1, 'L1 should have 1 stack'
+    assert 'ledger' in m['l1']['include'][0]['repos']
+    assert 'eidos' in m['l1']['include'][0]['repos'], \
+        'eidos shares a stack with ledger and should be included'
+
+
+@test('changed-repos: nonexistent repo empties all matrices')
+def _():
+    m = run_matrices_with_changed('nonexistent')
+    for lvl in ['l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7']:
+        assert level_entry_count(m, lvl) == 0, f'{lvl} should be empty for nonexistent repo'
+
+
+@test('changed-repos: multiple repos uses lowest level as threshold')
+def _():
+    # connectors is L1, claudony is L4 — min is L1 so L2+ builds fully
+    m = run_matrices_with_changed('connectors,claudony')
+    assert level_entry_count(m, 'l0') == 0, 'L0 should be empty'
+    assert level_entry_count(m, 'l1') == 1, 'L1 should have 1 stack (connectors)'
+    assert 'connectors' in m['l1']['include'][0]['repos']
+    # Everything from L2 onwards builds fully (downstream of L1 change)
+    assert level_entry_count(m, 'l2') == 3, 'L2 should have all 3 stacks'
+    assert level_entry_count(m, 'l4') == 4, 'L4 should have all 4 stacks'
+
+
+@test('changed-repos: object stack with test_slices detected')
+def _():
+    # work is in L2 as an object stack {repos: [work], test_slices: 2}
+    m = run_matrices_with_changed('work')
+    assert level_entry_count(m, 'l0') == 0, 'L0 should be empty'
+    assert level_entry_count(m, 'l1') == 0, 'L1 should be empty'
+    assert level_entry_count(m, 'l2') >= 1, 'L2 should include work stack'
+    work_found = any('work' in e.get('repos', '') for e in m['l2']['include'])
+    assert work_found, 'work should be in L2 matrix'
+    # L3+ should build fully
+    assert level_entry_count(m, 'l3') == 1, 'L3 should have engine'
+    assert level_entry_count(m, 'l4') == 4, 'L4 should have all 4 stacks'
+
+
+@test('changed-repos: multiple repos in same level includes both stacks')
+def _():
+    # ops and mosaic are both in L5, in different stacks
+    m = run_matrices_with_changed('ops,mosaic')
+    for lvl in ['l0', 'l1', 'l2', 'l3', 'l4']:
+        assert level_entry_count(m, lvl) == 0, f'{lvl} should be empty'
+    assert level_entry_count(m, 'l5') == 2, 'L5 should have 2 stacks (ops and mosaic)'
+    repos_in_l5 = ' '.join(e['repos'] for e in m['l5']['include'])
+    assert 'ops' in repos_in_l5, 'ops should be in L5'
+    assert 'mosaic' in repos_in_l5, 'mosaic should be in L5'
+    # drafthouse stack in L5 should NOT be included
+    assert 'drafthouse' not in repos_in_l5, 'drafthouse should not be in L5'
+    # L6+ should build fully
+    assert level_entry_count(m, 'l6') == 5, 'L6 should have all 5 stacks'
+    assert level_entry_count(m, 'l7') == 1, 'L7 should have 1 stack'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()

@@ -225,6 +225,68 @@ def build_all_repos(pipeline):
     return sorted(repos)
 
 
+def _stack_repos(stack):
+    """Extract repo names from a stack (simple list or object dict)."""
+    if isinstance(stack, dict):
+        return stack['repos']
+    return stack
+
+
+def filter_pipeline_for_changed_repos(pipeline, changed_repos_str):
+    """Filter pipeline to only build changed repos and their downstream dependents.
+
+    Dependency model: levels are sequential — each level depends on ALL previous
+    levels' artifacts.  Within a level, stacks are parallel and independent.
+
+    Algorithm:
+      1. Find the lowest level containing a changed repo (min_changed).
+      2. Levels before min_changed: empty stacks (skip entirely).
+      3. Level min_changed: only stacks containing changed repos.
+      4. Levels after min_changed: unchanged (full downstream rebuild).
+
+    When no changed repos match any pipeline repo, all stacks are emptied.
+    When changed_repos_str is empty/None, the pipeline is returned unchanged.
+    """
+    if not changed_repos_str:
+        return pipeline
+
+    changed_set = set(r.strip() for r in changed_repos_str.split(',') if r.strip())
+    if not changed_set:
+        return pipeline
+
+    levels = pipeline.get('levels', [])
+
+    def stack_has_changed(stack):
+        return any(r in changed_set for r in _stack_repos(stack))
+
+    # Find lowest level index with a changed repo
+    min_changed = None
+    for i, level in enumerate(levels):
+        if any(stack_has_changed(s) for s in level.get('stacks', [])):
+            min_changed = i
+            break
+
+    filtered_levels = []
+    for i, level in enumerate(levels):
+        if min_changed is None or i < min_changed:
+            # No changes found (or level is before first change): empty stacks
+            filtered = dict(level)
+            filtered['stacks'] = []
+            filtered_levels.append(filtered)
+        elif i == min_changed:
+            # First changed level: keep only stacks with changed repos
+            filtered = dict(level)
+            filtered['stacks'] = [s for s in level.get('stacks', []) if stack_has_changed(s)]
+            filtered_levels.append(filtered)
+        else:
+            # Downstream of changes: include everything
+            filtered_levels.append(level)
+
+    result = dict(pipeline)
+    result['levels'] = filtered_levels
+    return result
+
+
 def collect_test_slices(pipeline, build_mode, repo_root=None, timing_data=None, default_build_file=''):
     """Collect test slices that should be injected into the next level.
 
@@ -316,9 +378,14 @@ def main():
                         help='Custom build file path from overunity.yaml (single-repo mode)')
     parser.add_argument('--test-timing', default='skip',
                         help='Test timing mode (per-level/after-pipeline/skip)')
+    parser.add_argument('--changed-repos', default='',
+                        help='Comma-separated repos with changes (PR builds). '
+                             'Only these repos and their downstream dependents are built.')
     args = parser.parse_args()
 
     pipeline = load_pipeline(args.pipeline)
+    if args.changed_repos:
+        pipeline = filter_pipeline_for_changed_repos(pipeline, args.changed_repos)
     if args.custom_build_file and len(pipeline.get('levels', [])) == 1:
         level = pipeline['levels'][0]
         if level.get('stacks') == [['.']] and 'build-file' not in level:
