@@ -558,27 +558,51 @@ will add routes to the same Worker.
 #### Deploying the Turso Worker
 
 ```bash
-cd scripts/backends/turso/worker
+# 1. Install Turso CLI and authenticate
+brew install tursodatabase/tap/turso  # or: curl -sSfL https://get.tur.so/install.sh | bash
+turso auth login
 
-npm install
-
-# Create Turso database
+# 2. Create database (tables auto-create on first request — no migrations needed)
 turso db create overunity-storage
-# Get the URL: turso db show overunity-storage --url
+turso db show overunity-storage  # note the URL (use https:// form, not libsql://)
 
-# Edit wrangler.toml — set TURSO_URL
+# 3. Create database auth token
+turso db tokens create overunity-storage  # save this
 
-npx wrangler deploy
+# 4. Edit wrangler.toml — set TURSO_URL (must be https://, not libsql://)
+#    Also set TURSO_ORG and TURSO_DB_NAME
+#    Example: TURSO_URL = "https://overunity-storage-myorg.aws-eu-west-1.turso.io"
 
-# Set secrets
-npx wrangler secret put TURSO_AUTH_TOKEN
-# Paste token from: turso db tokens create overunity-storage
-npx wrangler secret put WRITE_TOKEN
-# Paste your chosen write token
+# 5. Deploy Worker
+wrangler deploy --config scripts/backends/turso/worker/wrangler.toml
+
+# 6. Set Worker secrets
+wrangler secret put TURSO_AUTH_TOKEN --config scripts/backends/turso/worker/wrangler.toml
+# Paste token from step 3
+wrangler secret put WRITE_TOKEN --config scripts/backends/turso/worker/wrangler.toml
+# Paste your chosen write token (CI uses this to authenticate)
+# Optional: TURSO_PLATFORM_TOKEN (Turso Platform API token for auto-unarchive)
+
+# 7. Update consumer overunity.yaml
+#    storage:
+#      backend: turso
+#      url: https://your-turso-worker.your-account.workers.dev
+#      token-secret: TURSO_TOKEN
+
+# 8. Set GitHub secret on the consumer repo
+gh secret set TURSO_TOKEN --repo your-org/your-repo
+# Paste the same WRITE_TOKEN value from step 6
+
+# 9. Verify
+curl -s https://your-turso-worker.your-account.workers.dev/health
+# → {"ok":true}
+curl -s https://your-turso-worker.your-account.workers.dev/storage/builds?limit=5
+# → [] (empty until first build completes)
 ```
 
-Then set `storage.url` and `storage.token-secret` in overunity.yaml and
-add the write token as a GitHub Actions secret.
+**Important:** The `TURSO_URL` in wrangler.toml must use `https://`, not
+`libsql://`. The Worker uses the Turso HTTP API (`/v3/pipeline`), which
+requires HTTPS. The `libsql://` URL from `turso db show` won't work.
 
 ### Writing a New Storage Backend
 
