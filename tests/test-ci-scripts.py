@@ -3842,18 +3842,20 @@ def _():
     assert 'mergePhase' in phase_section, 'Phase handler must delegate to mergePhase for write coalescing'
     assert "prefix + 'current'" in phase_section, 'Phase handler must write merged result to current KV blob'
 
-@test('dashboard: phase writes read from KV not CDN cache')
+@test('dashboard: phase writes use CDN cache with KV checkpointing')
 def _():
-    """Phase updates must read the current state from KV (fromKV: true),
-    not from CDN cache. CDN cache is per-PoP — a stale cached state from
-    a different PoP would cause data loss on merge."""
+    """Phase updates read from CDN cache (readCurrentState) and write to KV
+    only at checkpoints (shouldCheckpoint). CDN cache is the authority between
+    checkpoints — reading from KV would give stale (last-checkpoint) data."""
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
     phase_start = content.find("key === 'phases'")
     assert phase_start != -1, 'Missing phases handler'
     next_else = content.find('} else if (key', phase_start)
     phase_section = content[phase_start:next_else] if next_else != -1 else content[phase_start:]
-    assert 'fromKV: true' in phase_section, 'Phase handler must read from KV (fromKV: true) to avoid cross-PoP staleness'
+    assert 'readCurrentState' in phase_section, 'Phase handler must use readCurrentState (CDN cache first)'
+    assert 'shouldCheckpoint' in phase_section, 'Phase handler must use shouldCheckpoint for KV writes'
+    assert 'fromKV' not in phase_section, 'Phase handler must NOT use fromKV — CDN cache is authoritative between checkpoints'
 
 @test('dashboard: progress read uses structural inference for stale phases')
 def _():

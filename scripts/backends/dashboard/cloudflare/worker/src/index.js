@@ -181,11 +181,10 @@ export default {
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
 
-        const [currentRaw, historyResult] = await Promise.all([
-          env.KV.get(prefix + 'current'),
+        const [current, historyResult] = await Promise.all([
+          readCurrentState(url, env, prefix),
           readHistory(env, prefix),
         ]);
-        let current = currentRaw ? JSON.parse(currentRaw) : null;
         function slimPhase(p) { return { name: p.name, status: p.status, duration_s: p.duration_s, tests_run: p.tests_run, tests_failed: p.tests_failed, tests_flaky: p.tests_flaky, test_status: p.test_status, test_duration_s: p.test_duration_s, modules: p.modules, loc: p.loc }; }
         if (current && current.phases) {
           current.phases = current.phases.map(p => { const s = { ...p }; delete s.test_results; delete s.all_module_times; delete s.slowest_modules; return s; });
@@ -250,10 +249,9 @@ export default {
       // All other writes with X-Run-Id must match the current owner.
       // This prevents cancelled/stale builds from corrupting the current build's data.
       if (runId && !isInit) {
-        const raw = await env.KV.get(prefix + 'current');
-        if (raw) {
-          const current = JSON.parse(raw);
-          const ownerRunId = current?.run_id || null;
+        const current = await readCurrentState(url, env, prefix);
+        if (current) {
+          const ownerRunId = current.run_id || null;
           if (ownerRunId && parseInt(runId) !== ownerRunId) {
             return new Response(
               JSON.stringify({ error: 'stale_run', owner: ownerRunId, rejected: parseInt(runId) }),
@@ -263,26 +261,23 @@ export default {
         }
       }
 
-      // Phase updates write to CDN cache ONLY — no KV puts.
-      // KV free tier has 1,000 writes/day. With 30+ phases per build and
-      // 10+ builds/day, per-phase KV puts exceed the limit. CDN cache is
-      // free and unlimited. KV is only written on init and finalize.
-      // Race condition: concurrent CDN puts from different PoPs may overwrite.
-      // This is acceptable — the structural inference on read fixes stale data.
+      // CDN cache on every update; KV only at checkpoints (every CHECKPOINT_INTERVAL
+      // transitions or on failure). Keeps KV writes O(transitions/5) not O(repos).
       if (key === 'phases') {
         const phases = JSON.parse(body);
-        // CDN cache for read, not KV — saves ~13 KV reads/build
         const current = await readCurrentState(url, env, prefix);
         if (current?.phases) {
+          let transitions = 0;
+          let hasFailure = false;
           for (const phase of phases) {
-            mergePhase(current, phase);
+            transitions += mergePhase(current, phase);
+            if (phase.status === 'failure') hasFailure = true;
           }
           await cacheCurrentState(url, current, prefix);
-          // Write merged current to KV — CDN cache is per-PoP, can't be
-          // read by GETs hitting a different data center. 1 KV write per
-          // batch (~13/build = 76 builds/day, within 1,000 limit).
-          await env.KV.put(prefix + 'current', JSON.stringify(current));
-          await clearInternalCache(url, prefix);
+          if (hasFailure || shouldCheckpoint(current, transitions)) {
+            await env.KV.put(prefix + 'current', JSON.stringify(current));
+            await clearInternalCache(url, prefix);
+          }
         }
       } else if (key.startsWith('phase-') && body) {
         try {
@@ -290,10 +285,13 @@ export default {
           if (phase.name) {
             const current = await readCurrentState(url, env, prefix);
             if (current?.phases) {
-              mergePhase(current, phase);
+              const transitions = mergePhase(current, phase);
               await cacheCurrentState(url, current, prefix);
-              await env.KV.put(prefix + 'current', JSON.stringify(current));
-              await clearInternalCache(url, prefix);
+              const hasFailure = phase.status === 'failure';
+              if (hasFailure || shouldCheckpoint(current, transitions)) {
+                await env.KV.put(prefix + 'current', JSON.stringify(current));
+                await clearInternalCache(url, prefix);
+              }
             }
           }
         } catch (e) {}

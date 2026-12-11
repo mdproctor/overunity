@@ -88,19 +88,18 @@ assert(cdnInBatch, 'Phase batch handler uses CDN cache (cacheCurrentState/refres
 const cdnInSingle = singlePhaseBlock.includes('cacheCurrentState') || singlePhaseBlock.includes('refreshDashboardCache');
 assert(cdnInSingle, 'Single phase handler uses CDN cache (cacheCurrentState/refreshDashboardCache)');
 
-// Test 6: Budget calculation
+// Test 6: Budget calculation — with shouldCheckpoint(CHECKPOINT_INTERVAL=5)
 const initPuts = 2; // current + topology (conditional)
 const finalizePuts = 2; // current + history
-const phaseBatchPuts = 13; // ~13 build-level jobs per build, 1 KV put each
-// run-with-progress.sh sends single-phase in_progress updates (~33 raw calls
-// per build). The 3s debounce in the Worker suppresses ~40%, leaving ~20 KV
-// puts per build from this path.
-const singlePhasePuts = 20;
-const perBuild = initPuts + finalizePuts + phaseBatchPuts + singlePhasePuts;
+// Phase updates now checkpoint every CHECKPOINT_INTERVAL(5) transitions.
+// ~53 transitions/build (31 in_progress + 22 terminal) → ~11 checkpoints.
+// Failures force immediate checkpoint (counted separately, 0–2 typical).
+const checkpointPuts = 11;
+const failureForced = 2; // worst case
+const perBuild = initPuts + finalizePuts + checkpointPuts + failureForced;
 const maxBuildsPerDay = Math.floor(1000 / perBuild);
-console.log(`\n  Budget: ${perBuild} KV puts/build (init:${initPuts} + finalize:${finalizePuts} + phaseBatches:${phaseBatchPuts} + singlePhase:${singlePhasePuts}) → ${maxBuildsPerDay} builds/day (limit: 1,000)`);
-// ~26 builds/day is enough — we run ~10-15/day at most. Alert at <20.
-assert(maxBuildsPerDay >= 20, `Budget allows ≥20 builds/day (${maxBuildsPerDay})`);
+console.log(`\n  Budget: ${perBuild} KV puts/build (init:${initPuts} + finalize:${finalizePuts} + checkpoints:${checkpointPuts} + failureForced:${failureForced}) → ${maxBuildsPerDay} builds/day (limit: 1,000)`);
+assert(maxBuildsPerDay >= 50, `Budget allows ≥50 builds/day (${maxBuildsPerDay})`);
 
 // Test 7: assemblePhases must not exist as a callable function
 const hasAssemblePhases = /async function assemblePhases/.test(src);
