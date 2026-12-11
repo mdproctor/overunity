@@ -3954,76 +3954,15 @@ def _():
 
 # ── Debounce / started_at passthrough (#73) ──────────────────────
 
-@test('debounce: fast phase skips in_progress write')
+@test('in_progress: not sent by run-with-progress (inferred server-side)')
 def _():
-    import shutil
-    with tempfile.TemporaryDirectory() as td:
-        tracker = os.path.join(td, 'calls.log')
-
-        mock_update = os.path.join(td, 'update-progress.sh')
-        with open(mock_update, 'w') as f:
-            f.write(f'#!/bin/bash\necho "$3 ${{5:-no_started_at}}" >> {tracker}\n')
-        os.chmod(mock_update, 0o755)
-
-        shutil.copy(
-            os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh'),
-            os.path.join(td, 'run-with-progress.sh')
-        )
-
-        env = os.environ.copy()
-        env['OVERUNITY_PHASE_DEBOUNCE'] = '2'
-        env['OVERUNITY_BUILD_PROVIDER'] = ''
-        env['OVERUNITY_CACHE_PATH'] = td
-        env['OVERUNITY_ARTIFACT_GROUP'] = ''
-        env['DRY_RUN'] = 'true'
-
-        result = subprocess.run(
-            ['bash', os.path.join(td, 'run-with-progress.sh'),
-             '--parallel', 'test-phase', 'echo', 'build-output'],
-            capture_output=True, text=True, env=env, timeout=10
-        )
-
-        calls = open(tracker).read().strip().split('\n') if os.path.exists(tracker) else []
-        in_progress_calls = [c for c in calls if c.startswith('in_progress')]
-        success_calls = [c for c in calls if c.startswith('success')]
-
-        assert len(in_progress_calls) == 0, f'fast phase should skip in_progress, got: {in_progress_calls}'
-        assert len(success_calls) >= 1, f'should have success call, got: {calls}'
-        assert 'no_started_at' not in success_calls[0], f'success should include started_at, got: {success_calls[0]}'
-
-
-@test('debounce: debounce=0 sends in_progress synchronously')
-def _():
-    import shutil
-    with tempfile.TemporaryDirectory() as td:
-        tracker = os.path.join(td, 'calls.log')
-
-        mock_update = os.path.join(td, 'update-progress.sh')
-        with open(mock_update, 'w') as f:
-            f.write(f'#!/bin/bash\necho "$3 ${{5:-no_started_at}}" >> {tracker}\n')
-        os.chmod(mock_update, 0o755)
-
-        shutil.copy(
-            os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh'),
-            os.path.join(td, 'run-with-progress.sh')
-        )
-
-        env = os.environ.copy()
-        env['OVERUNITY_PHASE_DEBOUNCE'] = '0'
-        env['OVERUNITY_BUILD_PROVIDER'] = ''
-        env['OVERUNITY_CACHE_PATH'] = td
-        env['OVERUNITY_ARTIFACT_GROUP'] = ''
-        env['DRY_RUN'] = 'true'
-
-        result = subprocess.run(
-            ['bash', os.path.join(td, 'run-with-progress.sh'),
-             '--parallel', 'test-phase', 'echo', 'build-output'],
-            capture_output=True, text=True, env=env, timeout=10
-        )
-
-        calls = open(tracker).read().strip().split('\n') if os.path.exists(tracker) else []
-        in_progress_calls = [c for c in calls if c.startswith('in_progress')]
-        assert len(in_progress_calls) >= 1, f'debounce=0 should send in_progress, got: {calls}'
+    """in_progress is inferred by the Worker's inferInProgress() from the
+    phase level field. run-with-progress.sh must NOT send in_progress HTTP
+    calls — saves 31 requests/build."""
+    with open(os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh')) as f:
+        content = f.read()
+    assert 'in_progress' not in content.split('# in_progress is inferred')[0], \
+        'run-with-progress.sh must not send in_progress updates (inferred server-side)'
 
 
 @test('read-config: dashboard.debounce maps to OVERUNITY_PHASE_DEBOUNCE')
