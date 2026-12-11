@@ -1133,6 +1133,38 @@ def _():
         f'expected main, got {cur.get("vcs.ref.head.name")}'
 
 
+@test('init-dashboard: phases have level field')
+def _():
+    pipeline = {'levels': [
+        {'id': 'L0', 'stacks': ['platform']},
+        {'id': 'L1', 'stacks': ['connectors', 'ledger']},
+        {'id': 'L2', 'stacks': ['engine']},
+    ]}
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as pf:
+        yaml.dump(pipeline, pf)
+        pf.flush()
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as of:
+            json.dump({}, of)
+            of.flush()
+            result = subprocess.run(
+                ['python3', INIT_SCRIPT,
+                 '--run-id', '1', '--run-url', 'test', '--commit', 'abc',
+                 '--pipeline', pf.name, '--old-progress', of.name],
+                capture_output=True, text=True
+            )
+            os.unlink(of.name)
+        os.unlink(pf.name)
+    assert result.returncode == 0, f'Failed: {result.stderr}'
+    data = json.loads(result.stdout)
+    phases = data['current']['phases']
+    levels = {p['name']: p.get('level') for p in phases}
+    assert levels['platform'] == 0, f'platform level: {levels["platform"]}'
+    assert levels['connectors'] == 1, f'connectors level: {levels["connectors"]}'
+    assert levels['ledger'] == 1, f'ledger level: {levels["ledger"]}'
+    assert levels['engine'] == 2, f'engine level: {levels["engine"]}'
+
+
+
 # ── carry_forward_compile_data tests ──────────────────────────────
 
 sys.path.insert(0, os.path.join(REPO_ROOT, 'scripts'))
@@ -3816,6 +3848,19 @@ def _():
 # ── Dashboard write coalescing tests ─────────────────────────────
 
 DASHBOARD_WORKER = os.path.join(REPO_ROOT, 'scripts', 'backends', 'dashboard', 'cloudflare', 'worker', 'src', 'index.js')
+
+@test('dashboard: inferInProgress uses level field for active-level detection')
+def _():
+    """Worker inferInProgress marks pending phases at the active level as in_progress."""
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    assert 'function inferInProgress' in content, 'inferInProgress function must exist'
+    assert 'inferInProgress(current)' in content, 'inferInProgress must be called in GET handler'
+    fn_start = content.find('function inferInProgress')
+    fn_end = content.find('\n}', fn_start) + 2
+    fn_body = content[fn_start:fn_end]
+    assert 'current.conclusion' in fn_body, 'must skip concluded builds'
+    assert '.level' in fn_body, 'must use level field for grouping'
 
 @test('dashboard: Worker has write coalescing logic')
 def _():

@@ -141,6 +141,20 @@ function mergePhase(current, phase) {
 // Phase updates now go to CDN cache only. If this function is ever
 // reintroduced, test-kv-budget.mjs will catch it.
 
+function inferInProgress(current) {
+  if (!current || !current.started || current.conclusion) return;
+  const phases = current.phases;
+  if (!phases) return;
+  const firstPending = phases.find(p => p.status === 'pending' && p.level != null);
+  if (!firstPending) return;
+  const activeLevel = firstPending.level;
+  for (const p of phases) {
+    if (p.status === 'pending' && p.level === activeLevel) {
+      p.status = 'in_progress';
+    }
+  }
+}
+
 function shouldCheckpoint(current, transitionCount) {
   current._transitionsSinceFlush = (current._transitionsSinceFlush || 0) + transitionCount;
   if (current._transitionsSinceFlush >= CHECKPOINT_INTERVAL) {
@@ -191,6 +205,7 @@ export default {
           let lastActive = -1;
           for (let i = 0; i < current.phases.length; i++) { const s = current.phases[i].status; if (s === 'success' || s === 'failure' || s === 'in_progress' || s === 'testing') lastActive = i; }
           if (lastActive > 0) for (let i = 0; i < lastActive; i++) { if (current.phases[i].status === 'pending') current.phases[i].status = 'success'; }
+          inferInProgress(current);
         }
         function resolveStalePhases(phases) {
           if (!phases) return phases;

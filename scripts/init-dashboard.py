@@ -88,6 +88,19 @@ def load_phases(pipeline):
     return phases
 
 
+def phase_level_map(pipeline):
+    """Return {phase_name: level_index} for in_progress inference."""
+    mapping = {}
+    levels = pipeline.get('levels', [])
+    for i, level in enumerate(levels):
+        if i > 0:
+            for name in test_slice_names_for_level(levels[i - 1]):
+                mapping[name] = i
+        for name in phase_names_for_level(level):
+            mapping[name] = i
+    return mapping
+
+
 def carry_forward_compile_data(dashboard_url, source_run_id, phase_list):
     """Fetch compile build's phase data and merge into test build phases."""
     if not dashboard_url or not source_run_id:
@@ -215,6 +228,7 @@ def main():
 
     pipeline = load_pipeline(args.pipeline)
     phase_list = load_phases(pipeline)
+    level_map = phase_level_map(pipeline)
 
     with open(args.pipeline) as f:
         topology_yaml = f.read()
@@ -269,6 +283,10 @@ def main():
         if phase_objects and not args.resume_from:
             phase_objects[0]['status'] = 'in_progress'
             phase_objects[0]['started'] = now
+
+    for p in phase_objects:
+        if p['name'] in level_map:
+            p['level'] = level_map[p['name']]
 
     data = {
         'current': {
