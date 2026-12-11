@@ -180,7 +180,7 @@ if echo "$BUILD_EXTRA" | grep -q '\-pl !'; then
     if echo "$arg" | grep -q '^!'; then
       MOD="${arg#!}"
       REPO_DIR=$(echo $REPOS | awk '{print $1}')
-      if [ -f "$REPO_DIR/$MOD/pom.xml" ] || [ -f "$MOD/pom.xml" ]; then
+      if [ -f "$REPO_DIR/$MOD/$BUILD_FILE" ] || [ -f "$MOD/$BUILD_FILE" ]; then
         CLEANED_EXTRA="$CLEANED_EXTRA $arg"
       else
         echo "::notice::Stripped stale exclusion: $MOD (module no longer exists)"
