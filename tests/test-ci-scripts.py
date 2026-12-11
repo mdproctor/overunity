@@ -3828,39 +3828,43 @@ def _():
     phase_section = content[phase_start:content.find('} else if (key ===', phase_start)]
     assert 'mergePhase' in phase_section, 'Phase handler should delegate to mergePhase'
 
-@test('dashboard: phase KV keys have TTL for automatic cleanup')
+@test('dashboard: phase updates merge into current KV blob')
 def _():
-    with open(DASHBOARD_WORKER) as f:
-        content = f.read()
-    assert 'expirationTtl' in content, 'Phase KV keys must have expirationTtl for automatic cleanup'
-
-@test('dashboard: phase writes are race-free — individual KV keys per phase')
-def _():
-    """Each phase update writes to its own KV key (prefix + 'phase:' + name).
-    No read-modify-write on a shared blob — concurrent updates from different
-    CI runners cannot clobber each other."""
+    """Phase updates use read-modify-write on the current KV blob via mergePhase.
+    Individual per-phase KV keys were removed (KV budget issue). Structural
+    inference on read fixes stale data from cross-PoP races."""
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
     phase_start = content.find("key.startsWith('phase-')")
     assert phase_start != -1, 'Missing phase handler'
     next_else = content.find('} else if (key ===', phase_start)
     phase_section = content[phase_start:next_else] if next_else != -1 else content[phase_start:]
-    assert "phase:" in phase_section, 'Phase handler must write to individual KV key (prefix + phase:name), not merge into shared blob'
+    assert 'mergePhase' in phase_section, 'Phase handler must delegate to mergePhase for write coalescing'
+    assert "prefix + 'current'" in phase_section, 'Phase handler must write merged result to current KV blob'
 
-@test('dashboard: progress read assembles from individual phase keys')
+@test('dashboard: phase writes read from KV not CDN cache')
 def _():
-    """GET /progress must list individual phase KV keys and merge them into
-    the response — not rely on a pre-merged blob that can be corrupted by
-    concurrent writes."""
+    """Phase updates must read the current state from KV (fromKV: true),
+    not from CDN cache. CDN cache is per-PoP — a stale cached state from
+    a different PoP would cause data loss on merge."""
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
-    get_section_start = content.find("request.method === 'GET'")
-    if get_section_start == -1:
-        get_section_start = content.find("method === 'GET'")
-    assert get_section_start != -1, 'Missing GET handler'
-    get_section = content[get_section_start:get_section_start + 2000]
-    assert 'KV.list' in get_section or 'assemblePhases' in get_section or 'phase:' in get_section, \
-        'Progress read must assemble from individual phase keys (KV.list or assemblePhases), not read a pre-merged blob'
+    phase_start = content.find("key === 'phases'")
+    assert phase_start != -1, 'Missing phases handler'
+    next_else = content.find('} else if (key', phase_start)
+    phase_section = content[phase_start:next_else] if next_else != -1 else content[phase_start:]
+    assert 'fromKV: true' in phase_section, 'Phase handler must read from KV (fromKV: true) to avoid cross-PoP staleness'
+
+@test('dashboard: progress read uses structural inference for stale phases')
+def _():
+    """GET /progress fixes stale pending phases: if any later phase is
+    active/complete, earlier pending phases are inferred as success."""
+    with open(DASHBOARD_WORKER) as f:
+        content = f.read()
+    get_start = content.find("key === 'progress'")
+    assert get_start != -1, 'Missing progress handler'
+    get_section = content[get_start:get_start + 3000]
+    assert 'lastActive' in get_section, 'Progress read must use structural inference (lastActive) to fix stale pending phases'
 
 @test('dashboard: cache-first — finalize reads from internal cache for latest state')
 def _():
@@ -3884,14 +3888,21 @@ def _():
     assert 'cacheCurrentState' in init_section, 'Init must populate internal cache'
     assert '_transitionsSinceFlush' in init_section, 'Init must reset transition counter'
 
-@test('dashboard: cache-first — no cache.delete on phase/progress writes')
+@test('dashboard: phase writes clear internal cache after KV put')
 def _():
+    """Phase writes do KV put then clearInternalCache — ensures the next
+    GET reads from KV (source of truth) instead of a stale internal cache."""
     with open(DASHBOARD_WORKER) as f:
         content = f.read()
-    put_handler_start = content.find("request.method === 'PUT'")
-    put_handler_end = content.find("request.method === 'POST'", put_handler_start)
-    put_section = content[put_handler_start:put_handler_end]
-    assert 'cache.delete' not in put_section, 'PUT handler should populate cache, not delete it — cache-first replaces cache invalidation with cache population'
+    phase_start = content.find("key === 'phases'")
+    assert phase_start != -1, 'Missing phases handler'
+    next_else = content.find('} else if (key ===', phase_start)
+    phase_section = content[phase_start:next_else] if next_else != -1 else content[phase_start:]
+    kv_put_pos = phase_section.find('KV.put')
+    clear_cache_pos = phase_section.find('clearInternalCache')
+    assert kv_put_pos != -1, 'Phase handler must write to KV'
+    assert clear_cache_pos != -1, 'Phase handler must clear internal cache after KV put'
+    assert clear_cache_pos > kv_put_pos, 'clearInternalCache must come after KV.put'
 
 
 # ── Debounce / started_at passthrough (#73) ──────────────────────
