@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" font-family="system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#64748b"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#3b82f6"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#1e293b">Event Flow: Flat JSON → OTLP Spans → Collector</text>
+
+  <!-- Build Event Source -->
+  <rect x="20" y="60" width="160" height="70" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="100" y="85" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">update-progress.sh</text>
+  <text x="100" y="102" text-anchor="middle" font-size="10" fill="#64748b">events_emit(type, json)</text>
+  <text x="100" y="118" text-anchor="middle" font-size="9" fill="#94a3b8">flat dotted OTel attrs</text>
+
+  <!-- Arrow to backend -->
+  <line x1="180" y1="95" x2="228" y2="95" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Backend selection -->
+  <rect x="230" y="50" width="130" height="90" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="295" y="72" text-anchor="middle" font-size="11" font-weight="600" fill="#1e40af">events backend</text>
+  <text x="295" y="90" text-anchor="middle" font-size="10" fill="#3b82f6">otel-json/</text>
+  <text x="295" y="106" text-anchor="middle" font-size="10" fill="#3b82f6">backend.sh</text>
+  <text x="295" y="126" text-anchor="middle" font-size="9" fill="#64748b">source "$EVENTS_SH"</text>
+
+  <!-- Arrow to transform -->
+  <line x1="360" y1="95" x2="408" y2="95" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+
+  <!-- Transform box -->
+  <rect x="410" y="50" width="140" height="90" rx="8" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="480" y="72" text-anchor="middle" font-size="11" font-weight="600" fill="#166534">OTLP Transform</text>
+  <text x="480" y="90" text-anchor="middle" font-size="9" fill="#166534">resourceSpans</text>
+  <text x="480" y="104" text-anchor="middle" font-size="9" fill="#166534">  └ scopeSpans</text>
+  <text x="480" y="118" text-anchor="middle" font-size="9" fill="#166534">      └ spans[]</text>
+  <text x="480" y="132" text-anchor="middle" font-size="8" fill="#94a3b8">traceId from run_id</text>
+
+  <!-- Arrow to collector -->
+  <line x1="550" y1="95" x2="598" y2="95" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+
+  <!-- Collector -->
+  <rect x="600" y="60" width="100" height="70" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="650" y="85" text-anchor="middle" font-size="11" font-weight="600" fill="#92400e">Collector</text>
+  <text x="650" y="102" text-anchor="middle" font-size="9" fill="#b45309">Tempo / Jaeger</text>
+  <text x="650" y="116" text-anchor="middle" font-size="9" fill="#b45309">POST /v1/traces</text>
+
+  <!-- Config wiring section -->
+  <text x="360" y="185" text-anchor="middle" font-size="13" font-weight="600" fill="#1e293b">Config Wiring Chain</text>
+
+  <!-- overunity.yaml -->
+  <rect x="20" y="210" width="120" height="55" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="80" y="232" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">overunity.yaml</text>
+  <text x="80" y="248" text-anchor="middle" font-size="8" fill="#94a3b8">events.endpoint</text>
+  <text x="80" y="258" text-anchor="middle" font-size="8" fill="#94a3b8">events.backend: otel-json</text>
+
+  <line x1="140" y1="237" x2="168" y2="237" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- read-config.py -->
+  <rect x="170" y="210" width="110" height="55" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="225" y="232" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">read-config.py</text>
+  <text x="225" y="248" text-anchor="middle" font-size="8" fill="#94a3b8">→ GITHUB_OUTPUT</text>
+
+  <line x1="280" y1="237" x2="308" y2="237" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- reactor.yml -->
+  <rect x="310" y="210" width="110" height="55" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="365" y="232" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">reactor.yml</text>
+  <text x="365" y="248" text-anchor="middle" font-size="8" fill="#94a3b8">outputs.otel-endpoint</text>
+
+  <line x1="420" y1="237" x2="448" y2="237" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- build-level.yml -->
+  <rect x="450" y="210" width="120" height="55" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="510" y="232" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">build-level.yml</text>
+  <text x="510" y="248" text-anchor="middle" font-size="8" fill="#94a3b8">→ GITHUB_ENV</text>
+
+  <line x1="570" y1="237" x2="598" y2="237" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- backend.sh -->
+  <rect x="600" y="210" width="100" height="55" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1"/>
+  <text x="650" y="232" text-anchor="middle" font-size="10" font-weight="600" fill="#1e40af">backend.sh</text>
+  <text x="650" y="248" text-anchor="middle" font-size="8" fill="#3b82f6">$OVERUNITY_OTEL_*</text>
+
+  <!-- Attribute partitioning -->
+  <text x="360" y="310" text-anchor="middle" font-size="13" font-weight="600" fill="#1e293b">Attribute Partitioning</text>
+
+  <!-- Resource attrs -->
+  <rect x="60" y="330" width="260" height="60" rx="6" fill="#f0fdf4" stroke="#22c55e" stroke-width="1"/>
+  <text x="190" y="348" text-anchor="middle" font-size="10" font-weight="600" fill="#166534">Resource Attributes</text>
+  <text x="190" y="363" text-anchor="middle" font-size="8" fill="#166534">service.name · cicd.pipeline.name · cicd.pipeline.run.id</text>
+  <text x="190" y="378" text-anchor="middle" font-size="8" fill="#166534">vcs.repository.url.full · vcs.ref.head.revision · vcs.ref.head.name</text>
+
+  <!-- Span attrs -->
+  <rect x="400" y="330" width="260" height="60" rx="6" fill="#fef3c7" stroke="#f59e0b" stroke-width="1"/>
+  <text x="530" y="348" text-anchor="middle" font-size="10" font-weight="600" fill="#92400e">Span Attributes</text>
+  <text x="530" y="363" text-anchor="middle" font-size="8" fill="#b45309">overunity.event.type · phase · run_id · duration_s</text>
+  <text x="530" y="378" text-anchor="middle" font-size="8" fill="#b45309">cicd.pipeline.task.* · overunity.failure.class · tests_*</text>
+</svg>
