@@ -179,6 +179,10 @@ jobs:
       extra-cache-path: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_PATH }}
       extra-cache-key: ${{ steps.config.outputs.OVERUNITY_EXTRA_CACHE_KEY }}
       events-backend: ${{ steps.config.outputs.OVERUNITY_EVENTS_BACKEND }}
+      event-subscribers: ${{ steps.config.outputs.OVERUNITY_EVENT_SUBSCRIBERS }}
+      otel-endpoint: ${{ steps.config.outputs.OVERUNITY_OTEL_ENDPOINT }}
+      otel-auth: ${{ steps.config.outputs.OVERUNITY_OTEL_AUTH }}
+      otel-service-name: ${{ steps.config.outputs.OVERUNITY_OTEL_SERVICE_NAME }}
       extra-warm-commands: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS }}
       maven-proxy: ${{ steps.config.outputs.OVERUNITY_MAVEN_PROXY }}
       maven-mirror: ${{ steps.config.outputs.OVERUNITY_MAVEN_MIRROR }}
@@ -1190,6 +1194,9 @@ jobs:
       OVERUNITY_TOPOLOGY_ID: ${{ needs.read-config.outputs.topology-id }}
       OVERUNITY_EVENTS_BACKEND: ${{ needs.read-config.outputs.events-backend }}
       OVERUNITY_EVENT_SUBSCRIBERS: ${{ needs.read-config.outputs.event-subscribers }}
+      OVERUNITY_OTEL_ENDPOINT: ${{ needs.read-config.outputs.otel-endpoint }}
+      OVERUNITY_OTEL_AUTH: ${{ needs.read-config.outputs.otel-auth }}
+      OVERUNITY_OTEL_SERVICE_NAME: ${{ needs.read-config.outputs.otel-service-name }}
       OVERUNITY_PROJECT_KEY: ${{ needs.read-config.outputs.project-key }}
       PREPARE_RESULT: ${{ needs.prepare.result }}
       L1_RESULT: ${{ needs.level1.result }}

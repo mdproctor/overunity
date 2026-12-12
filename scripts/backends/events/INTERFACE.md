@@ -103,6 +103,7 @@ build.success,*.failure    — green builds OR any failure
 | `cloudflare-kv` | Append to KV event log | GET /events endpoint | ~1s | Shared with dashboard Worker |
 | `webhook` | POST to subscriber URLs | N/A (push-only) | Instant | None — subscribers provide URLs |
 | `github-artifacts` | Append to JSON artifact | Download + parse | ~30s | None — uses Actions artifacts |
+| `otel-json` | POST OTLP JSON spans to collector | N/A (push-only) | ~1s | OTLP HTTP endpoint (Tempo, Jaeger, etc.) |
 | `none` | No-op | Empty array | — | None |
 
 ## Watcher

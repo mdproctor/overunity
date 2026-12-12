@@ -407,6 +407,9 @@ Downstream repos must:
 | `OVERUNITY_MAVEN_MIRROR` | `build.maven-mirror` (defaults to Google Maven Central) |
 | `OVERUNITY_EVENTS_BACKEND` | `events.backend` |
 | `OVERUNITY_EVENT_SUBSCRIBERS` | `events.subscribers` (JSON) |
+| `OVERUNITY_OTEL_ENDPOINT` | `events.endpoint` |
+| `OVERUNITY_OTEL_AUTH` | `events.auth` |
+| `OVERUNITY_OTEL_SERVICE_NAME` | `events.service-name` |
 | `OVERUNITY_STORAGE_BACKEND` | `storage.backend` |
 | `OVERUNITY_STORAGE_URL` | `storage.url` |
 | `OVERUNITY_STORAGE_TOKEN_SECRET` | `storage.token-secret` |
