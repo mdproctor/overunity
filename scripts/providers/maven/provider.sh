@@ -75,20 +75,14 @@ if bad: print(f'::warning::{bad} corrupt JAR(s) deleted — Maven will re-resolv
 "
 }
 
-# -N (non-recursive) for POM-packaging: installs just the parent POM,
-# not child modules. Safe because downstream modules reference the parent
-# via <parent>, which only needs the POM itself. Full recursive install
-# for code-packaging modules (platform etc.) since they produce JARs
-# that downstream levels compile against.
+# Always recursive: parent has only casehub-platform-bootstrap (fast),
+# platform needs all 260+ sub-modules built so downstream levels
+# compile against from-source JARs, not stale cache artifacts.
 provider_install_base() {
   local base_modules="${OVERUNITY_BASE_MODULES:-}"
   for mod in $base_modules; do
     if [ -f "$mod/pom.xml" ]; then
-      if grep -q '<packaging>pom</packaging>' "$mod/pom.xml"; then
-        mvn install -N -f "$mod/pom.xml" --batch-mode -q
-      else
-        mvn install -f "$mod/pom.xml" --batch-mode -q
-      fi
+      mvn install -DskipTests -f "$mod/pom.xml" --batch-mode -q
     fi
   done
 }
