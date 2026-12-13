@@ -7,6 +7,14 @@ compatibility_date = "2026-10-30"
 GITHUB_REPO = "your-org/your-repo"
 WORKFLOW_NAME = "reactor.yml"
 ORG_ID = "default"
+# Turso storage worker Service Binding — preferred for same-account workers (avoids fetch restrictions).
+# Add this section to enable DORA/Flaky/Health panels:
+#
+# [[services]]
+# binding = "TURSO"
+# service = "overunity-turso"   # name of your deployed Turso worker
+#
+# See docs/turso-storage.md for the full setup guide.
 
 # Create a KV namespace and replace this ID:
 #   npx wrangler kv namespace create "DASHBOARD"

@@ -526,7 +526,7 @@ See [configuration.md](configuration.md) for the full reference.
 | Live dashboard | Real-time build visualization with per-repo status, test counts, timing |
 | Artifact publishing | Verified-green snapshots to GitHub Pages or R2 |
 | Event system | Subscribe to build/phase events — webhook push or poll-based |
-| Build history | Turso or no-op — structured build data, flaky test tracking, healing stats |
+| Build history | Turso or no-op — structured build data, flaky test tracking, healing stats. See [turso-storage.md](turso-storage.md) for setup. |
 | Health score | Composite CI health metric from pass rate, healing, stability, flakiness |
 | PR annotations | Build results posted as PR comments with historical comparison |
 | Maven artifact store | Three-layer resolution (local → Worker → Google mirror → Central) eliminates 429 rate-limit errors |
