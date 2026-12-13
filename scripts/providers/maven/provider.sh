@@ -28,7 +28,10 @@ provider_build_cmd() {
 provider_test_cmd() {
   local repo="$1"
   local pom="${2:-$repo/pom.xml}"
-  echo "mvn test -fae -T 1C --batch-mode -ntp -f $pom"
+  # verify runs both Surefire (unit) and Failsafe (integration) test phases.
+  # Repos that only use Surefire see no change. Repos with Failsafe integration
+  # tests (e.g. casehub-mosaic) now have them included in the test pass.
+  echo "mvn verify -fae -T 1C --batch-mode -ntp -f $pom"
 }
 
 provider_skip_tests_flag() {
