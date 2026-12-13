@@ -67,7 +67,7 @@ async function handleFlush(request, env) {
     { sql: 'DELETE FROM phases WHERE run_id = ?', args: [data.run_id] },
     { sql: 'DELETE FROM builds WHERE run_id = ?', args: [data.run_id] },
     {
-      sql: `INSERT INTO builds (run_id, repo, commit, branch, started, finished, duration_s, conclusion, build_mode, failure_class, total_tests, total_failed, total_flaky, total_heals, health_score, queue_time, setup_time, build_time, test_time, artifact_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      sql: `INSERT INTO builds (run_id, repo, "commit", branch, started, finished, duration_s, conclusion, build_mode, failure_class, total_tests, total_failed, total_flaky, total_heals, health_score, queue_time, setup_time, build_time, test_time, artifact_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         data.run_id, data.repo, data.commit, data.branch,
         data.started, data.finished, data.duration_s, data.conclusion,
@@ -158,7 +158,7 @@ async function handleQueryBuilds(url, env) {
   await ensureTables(env);
 
   const result = await tursoQuery(env, {
-    sql: `SELECT run_id, repo, commit, branch, started, duration_s, conclusion, failure_class, health_score, total_tests, total_failed, total_flaky, total_heals, build_time, test_time, (SELECT COUNT(*) FROM phases WHERE phases.run_id = builds.run_id) as phase_count FROM builds WHERE started >= ? ORDER BY started DESC LIMIT ?`,
+    sql: `SELECT run_id, repo, "commit", branch, started, duration_s, conclusion, failure_class, health_score, total_tests, total_failed, total_flaky, total_heals, build_time, test_time, (SELECT COUNT(*) FROM phases WHERE phases.run_id = builds.run_id) as phase_count FROM builds WHERE started >= ? ORDER BY started DESC LIMIT ?`,
     args: [since, limit],
   });
 
@@ -174,7 +174,7 @@ async function handleQueryBuildDetail(url, env) {
   await ensureTables(env);
 
   const buildResult = await tursoQuery(env, {
-    sql: `SELECT run_id, repo, commit, branch, started, finished, duration_s, conclusion, build_mode, total_tests, total_failed, total_flaky, total_heals, build_time, test_time FROM builds WHERE run_id = ?`,
+    sql: `SELECT run_id, repo, "commit", branch, started, finished, duration_s, conclusion, build_mode, total_tests, total_failed, total_flaky, total_heals, build_time, test_time FROM builds WHERE run_id = ?`,
     args: [runId],
   });
   if (!buildResult.length) {
@@ -565,7 +565,7 @@ async function ensureTables(env) {
     ddl.push({ sql: 'DROP TABLE IF EXISTS test_failures' });
   }
   ddl.push(
-    { sql: `CREATE TABLE IF NOT EXISTS builds (run_id INTEGER PRIMARY KEY, repo TEXT NOT NULL, commit TEXT NOT NULL, branch TEXT NOT NULL, started TEXT NOT NULL, finished TEXT NOT NULL, duration_s REAL, conclusion TEXT NOT NULL, build_mode TEXT, failure_class TEXT, total_tests INTEGER, total_failed INTEGER, total_flaky INTEGER, total_heals INTEGER, health_score REAL, queue_time REAL, setup_time REAL, build_time REAL, test_time REAL, artifact_time REAL)` },
+    { sql: `CREATE TABLE IF NOT EXISTS builds (run_id INTEGER PRIMARY KEY, repo TEXT NOT NULL, "commit" TEXT NOT NULL, branch TEXT NOT NULL, started TEXT NOT NULL, finished TEXT NOT NULL, duration_s REAL, conclusion TEXT NOT NULL, build_mode TEXT, failure_class TEXT, total_tests INTEGER, total_failed INTEGER, total_flaky INTEGER, total_heals INTEGER, health_score REAL, queue_time REAL, setup_time REAL, build_time REAL, test_time REAL, artifact_time REAL)` },
     { sql: `CREATE TABLE IF NOT EXISTS phases (run_id INTEGER NOT NULL REFERENCES builds(run_id), name TEXT NOT NULL, level INTEGER, status TEXT NOT NULL, duration_s REAL, failure_class TEXT, tests_run INTEGER, tests_failed INTEGER, tests_flaky INTEGER, build_time REAL, test_time REAL, PRIMARY KEY (run_id, name))` },
     { sql: `CREATE TABLE IF NOT EXISTS test_results (run_id INTEGER NOT NULL, phase TEXT NOT NULL, test_name TEXT NOT NULL, test_class TEXT, status TEXT NOT NULL, duration_ms INTEGER, is_flaky INTEGER NOT NULL DEFAULT 0, failure_message TEXT, PRIMARY KEY (run_id, phase, test_name))` },
     { sql: `CREATE TABLE IF NOT EXISTS heal_events (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, phase TEXT NOT NULL, error_class TEXT NOT NULL, detected INTEGER NOT NULL DEFAULT 1, pattern_matched TEXT, remedy TEXT, remedy_attempted INTEGER NOT NULL DEFAULT 0, remedy_succeeded INTEGER NOT NULL DEFAULT 0, detect_time_ms INTEGER, repair_time_ms INTEGER, ts TEXT)` },
