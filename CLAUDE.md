@@ -242,6 +242,31 @@ filtering or dropping commits that touch these paths.
 | `CLAUDE.md` | Project conventions (build, test, naming) |
 | `docs/specs/` | Design specs (historical) |
 
+## Dashboard Worker — casehub-ci-dashboard
+
+The deployed Cloudflare Worker for casehub-all is at
+`/Users/mdproctor/claude/casehub/all/docs/worker/`.
+
+**Always deploy via npm — never `npx wrangler deploy` directly:**
+```bash
+cd /Users/mdproctor/claude/casehub/all/docs/worker
+npm run deploy   # runs test-worker.mjs first, blocks on failure
+npm test         # run tests only
+```
+
+**Always rotate tokens via the script — never manually:**
+```bash
+bash /Users/mdproctor/claude/casehub/all/docs/worker/rotate-token.sh
+```
+The script checks for in-progress builds first. Manual rotation during a build
+silently drops all in-flight phase writes (secrets are injected at job start).
+
+**KV schema:** the full worker uses `parseScope` → prefix `org:default:topology:casehub-all:`.
+If `src/index.js` is < 400 lines, the wrong (simple) worker version is deployed.
+
+**Storage proxy:** uses `env.TURSO.fetch()` service binding — never direct `fetch()`
+(same-account workers block direct HTTP calls, returning Cloudflare error 1042).
+
 ## Work Tracking
 
 Issue tracking: declined
