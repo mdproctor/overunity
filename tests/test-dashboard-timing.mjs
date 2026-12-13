@@ -157,6 +157,22 @@ test('timing panel proportional height: compilePct% and testPct%', () => {
   );
 });
 
+test('timing panel only shows when cs>0 or ts>0 (not null/zero)', () => {
+  // cs!=null would show a blue bar for duration_s=0 (pending phases stored as 0)
+  assert(
+    html.includes('cs>0||ts>0') || html.includes('cs > 0 || ts > 0'),
+    'Timing panel must check cs>0 not cs!=null — zero means no data, not zero duration'
+  );
+  assert(
+    html.includes('showC=cs>0') || html.includes('showC = cs > 0'),
+    'showC must check cs>0 not cs!=null'
+  );
+  assert(
+    html.includes('showT=ts>0') || html.includes('showT = ts > 0'),
+    'showT must check ts>0 not ts!=null'
+  );
+});
+
 test('timing panel suppresses body dur text when visible', () => {
   assert(
     html.includes("timingPanel?'':dur") || html.includes("timingPanel ? '' : dur"),
