@@ -9,7 +9,10 @@
 #   CI_DASHBOARD_TOKEN — write auth token (set via wrangler secret)
 
 dashboard_read_progress() {
-  curl -sf "$CI_DASHBOARD_URL/progress" 2>/dev/null || echo '{}'
+  # ?nocache=1 bypasses the per-PoP CDN cache (max-age=25s) and reads directly
+  # from global KV. Without this, the finalize reads stale phase data and
+  # overwrites compile timing that phase batches already wrote to KV.
+  curl -sf "$CI_DASHBOARD_URL/progress?nocache=1" 2>/dev/null || echo '{}'
 }
 
 dashboard_write_progress() {
