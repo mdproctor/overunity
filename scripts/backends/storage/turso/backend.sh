@@ -9,14 +9,19 @@ storage_flush() {
   local body="$1"
   local url="${OVERUNITY_STORAGE_URL:-}"
   if [ -z "$url" ]; then return 0; fi
-  local tmpfile
+  local tmpfile http_code
   tmpfile=$(mktemp)
   echo "$body" > "$tmpfile"
-  curl -sf -X POST "${url}/storage/flush" \
+  http_code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "${url}/storage/flush" \
     -H "Authorization: Bearer ${OVERUNITY_STORAGE_TOKEN:-}" \
     -H "Content-Type: application/json" \
-    -d @"$tmpfile" > /dev/null || true
+    -d @"$tmpfile")
   rm -f "$tmpfile"
+  if [ "$http_code" = "200" ]; then
+    echo "::notice::[storage] Turso flush succeeded" >&2
+  else
+    echo "::notice::[storage] Turso flush returned HTTP $http_code — DORA metrics will not reflect this build. Check OVERUNITY_STORAGE_TOKEN matches the Turso worker WRITE_TOKEN." >&2
+  fi
 }
 
 storage_query_builds() {
