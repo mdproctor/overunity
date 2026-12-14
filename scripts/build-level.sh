@@ -171,7 +171,13 @@ cleanup_deferred() {
   BATCH="$BATCH]"
   echo "::notice::[deferred] found $file_count phase result files, batch=${#BATCH} bytes"
   if [ "$BATCH" != "[]" ]; then
-    bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH" && echo "::notice::[deferred] batch update sent" || echo "::warning::[deferred] batch dashboard update failed (exit=$?)"
+    # dashboard_write_phases now returns 200 for stale skips and genuine writes alike.
+    # Non-200 is a real infra failure. The '|| true' is gone — failures are visible.
+    if bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH"; then
+      echo "::notice::[deferred] batch update sent"
+    else
+      echo "::error::[deferred] batch dashboard update failed — phase data may be missing from the dashboard"
+    fi
   else
     echo "::notice::[deferred] no deferred results to send"
   fi

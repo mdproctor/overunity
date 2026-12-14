@@ -42,15 +42,28 @@ dashboard_write_phase() {
 
 dashboard_write_phases() {
   local body="$1"
-  local http_code
-  http_code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$CI_DASHBOARD_URL/phases" \
+  local response http_code accepted
+  # Capture both the response body and HTTP status.
+  # The worker returns 200 for all write outcomes — including stale_run skips.
+  # Callers no longer need '|| true': non-200 means genuine infra failure.
+  response=$(curl -s -w '\n%{http_code}' -X PUT "$CI_DASHBOARD_URL/phases" \
     -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" \
     -H "Content-Type: application/json" \
     -H "X-Run-Id: ${GITHUB_RUN_ID:-0}" \
     -d "$body")
+  http_code=$(echo "$response" | tail -1)
+  local resp_body
+  resp_body=$(echo "$response" | head -1)
   if [ "$http_code" != "200" ]; then
     echo "::warning::[phases] PUT $CI_DASHBOARD_URL/phases returned HTTP $http_code" >&2
     return 1
+  fi
+  # Check if the write was skipped (stale_run) rather than applied.
+  accepted=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get('accepted','true'))" "$resp_body" 2>/dev/null || echo "true")
+  if [ "$accepted" = "False" ] || [ "$accepted" = "false" ]; then
+    local reason
+    reason=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get('reason','stale_run'))" "$resp_body" 2>/dev/null || echo "stale_run")
+    echo "::notice::[phases] batch skipped: $reason (a newer build owns the dashboard — this build's phase data was not applied)" >&2
   fi
 }
 
