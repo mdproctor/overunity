@@ -28,10 +28,13 @@ provider_build_cmd() {
 provider_test_cmd() {
   local repo="$1"
   local pom="${2:-$repo/pom.xml}"
-  # verify runs both Surefire (unit) and Failsafe (integration) test phases.
-  # Repos that only use Surefire see no change. Repos with Failsafe integration
-  # tests (e.g. casehub-mosaic) now have them included in the test pass.
-  echo "mvn verify -fae -T 1C --batch-mode -ntp -f $pom"
+  # mvn test not mvn verify: verify triggers the package phase which runs
+  # Quarkus augmentation including Quinoa. Test-level CI jobs don't have
+  # Node.js or npm packages (submodules: false prevents needs-node detection).
+  # Quinoa's quarkus.quinoa.enabled is a build-time property that can't be
+  # overridden via -D system properties. mvn test avoids the package phase
+  # entirely while still running all Surefire tests including @QuarkusTest.
+  echo "mvn test -fae -T 1C --batch-mode -ntp -f $pom"
 }
 
 provider_skip_tests_flag() {
