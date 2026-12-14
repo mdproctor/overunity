@@ -677,7 +677,7 @@ jobs:
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
-          echo "test-flags=-DskipFrontend=true -Dcasehub-packages.phase=none -Dnative.provision.skip=true" >> "$GITHUB_OUTPUT"
+          echo "test-flags=-DskipFrontend=true -Dcasehub-packages.phase=none -Dnative.provision.skip=true -Dquarkus.quinoa.enabled=false" >> "$GITHUB_OUTPUT"
 
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
