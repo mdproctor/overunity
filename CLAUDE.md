@@ -57,7 +57,8 @@ scripts/
   init-dashboard.py          ← dashboard init payload builder
   read-config.py             ← overunity.yaml → shell variables
   auto-retry.sh              ← resume from failure, dispatch new run
-  watch-events.sh            ← poll events backend until match (LLM-ready)
+  listen-events.py           ← async event listener for LLMs (run_in_background)
+  watch-events.sh            ← shell wrapper (use listen-events.py instead)
   check-cycles.py            ← dependency cycle detection
   check-pipeline-consistency.py ← topology validation
   validate-cache.sh          ← build cache integrity
@@ -188,6 +189,30 @@ or override from `build-file:` in pipeline.yaml/overunity.yaml). The
 provider receives the resolved path in `provider_build_cmd(repo, build_file)`
 and knows how to pass it to its build tool. Consumer config keys are
 provider-agnostic (`build-file:`, `extra-args:`) — no Maven-specific naming.
+
+## Waiting for a Build (LLM)
+
+**Always use `listen-events.py`, never a polling loop.**
+
+```bash
+# Fire with run_in_background: true — returns immediately.
+# Task-notification fires when a matching event arrives (exit 0).
+python3 scripts/listen-events.py "build.success,build.failure"
+
+# Scope to a specific run
+python3 scripts/listen-events.py "build.*" --run-id=49454109454
+
+# Phase-level granularity
+python3 scripts/listen-events.py "phase.failure:connectors"
+```
+
+`$CI_DASHBOARD_URL` must be set (or pass `--url=`). The script polls the
+Worker's `/events` endpoint every 5 seconds using async I/O — no busy-wait,
+no session turns consumed while waiting. When an event matches, it prints
+JSON to stdout and exits, triggering the task notification.
+
+**Do not** write a `while true; do curl /events; sleep 30; done` loop.
+That burns a session turn per iteration and fills context with output.
 
 ## Build & Test
 
