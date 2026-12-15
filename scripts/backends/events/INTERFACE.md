@@ -114,27 +114,57 @@ in a loop until matching events arrive. Any backend that implements
 
 ## LLM Integration
 
-Run `watch-events.sh` with `run_in_background: true` from a Claude Code
-session. Zero tokens while waiting. Task-notification fires when a
-matching event arrives.
+**Use `listen-events.py` (not `watch-events.sh`).** The Python script
+polls every 5 seconds (vs 30s default for shell), uses async I/O so it
+never busy-waits, and is structured to switch to true SSE push when
+the Worker adds streaming support — the calling convention stays identical.
+
+Run with `run_in_background: true`. Zero tokens while waiting.
+Task-notification fires when a matching event arrives (exit 0).
 
 ```bash
-# Wake on build completion — zero cost while waiting
-bash scripts/watch-events.sh "build.success,build.failure" --poll=30
+# Wake on build completion — fires task notification, zero cost while waiting
+python3 scripts/listen-events.py "build.success,build.failure"
 
-# Watch a specific flaky repo
-bash scripts/watch-events.sh "phase.*:connectors" --poll=15
+# Watch for a specific run to finish
+python3 scripts/listen-events.py "build.*" --run-id=49454109454
 
-# Watch for any failure during a build
-bash scripts/watch-events.sh "*.failure" --poll=15
+# Watch a specific repo for failures
+python3 scripts/listen-events.py "phase.failure:connectors"
+
+# Full control
+python3 scripts/listen-events.py "build.*" --poll=5 --timeout=3600 \
+  --url=https://casehub-ci-dashboard.casehub.workers.dev/t/casehub-all
 ```
+
+The URL is read from `$CI_DASHBOARD_URL`. If the URL includes `/t/<topology>`,
+the topology is derived automatically. Output is JSON on stdout; progress
+to stderr so `run_in_background` captures it cleanly.
+
+**Why not poll manually in a Bash loop or Python script?**
+The pattern `while true; do curl /events; sleep 30; done` consumes a session
+turn every iteration and fills context with curl output. `listen-events.py`
+runs entirely in the background — the LLM fires it once and receives a single
+task notification when done. No loop in the LLM's code, no context pollution.
 
 ### Subscription Granularity Guide
 
 | Scenario | Filter | Poll | Why |
 |----------|--------|------|-----|
-| Routine CI health | `build.success,build.failure` | 60s | Just want outcome |
-| Watching a fix land | `build.success` | 30s | Waiting for green |
-| Debugging a flaky repo | `phase.*:connectors` | 15s | Every state change for one repo |
-| Full observability | `phase.*` | 10s | Every phase transition |
-| Failure alerting | `*.failure` | 30s | Wake only on problems |
+| Routine CI health | `build.success,build.failure` | 5s | Just want outcome |
+| Watching a fix land | `build.success` | 5s | Waiting for green |
+| Debugging a flaky repo | `phase.*:connectors` | 5s | Every state change for one repo |
+| Full observability | `phase.*` | 5s | Every phase transition |
+| Failure alerting | `*.failure` | 5s | Wake only on problems |
+
+### SSE upgrade path
+
+`listen-events.py` is structured to switch to true SSE (server push,
+no polling) when the Worker adds a streaming endpoint. The `_poll_once`
+coroutine is the only thing that changes — the main loop, filter matching,
+task-notification semantics, and calling convention stay identical.
+
+```
+Current:  GET /events?since=...  → JSON array → close → sleep 5s → repeat
+SSE:      GET /events/stream     → text/event-stream → server pushes → no sleep
+```
