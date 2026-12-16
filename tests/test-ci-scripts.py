@@ -7641,6 +7641,46 @@ def _():
         'cleanup_deferred must log deferred file count')
 
 
+@test('build-level: test-only deferred fallback uses test_status not status')
+def _():
+    """When run-with-progress.sh defers a phase result for a test-only job and
+    the dry-run call fails, the fallback JSON must use test_status (not status).
+    Otherwise the Worker merges a compile-status update that doesn't clear
+    the test_status=in_progress set at job start — phases get stuck as purple."""
+    rwp = os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh')
+    with open(rwp) as f:
+        src = f.read()
+    # The deferred fallback must branch on TEST_ONLY to use test_status for
+    # test-only jobs. Look for a FALLBACK variable that includes test_status.
+    assert 'test_status' in src and 'FALLBACK' in src, (
+        'deferred fallback must use test_status for test-only jobs — '
+        'without this, test-only phase results use status instead of test_status, '
+        'leaving test_status=in_progress permanently on the dashboard')
+    # The fallback for test-only must set test_status, not status
+    fallback_section = src[src.find('DEFER_RESULT'):src.find('phase-result-')]
+    assert 'test_status' in fallback_section, (
+        'the deferred result section must reference test_status for test-only fallback')
+
+
+@test('worker: mergePhase does not set status=failure for test_status=in_progress')
+def _():
+    """test_status=in_progress is a valid transitional state (testing lifecycle).
+    mergePhase must only set status=failure when test_status=failure, not for
+    in_progress. The old code used !testOk which caught both."""
+    worker_path = os.path.join(REPO_ROOT, 'scripts', 'backends', 'dashboard',
+                               'cloudflare', 'worker', 'src', 'index.js')
+    with open(worker_path) as f:
+        src = f.read()
+    fn_start = src.find('function mergePhase')
+    assert fn_start != -1, 'mergePhase not found'
+    fn_body = src[fn_start:src.find('\nfunction ', fn_start + 1)]
+    assert "test_status === 'failure'" in fn_body, (
+        "mergePhase must check test_status === 'failure' explicitly, "
+        "not !testOk which treats in_progress as failure")
+    assert '!testOk' not in fn_body, (
+        'mergePhase must not use !testOk — it catches in_progress as failure')
+
+
 @test('cloudflare backend: dashboard_write_phases checks HTTP status')
 def _():
     """dashboard_write_phases must not silently swallow HTTP errors.

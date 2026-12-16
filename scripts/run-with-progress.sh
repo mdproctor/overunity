@@ -582,7 +582,12 @@ if [ "$DEFER_RESULT" = "true" ]; then
   SAFE_PHASE="$(echo "$PHASE" | tr ' :+/()' '------' | tr '[:upper:]' '[:lower:]')"
   PHASE_STATUS="success"
   if [ "$EXIT_CODE" -ne 0 ]; then PHASE_STATUS="failure"; fi
-  PHASE_DATA=$(bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" "$PHASE_STATUS" "$LOGFILE" "$PHASE_START_ISO" --dry-run 2>/dev/null || echo "{\"name\":\"$PHASE\",\"status\":\"$PHASE_STATUS\"}")
+  if [ "${TEST_ONLY:-}" = "true" ]; then
+    FALLBACK="{\"name\":\"$PHASE\",\"test_status\":\"$PHASE_STATUS\"}"
+  else
+    FALLBACK="{\"name\":\"$PHASE\",\"status\":\"$PHASE_STATUS\"}"
+  fi
+  PHASE_DATA=$(bash "$SCRIPTS_DIR/update-progress.sh" phase-update "$PHASE" "$PHASE_STATUS" "$LOGFILE" "$PHASE_START_ISO" --dry-run 2>/dev/null || echo "$FALLBACK")
   echo "$PHASE_DATA" > "/tmp/phase-result-${SAFE_PHASE}.json"
 else
   if [ "$EXIT_CODE" -eq 0 ]; then
