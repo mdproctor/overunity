@@ -156,6 +156,17 @@ REPO_COUNT=$(echo $REPOS | wc -w)
 
 TIMING_BUILD_START=$(date +%s)
 
+if [ "$TEST_ONLY" = "true" ] && [ "$BUILD_MODE" != "dry" ]; then
+  BATCH="["
+  FIRST=true
+  for repo in $REPOS; do
+    if [ "$FIRST" = true ]; then FIRST=false; else BATCH="$BATCH,"; fi
+    BATCH="$BATCH{\"name\":\"$repo\",\"test_status\":\"in_progress\",\"test_started\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+  done
+  BATCH="$BATCH]"
+  bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH" 2>/dev/null || true
+fi
+
 rm -f /tmp/phase-result-*.json
 
 cleanup_deferred() {
