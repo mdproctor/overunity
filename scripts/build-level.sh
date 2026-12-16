@@ -186,6 +186,19 @@ cleanup_deferred() {
     # Non-200 is a real infra failure. The '|| true' is gone — failures are visible.
     if bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH"; then
       echo "::notice::[deferred] batch update sent"
+      # Self-healing resend: multiple level jobs finishing simultaneously race to write
+      # the same KV key. The last writer wins — earlier writes are silently lost, leaving
+      # phases with no compile/test data or stuck test_status:in_progress.
+      # Wait 15s for concurrent writes to settle, then resend. The resend is a safe
+      # merge (fromKV:true in the worker): it reads the full current state (including
+      # all concurrent writes), merges only THIS job's phases, and writes back.
+      # This fills any gap without overwriting anyone else's data.
+      sleep 15
+      if bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH"; then
+        echo "::notice::[deferred] self-heal resend complete"
+      else
+        echo "::warning::[deferred] self-heal resend failed — data may be incomplete"
+      fi
     else
       echo "::error::[deferred] batch dashboard update failed — phase data may be missing from the dashboard"
     fi
