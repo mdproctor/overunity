@@ -111,9 +111,10 @@ build:
 ```
 
 Features:
-- Multi-threaded builds (`-T 1C`)
+- Compile: `mvn install -fae -T 2C` (2 threads/core — safe with `-Dquarkus.build.skip=true`)
+- Test: `mvn test -fae -T 1C` (1 thread/core — `@QuarkusTest` augmentation is not thread-safe)
 - Fail-at-end (`-fae`) for maximum error reporting
-- Parent POM installation (`mvn install -N`)
+- Parent POM installation (`mvn install` — recursive, all base modules)
 - JAR integrity validation (ZIP header + CRC check)
 - Self-healing: Jandex index corruption, `.lastUpdated` markers
 - Self-healing resume: `heal_resume.py` maps `ClassNotFoundException`

@@ -450,6 +450,20 @@ The signature is sent in the `X-Webhook-Signature: sha256=<hex>` header.
 Subscribers can verify the payload authenticity by computing the HMAC of
 the request body with the shared secret.
 
+### OTLP JSON Backend
+
+**Location:** `scripts/backends/events/otel-json/`
+
+Emits events as OpenTelemetry-compatible JSON spans to a local file
+(`/tmp/overunity-otel-events.json`). Designed for integration with
+observability pipelines (Grafana, Jaeger, Datadog). Push-only —
+`events_query` returns empty.
+
+```yaml
+events:
+  backend: otel-json
+```
+
 ### GitHub Artifacts Backend
 
 **Location:** `scripts/backends/events/github-artifacts/`
@@ -463,19 +477,29 @@ Higher latency (~30s) but no external services needed. Supports both
 
 ### LLM Integration
 
-Run `watch-events.sh` with `run_in_background: true` from a Claude Code
-session. The process blocks until a matching event fires, then returns
-the event data. Zero tokens consumed while waiting.
+Use `listen-events.py` with `run_in_background: true` from a Claude Code
+session. The script polls the Worker's `/events` endpoint using async I/O —
+no busy-wait, no session turns consumed while waiting. When an event
+matches, it prints JSON to stdout and exits, triggering the task
+notification.
 
 ```bash
-# Wake on build completion
+# Preferred: async listener (no polling loop in your context)
+python3 scripts/listen-events.py "build.success,build.failure"
+
+# Scope to a specific run
+python3 scripts/listen-events.py "build.*" --run-id=49454109454
+
+# Phase-level granularity
+python3 scripts/listen-events.py "phase.failure:connectors"
+```
+
+`watch-events.sh` is the shell wrapper — equivalent but less efficient
+for LLM sessions (each poll iteration produces output).
+
+```bash
+# Shell alternative (for non-LLM use)
 bash scripts/watch-events.sh "build.success,build.failure" --poll=30
-
-# Watch a specific flaky repo
-bash scripts/watch-events.sh "phase.*:connectors" --poll=15
-
-# Watch for any failure
-bash scripts/watch-events.sh "*.failure" --poll=15
 ```
 
 ### Subscription Granularity Guide

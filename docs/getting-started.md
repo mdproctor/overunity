@@ -163,6 +163,53 @@ The cascade chains naturally: B → A → downstream of A → ...
 | `single` (default) | Build this repo only, no cascade |
 | `eager` | Trigger downstream repos immediately on success |
 
+## Shared Dependencies — Individual Repos in a Pipeline Ecosystem
+
+When individual repos depend on SNAPSHOT artifacts from a pipeline build
+(e.g. a shared parent POM or platform library), `mvn install` on a cold
+CI runner fails because the dependency isn't on Maven Central — it's only
+built from source in the pipeline.
+
+**`cache-source`** solves this: individual repos download the pipeline's
+warm cache artifact on cache miss, getting all dependencies in ~30 seconds
+instead of failing.
+
+```yaml
+# overunity.yaml (in any repo that depends on the pipeline's artifacts)
+build:
+  provider: maven
+  java-version: '22'
+  cache-source: myorg/my-pipeline-repo
+```
+
+### How it works
+
+1. **Pipeline build** (e.g. `myorg/my-pipeline-repo`): builds all repos
+   from source. The warm cache job saves all resolved dependencies —
+   including parent POMs and platform libraries — as a build artifact.
+
+2. **Individual repo build**: on `actions/cache` miss, downloads the
+   warm cache artifact from the pipeline repo's latest successful run.
+   All deps are pre-resolved — the build starts immediately.
+
+3. **On cache hit**: skips the download — `actions/cache` already has
+   everything from a previous run.
+
+### When you need it
+
+- Your repos inherit from a parent POM that isn't published to a registry
+- Your repos depend on SNAPSHOT artifacts that only exist in the pipeline
+- Your individual repo CI fails with "Could not find artifact" on a cold cache
+
+### Without `cache-source`
+
+Individual repos resolve dependencies from:
+1. `actions/cache` (repo-scoped, expires after 7 days of inactivity)
+2. Maven Central / npm registry (only has published releases)
+3. GitHub Packages (if configured — requires explicit publishing)
+
+If the cache is cold and the dep isn't on a public registry, the build fails.
+
 ## Scaling Up — Multiple Repos
 
 When your project spans multiple repos, add a `pipeline.yaml` to

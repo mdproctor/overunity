@@ -138,18 +138,37 @@ Actions artifact. Watchers download and parse it.
 Higher latency (~30s) but no external services needed. Supports both
 `events_emit` and `events_query`.
 
-## watch-events.sh
+## listen-events.py (LLM sessions)
 
-A CLI watcher that polls the events backend until a matching event
-fires. Designed for CI automation and LLM integration.
+Async event listener optimised for LLM agent sessions. Polls the
+Worker's `/events` endpoint using async I/O — no busy-wait, no
+session turns consumed while waiting. Prints matching events as JSON
+and exits, triggering the task notification.
+
+```bash
+# Run with run_in_background: true — returns immediately
+python3 scripts/listen-events.py "build.success,build.failure"
+
+# Scope to a specific run
+python3 scripts/listen-events.py "build.*" --run-id=49454109454
+
+# Phase-level granularity
+python3 scripts/listen-events.py "phase.failure:connectors"
+```
+
+Requires `$CI_DASHBOARD_URL` to be set (or pass `--url=`).
+
+## watch-events.sh (shell)
+
+Shell wrapper around the events query endpoint. Blocks until a
+matching event fires. Designed for CI automation and non-LLM scripts.
 
 ```bash
 bash scripts/watch-events.sh "build.success,build.failure" --poll=30
 ```
 
-The process blocks until a matching event arrives, then prints the
-event data and exits. Use with `run_in_background: true` from a
-Claude Code session — zero tokens consumed while waiting.
+For LLM sessions, prefer `listen-events.py` — it avoids the per-poll
+output that fills context windows.
 
 ### Subscription Granularity Guide
 

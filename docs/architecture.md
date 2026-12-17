@@ -22,7 +22,7 @@ projects. It runs on GitHub Actions and is consumed as a reusable workflow.
 │ maven        │ cloudflare   │ github-pgs │ cloudflare-kv │ turso         │
 │ npm          │ github-pages │ r2         │ webhook       │ none          │
 │ gradle       │ none         │ none       │ github-arts   │               │
-│ rust         │              │            │ none          │               │
+│ rust         │              │            │ otel-json     │               │
 │ dotnet       │              │            │               │               │
 │ custom       │              │            │               │               │
 ├──────────────┴──────────────┴────────────┴───────────────┴───────────────┤
@@ -86,6 +86,51 @@ L2 ──download all──→ build ──upload──→ m2-L2-engine
 
 A snapshot cache (`$project-key-$os-latest`) persists the last green
 build's artifacts across runs, so resumed builds can skip earlier levels.
+
+## Cross-Repo Cache Sharing (`cache-source`)
+
+GitHub Actions caches are scoped per-repository. A pipeline's warm cache
+(containing all third-party deps + base module POMs) can't be shared
+directly with individual repos via `actions/cache`.
+
+**`cache-source`** bridges this: individual repos download the pipeline's
+warm cache as a GitHub Actions artifact on cache miss.
+
+```
+Pipeline repo (casehub-all)              Individual repo (ledger)
+┌──────────────────────┐                 ┌──────────────────────┐
+│ warm-cache job:       │                 │ build-level.yml:     │
+│  resolve all deps    │                 │  actions/cache miss? │
+│  install base modules│    artifact     │  ┌─────────────────┐ │
+│  actions/cache save  │───download───→  │  │ download warm-  │ │
+│  upload artifact     │                 │  │ cache artifact   │ │
+└──────────────────────┘                 │  │ from pipeline    │ │
+                                         │  └─────────────────┘ │
+                                         │  ~/.m2 now has deps  │
+                                         │  mvn install works   │
+                                         └──────────────────────┘
+```
+
+**What the warm cache contains:**
+- All third-party dependencies (Maven Central, etc.)
+- Base module installs (parent POMs, platform libraries)
+- `_remote.repositories` and `.lastUpdated` markers stripped (prevents
+  context-mismatch rejections across different settings.xml contexts)
+
+**What it does NOT contain:**
+- Project SNAPSHOT artifacts (stripped before saving — prevents stale
+  SNAPSHOTs from masking dependency propagation failures)
+
+**Configure in `overunity.yaml`:**
+```yaml
+build:
+  cache-source: myorg/my-pipeline-repo
+```
+
+Without `cache-source`, individual repos on a cold cache can only
+resolve from public registries. If your repos depend on SNAPSHOT
+artifacts (parent POMs, platform libraries) that aren't published
+to a registry, `cache-source` is required.
 
 ## Self-Bootstrapping
 
