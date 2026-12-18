@@ -1,8 +1,85 @@
-# Configuration Reference
+# Configuration
+
+## Setup Guide
 
 All configuration lives in `overunity.yaml` at the root of your repo.
-The `read-config` job parses this file and exports values to all
-subsequent jobs.
+The `read-config` job parses this file and exports values to all subsequent jobs.
+
+### What do you need?
+
+The minimal viable config is two lines:
+
+```yaml
+build:
+  provider: maven   # maven | npm | gradle | rust | dotnet | custom
+```
+
+That gets you self-healing builds, auto-repair, and resume from failure.
+Everything else is optional — add it when you need it.
+
+### Adding features
+
+| Feature | What to add |
+|---------|-------------|
+| Multi-repo pipeline | `pipeline: pipeline.yaml` + a `pipeline.yaml` file |
+| Live dashboard | `dashboard:` section with `backend`, `url`, `token-secret` |
+| Build history & analytics | `storage:` section with `backend: turso` |
+| Event notifications | `events:` section with backend and subscribers |
+| Artifact publishing | `publish:` section with `target` and destination |
+| Health score (needs storage) | `health:` section with `window` |
+| Dashboard sparklines | `counter:` section with `backend: upstash` |
+| Downstream cascade | `propagation: eager` + `cascade:` list |
+
+### Common starting configs
+
+**Single repo — minimal:**
+
+```yaml
+build:
+  provider: maven
+  java-version: '22'
+```
+
+**Multi-repo — with pipeline:**
+
+```yaml
+org: myorg
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: [parent]
+  artifact-group: io/myorg
+pipeline: pipeline.yaml
+```
+
+**With dashboard and storage:**
+
+```yaml
+org: myorg
+build:
+  provider: maven
+  java-version: '22'
+  base-modules: [parent]
+  artifact-group: io/myorg
+pipeline: pipeline.yaml
+
+dashboard:
+  backend: cloudflare
+  url: https://my-ci.workers.dev
+  token-secret: CI_DASHBOARD_TOKEN
+
+storage:
+  backend: turso
+  url: https://my-storage.workers.dev
+  token-secret: STORAGE_TOKEN
+
+health:
+  window: 7
+```
+
+The full field-by-field reference follows.
+
+---
 
 ## Complete Example
 
@@ -390,7 +467,17 @@ Downstream repos must:
 | `OVERUNITY_NODE_VERSION` | `build.node-version` |
 | `OVERUNITY_BASE_MODULES` | `build.base-modules` (space-separated) |
 | `OVERUNITY_ARTIFACT_GROUP` | `build.artifact-group` |
+| `OVERUNITY_BUILD_FILE` | `build.build-file` |
 | `OVERUNITY_PIPELINE` | `pipeline` |
+| `OVERUNITY_TOPOLOGY_ID` | `topology-id` |
+| `OVERUNITY_PROPAGATION` | `propagation` |
+| `OVERUNITY_CASCADE` | `cascade` (JSON array) |
+| `OVERUNITY_CACHE_SOURCE` | `build.cache-source` |
+| `OVERUNITY_CACHE_PROVIDER` | `runners.cache-provider` |
+| `OVERUNITY_RUNNER_SIZE` | `runners.size` |
+| `OVERUNITY_SELF_HOSTED` | `runners.self-hosted` |
+| `OVERUNITY_RUNNER_LABELS` | `runners.labels` (comma-separated) |
+| `OVERUNITY_RUNS_ON` | computed from `runners` (single string for `runs-on:`) |
 | `OVERUNITY_DASHBOARD_BACKEND` | `dashboard.backend` |
 | `OVERUNITY_DASHBOARD_URL` | `dashboard.url` |
 | `OVERUNITY_DASHBOARD_TOKEN_SECRET` | `dashboard.token-secret` |
@@ -446,18 +533,24 @@ permissions:
 
 ### Secrets
 
-The reactor workflow declares these optional secrets:
+The reactor workflow declares these named secrets (must be mapped explicitly):
 
-| Secret | Purpose | Mapping |
-|--------|---------|---------|
-| `DASHBOARD_TOKEN` | Write auth for the dashboard backend | Map from your secret name: `DASHBOARD_TOKEN: ${{ secrets.CI_DASHBOARD_TOKEN }}` |
-| `GH_PAT` | PAT for cross-repo operations | Map from your secret name: `GH_PAT: ${{ secrets.GH_PAT }}` |
-| `STORAGE_TOKEN` | Write auth for the storage backend | Only needed if `storage.backend` is set |
-| `COUNTER_TOKEN` | Write auth for the counter backend | Only needed if `counter.backend` is set |
-| `MAVEN_MIRROR_TOKEN` | Write auth for the Worker artifact store | Only needed if `build.mirror-seed` is configured — used by seed-maven-mirror.sh to PUT artifacts |
+| Secret | Purpose | When needed |
+|--------|---------|-------------|
+| `DASHBOARD_TOKEN` | Write auth for the dashboard backend | Required if `dashboard.backend` is set |
+| `GH_PAT` | PAT for cross-repo ops (cascade, `cache-source`) | Required for cascade and `cache-source` |
+| `MAVEN_MIRROR_TOKEN` | Write auth for the Worker artifact store | Required if `build.mirror-seed` is configured |
+
+Additional secrets are accessed by name from your config (via `secrets: inherit`):
+
+| Config key | Secret value | When needed |
+|------------|-------------|-------------|
+| `storage.token-secret` | Write auth for Turso Worker | Required if `storage.backend: turso` |
+| `counter.token-secret` | Write auth for Upstash Worker | Required if `counter.backend: upstash` |
+| `dashboard.token-secret` | Mapped to `DASHBOARD_TOKEN` | Required if `dashboard.backend` is set |
 
 **Important:** `secrets: inherit` does NOT reliably forward named
-secrets through `workflow_call`. Always pass secrets explicitly:
+secrets through `workflow_call`. Always pass declared secrets explicitly:
 
 **`GH_PAT` setup for cascade:** The PAT needs `repo` scope (classic PAT)
 to dispatch workflows on other repos. Set it on every repo in the chain:
@@ -484,22 +577,24 @@ jobs:
 
 ## Workflow Dispatch Inputs
 
-When triggered manually via `workflow_dispatch`, these inputs are
-available:
+These inputs apply when calling the reactor as a reusable workflow (`workflow_call`)
+or triggering it manually (`workflow_dispatch`):
 
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
 | `config_path` | string | `overunity.yaml` | Path to config file |
 | `build_mode` | choice | `compile` | `dry` / `compile` / `test` / `full` |
+| `test_timing` | choice | `""` | Override `build.test-timing` for this run: `per-level` / `after-pipeline` / `skip`. Empty = use config value. |
+| `source_run_id` | string | `""` | Run ID of a compile build to test against (`build_mode=test`) or cascade upstream |
+| `source_repository` | string | `""` | Repository to download cascade artifacts from (`org/repo` format) |
 | `build_args` | string | `""` | Extra build args (escape hatch) |
-| `resume_from` | choice | `""` | Resume from level (L1–L6) |
-| `resume_repos` | string | `""` | Only rebuild these repos at resume level |
-| `submodule_update` | choice | `pinned` | `pinned` / `all` / `list` |
-| `submodule_list` | string | `""` | Repos to update (when `submodule_update=list`) |
-| `if_running` | choice | `abort` | `abort` / `cancel_existing` |
-| `source_run_id` | string | `""` | Run ID of a compile build to test against (`build_mode=test`) |
-| `retry_count` | number | `0` | Auto-retry counter (internal) |
-| `pr_number` | string | `""` | PR number for annotations (auto-detected from PR triggers) |
+| `resume_from` | choice | `""` | Resume from level (L1–L6) — skips earlier levels, uses cached artifacts |
+| `resume_repos` | string | `""` | Only rebuild these repos at the resume level (comma-separated). Empty = all repos. |
+| `submodule_update` | choice | `pinned` | `pinned` = use committed SHAs, `all` = pull latest main, `list` = named repos only |
+| `submodule_list` | string | `""` | Repos to update (when `submodule_update=list`, comma-separated) |
+| `if_running` | choice | `abort` | `abort` = cancel this run if one is in progress, `cancel_existing` = stop existing |
+| `retry_count` | number | `0` | Auto-retry counter (internal — do not set manually) |
+| `pr_number` | string | `""` | PR number for annotations (auto-detected from PR triggers, manual override for push) |
 
 ## OTel Semantic Conventions
 

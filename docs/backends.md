@@ -4,6 +4,41 @@ Overunity has six backend extension points beyond the build provider:
 dashboard, publish, events, storage, counter, and cache. Each is a folder under
 `scripts/backends/` with a `backend.sh` implementing shell functions.
 
+## Choosing Backends
+
+All backends default to `none` — start with what you need and add more later.
+
+| Backend | Pick this when | Config key |
+|---------|---------------|------------|
+| **Dashboard** | You want real-time build visualization | `dashboard.backend` |
+| **Publish** | You want to serve verified-green artifacts | `publish.target` |
+| **Events** | You want push notifications or LLM-readable build state | `events.backend` |
+| **Storage** | You want build history, flaky tests, healing stats | `storage.backend` |
+| **Counter** | You want sparkline metrics on the dashboard | `counter.backend` |
+| **Cache** | You want to eliminate Maven Central 429 rate-limit errors | `build.maven-proxy` |
+
+### Quick comparison
+
+**Dashboard:**
+
+| Backend | Infrastructure | Latency | Best for |
+|---------|---------------|---------|----------|
+| `cloudflare` | Cloudflare free tier | ~1s | Real-time builds, event system |
+| `github-pages` | GitHub repo | ~30s | No external accounts |
+| `none` | — | — | No visualization needed |
+
+**Events:**
+
+| Backend | Emit | Query | Infrastructure |
+|---------|------|-------|---------------|
+| `cloudflare-kv` | Server-side (Worker) | Yes | Requires Cloudflare dashboard backend |
+| `webhook` | POST to URLs | No | Your own subscriber URLs |
+| `github-artifacts` | JSON file | Yes | None — uploaded as artifact |
+| `otel-json` | Local file | No | Observability pipeline (Grafana etc.) |
+| `none` | — | — | — |
+
+**Storage and counter** both require a Cloudflare Worker deployment. Use `turso` for SQL-based build history, `upstash` for time-series sparkline data. They complement each other — both together power the full analytics dashboard.
+
 ---
 
 ## Dashboard Backends
@@ -379,6 +414,7 @@ lifecycle (started, success, failure, cancelled).
 | `phase.started` | Phase → in_progress | phase, run_id |
 | `phase.success` | Phase → success | phase, run_id, duration_s, tests_run, tests_failed |
 | `phase.failure` | Phase → failure | phase, run_id, duration_s, tests_run, tests_failed |
+| `heal.degradation` | Finalize (per degraded heal class) | error_class, repair_rate, trigger, suggestion, run_id |
 
 ### Event Filter Patterns
 
