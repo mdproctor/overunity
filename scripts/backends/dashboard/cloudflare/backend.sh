@@ -89,3 +89,4 @@ dashboard_write_init() {
     -d @"$tmpfile" > /dev/null
   rm -f "$tmpfile"
 }
+dashboard_flush() { :; }

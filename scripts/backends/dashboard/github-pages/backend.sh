@@ -37,7 +37,12 @@ _ensure_workdir() {
   fi
 }
 
-_push() {
+# Push all locally-accumulated writes to gh-pages in one commit.
+# Called explicitly at the end of each job (phase-batch, finish, init).
+# Individual write functions no longer push — they only write to the local
+# workdir clone. This reduces pushes from N-per-job to 1-per-job.
+dashboard_flush() {
+  [ -n "$DASHBOARD_WORK_DIR" ] || return 0
   git -C "$DASHBOARD_WORK_DIR" add -A
   git -C "$DASHBOARD_WORK_DIR" diff --staged --quiet 2>/dev/null && return 0
   git -C "$DASHBOARD_WORK_DIR" commit -m "dashboard: update $(date -u +%H:%M:%S)" --quiet
@@ -60,7 +65,6 @@ dashboard_write_progress() {
   local dir
   dir=$(_scope_dir)
   echo "$1" > "$dir/progress.json"
-  _push
 }
 
 dashboard_read_phase() {
@@ -81,7 +85,6 @@ dashboard_write_phase() {
   local dir
   dir=$(_scope_dir)
   echo "$2" > "$dir/${phase_key}.json"
-  _push
 }
 
 dashboard_write_phases() {
@@ -90,7 +93,7 @@ dashboard_write_phases() {
   local dir
   dir=$(_scope_dir)
   python3 -c "
-import json, sys, os, subprocess
+import json, sys, os
 
 body = sys.stdin.read()
 phases = json.loads(body)
@@ -104,7 +107,6 @@ for phase in phases:
     with open(path, 'w') as f:
         json.dump(phase, f)
 " "$dir" <<< "$body"
-  _push
 }
 
 dashboard_write_init() {
@@ -119,5 +121,5 @@ dashboard_write_init() {
     cp "$html_src" "$DASHBOARD_WORK_DIR/index.html"
     touch "$DASHBOARD_WORK_DIR/.nojekyll"
   fi
-  _push
+  dashboard_flush
 }

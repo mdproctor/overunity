@@ -281,6 +281,7 @@ print(json.dumps(e))
     BATCH_JSON="${2:?json array required}"
 
     dashboard_write_phases "$BATCH_JSON"
+    dashboard_flush 2>/dev/null || true  # single push per job for github-pages backend
 
     RUN_ID="${GITHUB_RUN_ID:-0}"
     python3 -c "
@@ -480,6 +481,8 @@ json.dump(event, open('$TMPDIR/event.json', 'w'))
     fi
 
     rm -rf "$TMPDIR"
+
+    dashboard_flush 2>/dev/null || true  # single push at finalize for github-pages backend
 
     echo "::notice::Dashboard archived run as $CONCLUSION"
     ;;
