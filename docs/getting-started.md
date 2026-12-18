@@ -402,14 +402,145 @@ levels:
 Each repo runs `cargo build` then `cargo test`. No `artifact-group`
 or `base-modules` needed — Cargo resolves dependencies via `Cargo.toml`.
 
-## Automated Setup (coming soon)
+## Dashboard Setup Tiers
 
-```bash
-npx overunity init
+Overunity's dashboard and observability stack is optional and modular.
+Start with zero infrastructure and add layers as needed.
+
+---
+
+### Tier 1 — Pure GitHub (zero external infrastructure)
+
+No sign-ups. No deployments. Everything runs on GitHub.
+
+**What you get:** A dashboard at `https://yourorg.github.io/ci-dashboard/`
+that shows the latest completed build — pipeline visualization, phase status,
+test counts, build history. Updates after each build finishes (not live).
+
+**overunity.yaml:**
+
+```yaml
+build:
+  provider: maven         # or npm, gradle, rust, dotnet, custom
+  java-version: '22'
+
+dashboard:
+  backend: github-pages
+  repo: yourorg/ci-dashboard    # create this repo first; can be private
+
+events:
+  backend: github-artifacts     # event log uploaded as artifact per build
 ```
 
-Scans your GitHub org, discovers repos and dependencies, generates all
-three files, and optionally pushes.
+**GitHub Actions workflow:**
+
+```yaml
+# .github/workflows/ci.yml
+name: CI
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: write
+  packages: read
+  actions: write
+  pull-requests: write
+  checks: write
+
+jobs:
+  build:
+    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
+    with:
+      config_path: overunity.yaml
+    secrets: inherit
+```
+
+**GitHub secrets required:**
+
+| Secret | Value |
+|--------|-------|
+| `GH_PAT` | Personal Access Token with `repo` + `workflow` scopes |
+
+**Setup steps:**
+1. Create `yourorg/ci-dashboard` on GitHub
+2. Settings → Pages → Source: "Deploy from a branch" → Branch: `gh-pages`
+3. Add `GH_PAT` secret to your project repo
+4. Add both files above, push — first build publishes the dashboard
+
+**Dashboard URL:** `https://yourorg.github.io/ci-dashboard/`
+
+---
+
+### Tier 2 — Add Cloudflare (live updates during builds)
+
+Adds a Cloudflare Worker as a real-time state store. The dashboard now
+updates as each phase completes rather than waiting for the build to finish.
+
+**What it adds:**
+- Live build progress (~1s latency)
+- In-build event log
+- Event subscriptions for LLMs and webhooks
+
+**Additional overunity.yaml:**
+
+```yaml
+dashboard:
+  backend: cloudflare
+  url: https://your-ci-dashboard.workers.dev
+  token-secret: CI_DASHBOARD_TOKEN
+
+events:
+  backend: cloudflare-kv    # optional: adds real-time event query
+```
+
+**Additional secret:**
+
+| Secret | Value |
+|--------|-------|
+| `CI_DASHBOARD_TOKEN` | Write token you create during Worker setup |
+
+**Setup:** See [backends.md → Cloudflare Dashboard Backend](backends.md#cloudflare-backend) for Worker deployment steps.
+
+---
+
+### Tier 3 — Add Turso (historical data and analytics)
+
+Adds a SQL-backed history store. Unlocks trend analysis, DORA metrics,
+flaky test tracking, healing effectiveness panels, and build health scores.
+
+**What it adds:**
+- Build history (unlimited, stored in Turso free tier)
+- DORA metrics (lead time, change failure rate, deployment frequency)
+- Flaky test detection and tracking
+- Self-healing effectiveness trends
+- Build health score (composite metric, 7-day window)
+
+**Additional overunity.yaml:**
+
+```yaml
+storage:
+  backend: turso
+  url: https://your-storage-worker.workers.dev
+  token-secret: STORAGE_TOKEN
+
+health:
+  window: 7    # days for health score calculation
+
+counter:
+  backend: upstash    # optional: adds sparkline charts on dashboard
+  url: https://your-counter.workers.dev
+  token-secret: COUNTER_TOKEN
+```
+
+**Additional secrets:**
+
+| Secret | Value |
+|--------|-------|
+| `STORAGE_TOKEN` | Write token for Turso Worker |
+| `COUNTER_TOKEN` | REST token for Upstash (if using counter) |
+
+**Setup:** See [backends.md → Storage Backends](backends.md#storage-backends) for Turso Worker deployment steps.
+
+---
 
 ## Per-Repo Overrides
 

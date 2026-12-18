@@ -286,19 +286,45 @@ one batch produce at most 1 checkpoint instead of N.
 ### GitHub Pages Backend
 
 **Location:** `scripts/backends/dashboard/github-pages/`
-**Infrastructure:** None — uses any GitHub repo
+**Infrastructure:** One GitHub repo (can be the same repo)
 **Latency:** ~30 seconds (git push + Pages deploy)
+**When to use:** No external accounts, end-of-build snapshots are sufficient
 
-Writes `progress.json` and phase files to a git repo and pushes.
-Simpler than Cloudflare but no real-time updates — the dashboard
-polls the JSON file.
+Pushes `progress.json` to a GitHub Pages branch after each build. A bundled
+`index.html` dashboard reads the JSON and renders the pipeline view. The
+dashboard shows the last completed build's state — it does not update during
+a running build.
 
-Tradeoffs:
-- No server-side caching or merging
-- No ownership enforcement
-- No event emission (use a separate events backend)
-- Higher latency (git push per update)
-- No write limits
+**Setup:**
+
+```yaml
+# overunity.yaml
+dashboard:
+  backend: github-pages
+  repo: myorg/ci-dashboard    # GitHub repo to push data to
+  branch: gh-pages            # optional, default: gh-pages
+```
+
+**GitHub Actions secret required:**
+
+| Secret | Value |
+|--------|-------|
+| `GH_PAT` | Personal Access Token with `repo` scope (push to the dashboard repo) |
+
+The `GH_PAT` secret is already required for cross-repo dispatch — no extra secret needed.
+
+**Enabling GitHub Pages on the dashboard repo:**
+
+1. Create the repo (e.g. `myorg/ci-dashboard`) — can be private
+2. Go to Settings → Pages → Source: Deploy from a branch → Branch: `gh-pages`
+3. First build will push the data and dashboard HTML
+4. Dashboard URL: `https://myorg.github.io/ci-dashboard/`
+
+**Tradeoffs vs Cloudflare:**
+- Dashboard updates only after build finishes (not live)
+- No events, no ownership enforcement
+- Multiple pushes during a build (one per phase transition); for large pipelines consider Cloudflare for lower git history noise
+- No external accounts or deployments required
 
 ### Writing a New Dashboard Backend
 

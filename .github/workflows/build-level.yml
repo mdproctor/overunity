@@ -90,6 +90,7 @@ jobs:
                       f.write(f'{k}={sv}\n')
           with open(os.environ['GITHUB_ENV'], 'a') as f:
               f.write(f"CI_DASHBOARD_URL={config.get('dashboard-url', '')}\n")
+              f.write(f"DASHBOARD_REPO={config.get('dashboard-repo', '')}\n")
               f.write(f"OVERUNITY_PIPELINE={config.get('pipeline-path', '')}\n")
               f.write(f"OVERUNITY_DASHBOARD_BACKEND={config.get('dashboard-backend', '')}\n")
               f.write(f"OVERUNITY_EVENTS_BACKEND={config.get('events-backend') or 'none'}\n")

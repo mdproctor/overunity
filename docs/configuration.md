@@ -480,6 +480,8 @@ Downstream repos must:
 | `OVERUNITY_RUNS_ON` | computed from `runners` (single string for `runs-on:`) |
 | `OVERUNITY_DASHBOARD_BACKEND` | `dashboard.backend` |
 | `OVERUNITY_DASHBOARD_URL` | `dashboard.url` |
+| `OVERUNITY_DASHBOARD_REPO` | `dashboard.repo` |
+| `OVERUNITY_DASHBOARD_BRANCH` | `dashboard.branch` (default: `gh-pages`) |
 | `OVERUNITY_DASHBOARD_TOKEN_SECRET` | `dashboard.token-secret` |
 | `OVERUNITY_PUBLISH_TARGET` | `publish.target` |
 | `OVERUNITY_PUBLISH_REPO` | `publish.repo` |

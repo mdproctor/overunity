@@ -86,21 +86,38 @@ dashboard_write_phase() {
 
 dashboard_write_phases() {
   local body="$1"
-  local phase_json
-  while IFS= read -r phase_json; do
-    [ -z "$phase_json" ] && continue
-    local name
-    name=$(python3 -c "import json; print(json.loads('$phase_json').get('name','unknown'))")
-    local safe_name
-    safe_name=$(echo "$name" | tr ' :+/()' '------' | tr '[:upper:]' '[:lower:]')
-    dashboard_write_phase "phase-$safe_name" "$phase_json"
-  done < <(python3 -c "
-import json
-for phase in json.loads('''$body'''):
-    print(json.dumps(phase))
-")
+  _ensure_workdir
+  local dir
+  dir=$(_scope_dir)
+  python3 -c "
+import json, sys, os, subprocess
+
+body = sys.stdin.read()
+phases = json.loads(body)
+dir = sys.argv[1]
+for phase in phases:
+    name = phase.get('name', 'unknown')
+    safe_name = name.lower()
+    for ch in ' :+/()':
+        safe_name = safe_name.replace(ch, '-')
+    path = os.path.join(dir, f'phase-{safe_name}.json')
+    with open(path, 'w') as f:
+        json.dump(phase, f)
+" "$dir" <<< "$body"
+  _push
 }
 
 dashboard_write_init() {
-  dashboard_write_progress "$1"
+  _ensure_workdir
+  local dir
+  dir=$(_scope_dir)
+  echo "$1" > "$dir/progress.json"
+  # Deploy dashboard HTML on first init if not already present
+  local html_src
+  html_src="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/index.html"
+  if [ -f "$html_src" ] && [ ! -f "$DASHBOARD_WORK_DIR/index.html" ]; then
+    cp "$html_src" "$DASHBOARD_WORK_DIR/index.html"
+    touch "$DASHBOARD_WORK_DIR/.nojekyll"
+  fi
+  _push
 }

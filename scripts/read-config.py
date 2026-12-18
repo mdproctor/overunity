@@ -97,6 +97,7 @@ def resolve_config(raw):
         'OVERUNITY_DASHBOARD_BACKEND': dashboard.get('backend', 'none'),
         'OVERUNITY_TOPOLOGY_ID': topology_id,
         'OVERUNITY_DASHBOARD_URL': dashboard_url,
+        'OVERUNITY_DASHBOARD_REPO': dashboard.get('repo', ''),
         'OVERUNITY_DASHBOARD_TOKEN_SECRET': dashboard.get('token-secret', ''),
         'OVERUNITY_PUBLISH_TARGET': publish.get('target', 'none'),
         'OVERUNITY_PUBLISH_REPO': publish.get('repo', ''),

@@ -173,6 +173,7 @@ jobs:
       pipeline-path: ${{ steps.config.outputs.OVERUNITY_PIPELINE }}
       dashboard-url: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_URL }}
       dashboard-backend: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_BACKEND }}
+      dashboard-repo: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_REPO }}
       dashboard-token-secret: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_TOKEN_SECRET }}
       publish-target: ${{ steps.config.outputs.OVERUNITY_PUBLISH_TARGET }}
       publish-repo: ${{ steps.config.outputs.OVERUNITY_PUBLISH_REPO }}
@@ -579,17 +580,29 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
       - name: Initialize CI dashboard
-        if: needs.read-config.outputs.dashboard-url != ''
+        if: needs.read-config.outputs.dashboard-url != '' || needs.read-config.outputs.dashboard-backend == 'github-pages'
         env:
           CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          DASHBOARD_REPO: ${{ needs.read-config.outputs.dashboard-repo }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
+          OVERUNITY_TOPOLOGY_ID: ${{ needs.read-config.outputs.topology-id }}
         run: |
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          curl -sf "$CI_DASHBOARD_URL/progress" 2>/dev/null > /tmp/old-progress.json || echo '{}' > /tmp/old-progress.json
           pip install --user pyyaml 2>&1 || echo "::warning::pip install pyyaml failed — may already be available"
-          python3 .overunity/scripts/init-dashboard.py --run-id $GITHUB_RUN_ID --run-url "$RUN_URL" --commit "${GITHUB_SHA:0:7}" --resume-from "${{ inputs.resume_from }}" --retry-count ${{ inputs.retry_count || 0 }} --build-mode "${{ inputs.build_mode }}" --source-run-id "${{ inputs.source_run_id }}" --pipeline "${{ needs.read-config.outputs.pipeline-path }}" --old-progress /tmp/old-progress.json > /tmp/dashboard-init.json
-          echo "::notice::Dashboard init payload: $(wc -c < /tmp/dashboard-init.json) bytes, phases: $(python3 -c 'import json; d=json.load(open("/tmp/dashboard-init.json")); print(len(d["current"]["phases"]))' 2>/dev/null || echo 'parse error')"
-          curl -sf -X PUT "$CI_DASHBOARD_URL/progress" -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" -H "Content-Type: application/json" -H "X-Run-Id: ${GITHUB_RUN_ID}" -H "X-Init: true" -d @/tmp/dashboard-init.json || echo "::warning::Dashboard init PUT failed"
+          if [ "$OVERUNITY_DASHBOARD_BACKEND" = "github-pages" ]; then
+            source .overunity/scripts/backends/dashboard/github-pages/backend.sh
+            dashboard_read_progress > /tmp/old-progress.json 2>/dev/null || echo '{}' > /tmp/old-progress.json
+            python3 .overunity/scripts/init-dashboard.py --run-id $GITHUB_RUN_ID --run-url "$RUN_URL" --commit "${GITHUB_SHA:0:7}" --resume-from "${{ inputs.resume_from }}" --retry-count ${{ inputs.retry_count || 0 }} --build-mode "${{ inputs.build_mode }}" --source-run-id "${{ inputs.source_run_id }}" --pipeline "${{ needs.read-config.outputs.pipeline-path }}" --old-progress /tmp/old-progress.json > /tmp/dashboard-init.json
+            echo "::notice::Dashboard init payload: $(wc -c < /tmp/dashboard-init.json) bytes"
+            dashboard_write_init "$(cat /tmp/dashboard-init.json)" || echo "::warning::Dashboard init push failed"
+          else
+            curl -sf "$CI_DASHBOARD_URL/progress" 2>/dev/null > /tmp/old-progress.json || echo '{}' > /tmp/old-progress.json
+            python3 .overunity/scripts/init-dashboard.py --run-id $GITHUB_RUN_ID --run-url "$RUN_URL" --commit "${GITHUB_SHA:0:7}" --resume-from "${{ inputs.resume_from }}" --retry-count ${{ inputs.retry_count || 0 }} --build-mode "${{ inputs.build_mode }}" --source-run-id "${{ inputs.source_run_id }}" --pipeline "${{ needs.read-config.outputs.pipeline-path }}" --old-progress /tmp/old-progress.json > /tmp/dashboard-init.json
+            echo "::notice::Dashboard init payload: $(wc -c < /tmp/dashboard-init.json) bytes, phases: $(python3 -c 'import json; d=json.load(open("/tmp/dashboard-init.json")); print(len(d["current"]["phases"]))' 2>/dev/null || echo 'parse error')"
+            curl -sf -X PUT "$CI_DASHBOARD_URL/progress" -H "Authorization: Bearer $CI_DASHBOARD_TOKEN" -H "Content-Type: application/json" -H "X-Run-Id: ${GITHUB_RUN_ID}" -H "X-Init: true" -d @/tmp/dashboard-init.json || echo "::warning::Dashboard init PUT failed"
+          fi
         continue-on-error: true
       - name: Auto-detect failed repos from previous run
         if: inputs.resume_from != '' && inputs.resume_repos == ''
@@ -705,6 +718,7 @@ jobs:
       GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
+      DASHBOARD_REPO: ${{ needs.read-config.outputs.dashboard-repo }}
       OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       OVERUNITY_BUILD_PROVIDER: ${{ needs.read-config.outputs.build-provider }}
       OVERUNITY_DASHBOARD_BACKEND: ${{ needs.read-config.outputs.dashboard-backend }}
@@ -1206,6 +1220,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GH_PAT }}
       CI_DASHBOARD_URL: ${{ needs.read-config.outputs.dashboard-url }}
       CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      DASHBOARD_REPO: ${{ needs.read-config.outputs.dashboard-repo }}
       OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       OVERUNITY_BUILD_PROVIDER: ${{ needs.read-config.outputs.build-provider }}
       OVERUNITY_PUBLISH_REPO: ${{ needs.read-config.outputs.publish-repo }}

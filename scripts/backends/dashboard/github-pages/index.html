@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overunity CI Dashboard</title>
+<style>
+:root {
+  --bg: #0d1117; --surface: #161b22; --surface2: #1c2128; --border: #30363d;
+  --text: #e6edf3; --muted: #7d8590; --dim: #484f58;
+  --green: #22c55e; --yellow: #f59e0b; --red: #ef4444; --grey: #6b7280; --blue: #3b82f6;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font-family: 'SF Mono','Cascadia Code',monospace; font-size: 13px; padding: 20px; max-width: 1200px; margin: 0 auto; }
+h1 { font-size: 18px; font-weight: 700; }
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.subtitle { color: var(--muted); font-size: 11px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.card h2 { font-size: 11px; font-weight: 600; margin-bottom: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+a { color: var(--blue); text-decoration: none; }
+.badge { padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; display: inline-block; }
+.run-meta { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; font-size: 12px; }
+.pipe { margin: 8px 0; padding-left: 28px; position: relative; }
+.pipe-level { position: relative; }
+.lvl-tag { position: absolute; left: -28px; top: 50%; transform: translateY(-50%); width: 22px; font-size: 8px; font-weight: 700; color: var(--muted); text-align: right; }
+.pipe-row { margin-bottom: 2px; }
+.pipe-parallel { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 3px; }
+.phase { padding: 5px 4px; border-radius: 5px; text-align: center; font-size: 10px; }
+.phase.success { background: rgba(34,197,94,0.15); border: 1px solid rgba(34,197,94,0.3); color: var(--green); }
+.phase.failure { background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3); color: var(--red); }
+.phase.in_progress { background: rgba(59,130,246,0.15); border: 1px solid rgba(59,130,246,0.3); color: var(--blue); }
+.phase.pending { background: var(--surface2); border: 1px solid var(--border); color: var(--muted); }
+.phase.skipped { background: var(--surface2); border: 1px solid var(--dim); color: var(--dim); }
+.phase-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phase-time { font-size: 9px; color: var(--muted); margin-top: 2px; }
+.stat-row { display: flex; gap: 16px; flex-wrap: wrap; }
+.stat { display: flex; flex-direction: column; }
+.stat-label { font-size: 10px; color: var(--muted); }
+.stat-value { font-size: 16px; font-weight: 700; }
+.stat-value.green { color: var(--green); }
+.stat-value.red { color: var(--red); }
+.stat-value.yellow { color: var(--yellow); }
+.conclusion-badge { font-size: 14px; font-weight: 700; padding: 4px 12px; border-radius: 6px; }
+.conclusion-badge.success { background: rgba(34,197,94,0.15); color: var(--green); border: 1px solid rgba(34,197,94,0.3); }
+.conclusion-badge.failure { background: rgba(239,68,68,0.15); color: var(--red); border: 1px solid rgba(239,68,68,0.3); }
+.conclusion-badge.in_progress { background: rgba(59,130,246,0.15); color: var(--blue); border: 1px solid rgba(59,130,246,0.3); }
+.conclusion-badge.cancelled { background: rgba(107,114,128,0.15); color: var(--grey); border: 1px solid rgba(107,114,128,0.3); }
+.info-note { background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.2); border-radius: 6px; padding: 8px 12px; font-size: 11px; color: var(--muted); margin-bottom: 12px; }
+.error-state { text-align: center; padding: 60px 20px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <h1>Overunity CI</h1>
+    <div class="subtitle">GitHub Pages dashboard — updates after each build</div>
+  </div>
+  <div id="last-updated" style="font-size:11px;color:var(--muted)"></div>
+</div>
+<div id="root"></div>
+
+<script>
+const DATA_PATH = './progress.json';
+
+function fmt_duration(s) {
+  if (!s || s < 0) return '';
+  if (s < 60) return s + 's';
+  return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+}
+
+function phase_status(p) {
+  if (p.conclusion) return p.conclusion;
+  if (p.status === 'in_progress') return 'in_progress';
+  return p.status || 'pending';
+}
+
+function render_phase(p) {
+  const st = phase_status(p);
+  const dur = p.duration_s ? fmt_duration(p.duration_s) : '';
+  return `<div class="phase ${st}" title="${p.name}">
+    <div class="phase-name">${p.name}</div>
+    ${dur ? `<div class="phase-time">${dur}</div>` : ''}
+  </div>`;
+}
+
+function group_phases_by_level(phases) {
+  const levels = {};
+  for (const p of phases) {
+    const lv = p.level || 'L?';
+    if (!levels[lv]) levels[lv] = [];
+    levels[lv].push(p);
+  }
+  return levels;
+}
+
+function render_pipeline(phases) {
+  if (!phases || !phases.length) return '<div style="color:var(--muted);font-size:11px">No phase data</div>';
+  const levels = group_phases_by_level(phases);
+  const keys = Object.keys(levels).sort((a, b) => {
+    const na = parseInt(a.replace(/\D/g,'')) || 0;
+    const nb = parseInt(b.replace(/\D/g,'')) || 0;
+    return na - nb;
+  });
+  return keys.map(lv => {
+    const ps = levels[lv];
+    const inner = ps.length === 1
+      ? render_phase(ps[0])
+      : `<div class="pipe-parallel">${ps.map(render_phase).join('')}</div>`;
+    return `<div class="pipe-level" style="position:relative">
+      <span class="lvl-tag">${lv}</span>
+      <div class="pipe-row">${inner}</div>
+    </div>`;
+  }).join('<div style="height:4px"></div>');
+}
+
+function render(data) {
+  const cur = data.current || {};
+  const phases = cur.phases || [];
+  const conclusion = cur.conclusion || (cur.started && !cur.ended ? 'in_progress' : 'unknown');
+
+  const total_tests = phases.reduce((s, p) => s + (p.total_tests || 0), 0);
+  const failed_tests = phases.reduce((s, p) => s + (p.failed_tests || 0), 0);
+  const heals = phases.reduce((s, p) => s + ((p.self_healing && p.self_healing.retries) || 0), 0);
+
+  const dur = (cur.started && cur.ended)
+    ? fmt_duration(Math.round((new Date(cur.ended) - new Date(cur.started)) / 1000))
+    : cur.started ? 'in progress' : '';
+
+  const history = data.history || [];
+
+  document.getElementById('last-updated').textContent =
+    cur.ended ? 'Last build: ' + new Date(cur.ended).toLocaleString() :
+    cur.started ? 'Build started: ' + new Date(cur.started).toLocaleString() : '';
+
+  const run_url = cur.run_url || '';
+  const commit = cur.commit || '';
+
+  document.getElementById('root').innerHTML = `
+    <div class="info-note">
+      This dashboard shows a snapshot pushed at build completion. It does not update live.
+      ${run_url ? `<a href="${run_url}" target="_blank">View run →</a>` : ''}
+    </div>
+
+    <div class="card">
+      <div class="run-meta">
+        <span class="conclusion-badge ${conclusion}">${conclusion.replace('_',' ')}</span>
+        ${commit ? `<span style="color:var(--muted);font-size:11px">commit ${commit}</span>` : ''}
+        ${dur ? `<span style="color:var(--muted);font-size:11px">${dur}</span>` : ''}
+      </div>
+      <div class="stat-row">
+        ${total_tests ? `<div class="stat"><span class="stat-label">Tests</span><span class="stat-value ${failed_tests ? 'red' : 'green'}">${total_tests - failed_tests}/${total_tests}</span></div>` : ''}
+        ${heals ? `<div class="stat"><span class="stat-label">Self-healed</span><span class="stat-value yellow">${heals}</span></div>` : ''}
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Pipeline</h2>
+      <div class="pipe">${render_pipeline(phases)}</div>
+    </div>
+
+    ${history.length ? `
+    <div class="card">
+      <h2>Recent builds</h2>
+      ${history.slice(0, 10).map(h => {
+        const c = h.conclusion || 'unknown';
+        const d = (h.started && h.ended) ? fmt_duration(Math.round((new Date(h.ended) - new Date(h.started)) / 1000)) : '';
+        return `<div style="display:flex;gap:12px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border);font-size:11px">
+          <span class="badge" style="background:${c==='success'?'rgba(34,197,94,0.15)':c==='failure'?'rgba(239,68,68,0.15)':'rgba(107,114,128,0.15)'};color:${c==='success'?'var(--green)':c==='failure'?'var(--red)':'var(--grey)'}">${c}</span>
+          ${h.run_url ? `<a href="${h.run_url}" target="_blank">${h.commit || h.run_id || ''}</a>` : `<span>${h.commit || h.run_id || ''}</span>`}
+          ${d ? `<span style="color:var(--muted)">${d}</span>` : ''}
+          ${h.ended ? `<span style="color:var(--dim)">${new Date(h.ended).toLocaleDateString()}</span>` : ''}
+        </div>`;
+      }).join('')}
+    </div>` : ''}
+  `;
+}
+
+async function load() {
+  try {
+    const r = await fetch(DATA_PATH + '?t=' + Date.now());
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    render(data);
+  } catch (e) {
+    document.getElementById('root').innerHTML = `
+      <div class="error-state">
+        <div style="font-size:14px;margin-bottom:8px">No dashboard data yet</div>
+        <div style="font-size:11px">Data is pushed to this page after each build completes.<br>
+        Run a build to see results here.</div>
+      </div>`;
+  }
+}
+
+load();
+// Refresh every 5 minutes in case a build just finished
+setInterval(load, 300000);
+</script>
+</body>
+</html>
