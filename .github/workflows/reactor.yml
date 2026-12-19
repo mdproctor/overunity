@@ -380,13 +380,6 @@ jobs:
             echo "restored=false" >> "$GITHUB_OUTPUT"
           fi
           rm -rf /tmp/warm-cache-download
-          gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name npm-packages --dir /tmp/npm-download 2>/dev/null || true
-          if [ -f /tmp/npm-download/npm-packages.tar.zst ]; then
-            mkdir -p "$CACHE_PATH/$OVERUNITY_ARTIFACT_GROUP"
-            tar -I zstd -xf /tmp/npm-download/npm-packages.tar.zst -C "$CACHE_PATH/$OVERUNITY_ARTIFACT_GROUP"
-            echo "::notice::Restored npm packages from $CACHE_SOURCE"
-          fi
-          rm -rf /tmp/npm-download
         env:
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Verify and complete dependencies
@@ -1426,11 +1419,6 @@ jobs:
           COUNT=$(find "$ARTIFACT_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')
           echo "artifact_count=$COUNT" >> "$GITHUB_OUTPUT"
           echo "::notice::Artifact count: $COUNT files in cache"
-          mkdir -p /tmp/npm-packages
-          for pkg in casehub-pages-npm casehub-mosaic-npm; do
-            [ -d "$ARTIFACT_PATH/$pkg" ] && cp -r "$ARTIFACT_PATH/$pkg" "/tmp/npm-packages/$pkg" && echo "::notice::Captured $pkg" || true
-          done
-          [ "$(ls /tmp/npm-packages/ 2>/dev/null | wc -l)" -gt 0 ] && tar -I zstd -cf /tmp/npm-packages.tar.zst -C /tmp/npm-packages . || true
       - name: Evaluate snapshot save
         if: always() && inputs.build_mode != 'test'
         id: snapshot-save
@@ -1460,15 +1448,15 @@ jobs:
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
-      - name: Upload npm package artifacts for downstream repos
-        if: always()
+      - name: Re-upload warm cache with pipeline-built artifacts
         continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: npm-packages
-          path: /tmp/npm-packages.tar.zst
-          retention-days: 30
-          if-no-files-found: ignore
+        run: |
+          CACHE_PATH="${OVERUNITY_CACHE_PATH/#\~/$HOME}"
+          [ -d "$CACHE_PATH" ] && tar -I zstd -cf /tmp/warm-cache.tar.zst -C "$CACHE_PATH" . && echo "::notice::Full warm cache: $(du -h /tmp/warm-cache.tar.zst | cut -f1)" || true
+        timeout-minutes: 5
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with: { name: warm-cache, path: /tmp/warm-cache.tar.zst, retention-days: 30, if-no-files-found: ignore, overwrite: true }
       - name: Publish artifacts
         if: steps.result.outputs.build_ok == 'true' && inputs.build_mode != 'test' && needs.read-config.outputs.publish-target != 'none' && needs.read-config.outputs.publish-target != ''
         env:
