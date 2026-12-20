@@ -370,10 +370,17 @@ step_create_repo() {
     if gh repo view "$orch_repo" &>/dev/null 2>&1; then
         ok "GitHub repo $orch_repo already exists"
         out="Repo $orch_repo already exists on GitHub\n"
-    else
+    elif [[ "$(get_val gh_available)" == yes ]]; then
         gh repo create "$orch_repo" --public --description "Multi-repo CI orchestration via overunity"
         ok "Created github.com/$orch_repo"
         out="Created github.com/$orch_repo\n"
+    else
+        warn "gh not available — create the repo manually:"
+        printf '\n    https://github.com/new  →  name: %s\n\n' "$(printf '%s' "$orch_repo" | cut -d/ -f2)"
+        printf '  Press Enter once created...'
+        read -r
+        ok "Repo creation confirmed"
+        out="Repo created manually\n"
     fi
 
     # Init locally
