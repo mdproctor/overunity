@@ -5,7 +5,7 @@
 Run the setup wizard from your project root:
 
 ```bash
-bash scripts/setup.sh
+npx github:mdproctor/overunity setup
 ```
 
 The wizard opens a browser checklist, asks a few questions (build

@@ -11,7 +11,7 @@ self-healing, and push-based monitoring. Zero infrastructure cost.
 ## Quick Start
 
 ```bash
-bash scripts/setup.sh
+npx github:mdproctor/overunity setup
 ```
 
 The wizard opens a browser checklist, asks which features you want
