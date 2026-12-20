@@ -103,6 +103,7 @@ and `[LOC]` markers (emitted by `run-with-progress.sh` for all providers).
 | `maven` | Java | pom.xml | ~/.m2/repository |
 | `gradle` | Java/Kotlin | build.gradle | ~/.gradle/caches |
 | `npm` | TypeScript/JS | package.json | ~/.npm |
+| `pnpm` | TypeScript/JS (pnpm workspaces) | package.json | ~/.local/share/pnpm/store |
 | `rust` | Rust | Cargo.toml | ~/.cargo |
 | `dotnet` | C#/F# | *.csproj / *.sln | ~/.nuget/packages |
 | `custom` | Any | Configurable | Configurable |
