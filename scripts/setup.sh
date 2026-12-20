@@ -798,12 +798,19 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+  packages: read
+  actions: write
+
 jobs:
   build:
     uses: mdproctor/overunity/.github/workflows/reactor.yml@main
-    secrets: inherit
     with:
-      config: overunity.yaml
+      config_path: overunity.yaml
+    secrets:
+      GH_PAT: ${{ secrets.GH_PAT }}
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
 YAML
 )"
 
