@@ -7,7 +7,7 @@ branding:
   color: 'orange'
 
 inputs:
-  config-path:
+  config_path:
     description: 'Path to overunity.yaml configuration file'
     default: 'overunity.yaml'
     required: false
@@ -23,7 +23,7 @@ runs:
         echo ""
         echo "  uses: mdproctor/overunity/.github/workflows/reactor.yml@v1"
         echo "  with:"
-        echo "    config-path: ${{ inputs.config-path }}"
+        echo "    config_path: ${{ inputs.config_path }}"
         echo "  secrets: inherit"
         echo ""
         echo "::notice::See https://github.com/mdproctor/overunity for full documentation."
