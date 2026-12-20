@@ -206,7 +206,7 @@ update_yaml() {
     local nv; nv="$(get_val node_version)"
     [[ -n "$jv" ]] && y="${y}  java-version: '${jv}'"$'\n'
     [[ -n "$nv" ]] && y="${y}  node-version: '${nv}'"$'\n'
-    [[ "$pipeline" == yes ]] && y="${y}"$'\npipeline: pipeline.yaml\n'
+    [[ "$pipeline" == yes ]] && y="${y}"$'\npipeline: docs/pipeline.yaml\n'
 
     if [[ "$dashboard" == cloudflare ]]; then
         local du; du="$(get_val dashboard_url)"
@@ -427,17 +427,28 @@ step_prereqs() {
     mark_active prereqs
     hdr "Prerequisites"
     local out="" missing=0
+    local dashboard; dashboard="$(get_val dashboard)"
+    local storage;   storage="$(get_val storage)"
 
-    for cmd in wrangler turso; do
-        if command -v "$cmd" &>/dev/null; then
-            out="${out}✓ $cmd found\n"
-            ok "$cmd"
+    # wrangler only needed for Cloudflare dashboard or Turso storage worker deployment
+    if [[ "$dashboard" == cloudflare || "$storage" == turso ]]; then
+        if command -v wrangler &>/dev/null; then
+            out="${out}✓ wrangler found\n"; ok "wrangler"
         else
-            out="${out}✗ $cmd not found\n"
-            warn "$cmd not found"
+            out="${out}✗ wrangler not found\n"; warn "wrangler not found (required for $dashboard/$storage)"
             missing=1
         fi
-    done
+    fi
+
+    # turso CLI only needed for Turso storage setup
+    if [[ "$storage" == turso ]]; then
+        if command -v turso &>/dev/null; then
+            out="${out}✓ turso found\n"; ok "turso"
+        else
+            out="${out}✗ turso not found\n"; warn "turso CLI not found (required for Turso storage)"
+            missing=1
+        fi
+    fi
 
     if command -v gh &>/dev/null; then
         out="${out}✓ gh found\n"; ok "gh (will set GitHub secrets automatically)"
@@ -497,14 +508,14 @@ step_gh_login() {
     is_done gh_login && { ok "GitHub: authenticated"; return; }
     mark_active gh_login
     hdr "GitHub login"
-    if gh auth status &>/dev/null 2>&1; then
-        ok "Already authenticated"
+    if gh api user --jq .login &>/dev/null 2>&1; then
+        ok "Already authenticated as $(gh api user --jq .login 2>/dev/null)"
     else
         inf "Follow the prompts to authenticate..."
         gh auth login
         ok "Authenticated"
     fi
-    local out; out="$(gh auth status 2>&1)"
+    local out; out="$(gh auth status 2>&1)" || out="authenticated via GITHUB_TOKEN"
     set_detail gh_login "$out"
     mark_done gh_login
 }
