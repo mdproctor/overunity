@@ -204,8 +204,10 @@ update_yaml() {
     y="${y}  provider: ${provider}"$'\n'
     local jv; jv="$(get_val java_version)"
     local nv; nv="$(get_val node_version)"
+    local ag; ag="$(get_val artifact_group)"
     [[ -n "$jv" ]] && y="${y}  java-version: '${jv}'"$'\n'
     [[ -n "$nv" ]] && y="${y}  node-version: '${nv}'"$'\n'
+    [[ -n "$ag" ]] && y="${y}  artifact-group: ${ag}"$'\n'
     [[ "$pipeline" == yes ]] && y="${y}"$'\npipeline: docs/pipeline.yaml\n'
 
     if [[ "$dashboard" == cloudflare ]]; then
@@ -267,8 +269,11 @@ collect_config() {
 
     local prov; prov="$(get_val provider)"
     case "$prov" in
-      maven|gradle) prompt java_version "Java version" "22" ;;
-      npm)          prompt node_version "Node version" "22" ;;
+      maven|gradle)
+        prompt java_version "Java version" "22"
+        prompt artifact_group "Maven artifact group (e.g. org/kie or io/myorg, blank to skip)" ""
+        ;;
+      npm) prompt node_version "Node version" "22" ;;
     esac
 
     printf '\n  Multi-repo pipeline? (requires pipeline.yaml) [yes/no, default no]: '
