@@ -1,0 +1,31 @@
+{
+  "name": "overunity",
+  "version": "0.1.0",
+  "description": "Multi-repo CI orchestrator for GitHub Actions — parallel pipelines, self-healing builds, live dashboard, zero infrastructure cost.",
+  "keywords": ["ci", "github-actions", "multi-repo", "pipeline", "self-healing"],
+  "author": "Mark Proctor",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mdproctor/overunity.git"
+  },
+  "homepage": "https://github.com/mdproctor/overunity#readme",
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "overunity": "bin/overunity.js"
+  },
+  "files": [
+    "bin/",
+    "scripts/setup.sh",
+    "scripts/setup-server.py",
+    "scripts/verify-storage.sh",
+    "scripts/backends/turso/worker/src/",
+    "scripts/backends/turso/worker/wrangler.toml",
+    "scripts/backends/turso/worker/package.json",
+    "scripts/backends/dashboard/cloudflare/worker/src/",
+    "scripts/backends/dashboard/cloudflare/worker/wrangler.toml",
+    "scripts/backends/dashboard/cloudflare/worker/package.json"
+  ]
+}
