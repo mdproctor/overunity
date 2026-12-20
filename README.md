@@ -10,39 +10,17 @@ self-healing, and push-based monitoring. Zero infrastructure cost.
 
 ## Quick Start
 
-Add two files to your repo:
-
-```yaml
-# .github/workflows/ci.yml
-name: CI
-on: [push, workflow_dispatch]
-
-permissions:
-  contents: write
-  packages: read
-  actions: write
-
-jobs:
-  build:
-    uses: mdproctor/overunity/.github/workflows/reactor.yml@main
-    with:
-      config_path: overunity.yaml
-    secrets: inherit
+```bash
+bash scripts/setup.sh
 ```
 
-```yaml
-# overunity.yaml
-org: myorg
-build:
-  provider: maven         # maven | npm | gradle | rust | dotnet | custom
-  java-version: '22'
-  base-modules: [parent, platform]
-  artifact-group: io/myorg
-pipeline: pipeline.yaml
-```
+The wizard opens a browser checklist, asks which features you want
+(dashboard, storage), handles authentication and Worker deployment,
+then writes `overunity.yaml` and `.github/workflows/ci.yml`. Commit
+and push.
 
-Push. Overunity runs your build: parallel levels, self-healing, resume
-from failure.
+**Manual path:** See [docs/getting-started.md](docs/getting-started.md)
+for the two-file manual setup and per-language examples.
 
 ## Features
 
@@ -68,15 +46,22 @@ across 100+ builds with 65+ regression tests.
 
 ## Documentation
 
-- [Getting Started](docs/getting-started.md) -- setup with examples for 5 languages
-- [Configuration](docs/configuration.md) -- full overunity.yaml reference with OTel conventions
-- [Pipeline Format](docs/pipeline-format.md) -- topology file reference
-- [Providers](docs/providers.md) -- build tool integration
-- [Backends](docs/backends.md) -- dashboard, publish, events, storage, counter, and cache backends
-- [Events](docs/events.md) -- event system, filters, OTel attributes, watch-events.sh
-- [Self-Healing](docs/self-healing.md) -- declarative healing rules and telemetry
-- [Cache Policy](docs/cache-policy.md) -- caching rules across CI, mirror, and local layers
-- [Architecture](docs/architecture.md) -- system design and extension points
+**Guides** — task-oriented, start here:
+- [Getting Started](docs/getting-started.md) — wizard setup and manual path
+- [Add a dashboard](docs/guides/add-dashboard.md) — live CI progress view
+- [Add storage](docs/guides/add-storage.md) — build history and analytics
+- [Multi-repo pipeline](docs/guides/multi-repo.md) — dependency-aware parallel builds
+- [Self-healing](docs/guides/self-healing.md) — how automatic repair works
+
+**Reference** — exhaustive detail:
+- [Configuration](docs/reference/configuration.md) — full overunity.yaml reference
+- [Backends](docs/reference/backends.md) — dashboard, publish, events, storage, cache
+- [Pipeline Format](docs/reference/pipeline-format.md) — topology file schema
+- [Providers](docs/reference/providers.md) — build tool integration
+- [Events](docs/reference/events.md) — event system, filters, OTel attributes
+- [Self-Healing](docs/reference/self-healing.md) — healing rules and telemetry
+- [Cache Policy](docs/reference/cache-policy.md) — caching across CI, mirror, and local layers
+- [Architecture](docs/reference/architecture.md) — system design and extension points
 
 ## License
 
