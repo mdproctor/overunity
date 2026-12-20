@@ -179,9 +179,14 @@ init_plan() {
     fi
 
     local pipeline_mode; pipeline_mode="$(get_val pipeline)"
+    local prov; prov="$(get_val provider)"
     if [[ "$pipeline_mode" == yes ]]; then
         ids="$ids,orchestration_config,create_repo,add_submodules"
         labels="$labels,\"Orchestration repo\",\"Create repo\",\"Add submodules\""
+        if [[ "$prov" == maven || "$prov" == gradle ]]; then
+            ids="$ids,slice_analysis"
+            labels="$labels,\"Slice analysis\""
+        fi
     fi
 
     ids="$ids,write_files"
@@ -719,6 +724,60 @@ step_turso_storage() {
     mark_done deploy_turso
 }
 
+# ── Slice analysis (maven/gradle multi-repo only) ────────────────────────────
+step_slice_analysis() {
+    [[ "$(get_val pipeline)" == yes ]] || return 0
+    local prov; prov="$(get_val provider)"
+    [[ "$prov" == maven || "$prov" == gradle ]] || return 0
+    is_done slice_analysis && { ok "Slice analysis: done"; return; }
+    mark_active slice_analysis
+    hdr "Slice analysis"
+
+    local local_path; local_path="$(get_val local_path)"
+
+    python3 -c "import yaml" 2>/dev/null || {
+        warn "PyYAML not available — skipping slice analysis (pip install pyyaml to enable)"
+        mark_done slice_analysis; return
+    }
+
+    local analysis_out
+    analysis_out="$(cd "$local_path" && OVERUNITY_BUILD_PROVIDER="$prov" python3 "$SCRIPT_DIR/generate-slices.py" --dry-run --pipeline docs/pipeline.yaml --config overunity.yaml 2>&1)" || {
+        warn "Slice analysis failed — keeping default slices: 4"
+        mark_done slice_analysis; return
+    }
+
+    printf '%s\n' "$analysis_out"
+
+    # Extract current slice count from pipeline.yaml
+    local current_slices=4
+    current_slices="$(python3 -c "
+import yaml
+with open('$local_path/docs/pipeline.yaml') as f:
+    p = yaml.safe_load(f)
+for lv in p.get('levels', []):
+    if lv.get('slices'):
+        print(lv['slices'])
+        break
+" 2>/dev/null || echo 4)"
+
+    printf '\n  Adjust slice count? [%s]: ' "$current_slices"
+    local new_slices; read -r new_slices; new_slices="${new_slices:-$current_slices}"
+
+    if [[ "$new_slices" != "$current_slices" ]] && [[ "$new_slices" =~ ^[0-9]+$ ]]; then
+        python3 /tmp/overunity_patch.py "$local_path/docs/pipeline.yaml" \
+            "slices: $current_slices" "slices: $new_slices"
+        ok "Updated to slices: $new_slices"
+        # Show revised analysis
+        cd "$local_path" && OVERUNITY_BUILD_PROVIDER="$prov" python3 "$SCRIPT_DIR/generate-slices.py" \
+            --dry-run --pipeline docs/pipeline.yaml --config overunity.yaml 2>&1 || true
+    else
+        ok "Using slices: $current_slices"
+    fi
+
+    set_detail slice_analysis "$(printf '%b' "$analysis_out")"
+    mark_done slice_analysis
+}
+
 # ── Write output files ───────────────────────────────────────────────────────
 step_write_files() {
     is_done write_files && { ok "Files already written"; return; }
@@ -871,6 +930,8 @@ step_prereqs
 [[ "$(get_val dashboard)" == github-pages || "$(get_val storage)" == turso ]] && step_gh_login
 [[ "$(get_val pipeline)"  == yes          ]] && step_create_repo
 [[ "$(get_val pipeline)"  == yes          ]] && step_add_submodules
+prov_val="$(get_val provider)"
+[[ "$(get_val pipeline)" == yes && ( "$prov_val" == maven || "$prov_val" == gradle ) ]] && step_slice_analysis
 step_write_files
 
 printf '\n\033[1;32m── Done!\033[0m\n\n'
