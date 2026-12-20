@@ -178,6 +178,12 @@ init_plan() {
         labels="$labels,\"GitHub login\""
     fi
 
+    local pipeline_mode; pipeline_mode="$(get_val pipeline)"
+    if [[ "$pipeline_mode" == yes ]]; then
+        ids="$ids,orchestration_config,create_repo,add_submodules"
+        labels="$labels,\"Orchestration repo\",\"Create repo\",\"Add submodules\""
+    fi
+
     ids="$ids,write_files"
     labels="$labels,\"Write files\"]"
 
@@ -307,6 +313,112 @@ collect_github_config() {
     [[ "$dashboard" == cloudflare || "$dashboard" == github-pages || "$storage" == turso ]] || return 0
     prompt github_repo "GitHub repo (org/repo, e.g. acme/myrepo)" ""
     prompt workflow_name "Workflow name" "reactor.yml"
+}
+
+# ── Collect orchestration repo details (multi-repo only) ─────────────────────
+collect_orchestration_config() {
+    [[ "$(get_val pipeline)" == yes ]] || return 0
+    is_done orchestration_config && {
+        ok "Orchestration repo: $(get_val orch_repo) → $(get_val local_path)"
+        return
+    }
+    hdr "Orchestration repo"
+    inf "This is the kie-all style repo that owns the pipeline config and submodules."
+
+    prompt orch_repo "Orchestration repo (org/name, e.g. kie-overunity/kie-all)" ""
+    prompt local_path "Local path for repo" "$HOME/$(get_val orch_repo | cut -d/ -f2)"
+
+    printf '\n  Target repos (one per line, blank line to finish):\n'
+    local stored_repos; stored_repos="$(get_val target_repos)"
+    if [[ -n "$stored_repos" ]]; then
+        printf '  Repos: %s\n' "$stored_repos"
+    else
+        local repos="" line
+        while true; do
+            printf '    > '
+            read -r line
+            [[ -z "$line" ]] && break
+            repos="${repos}${line}"$'\n'
+        done
+        repos="${repos%$'\n'}"
+        [[ -n "$repos" ]] || die "At least one repo is required"
+        set_val target_repos "$repos"
+        ok "Repos: $(printf '%s' "$repos" | tr '\n' ' ')"
+    fi
+
+    local target_org; target_org="$(get_val org)"
+    printf '\n  Repo URLs will use: github.com/%s/<repo>\n' "$target_org"
+    printf '  Press Enter to confirm or type a different base org: '
+    local alt_org; read -r alt_org
+    [[ -n "$alt_org" ]] && set_val repo_base_org "$alt_org" || set_val repo_base_org "$target_org"
+
+    mark_done orchestration_config
+}
+
+# ── Create orchestration repo on GitHub and init locally ─────────────────────
+step_create_repo() {
+    [[ "$(get_val pipeline)" == yes ]] || return 0
+    is_done create_repo && { ok "Orchestration repo: created"; return; }
+    mark_active create_repo
+    hdr "Create orchestration repo"
+
+    local orch_repo; orch_repo="$(get_val orch_repo)"
+    local local_path; local_path="$(get_val local_path)"
+    local out=""
+
+    # Create on GitHub
+    if gh repo view "$orch_repo" &>/dev/null 2>&1; then
+        ok "GitHub repo $orch_repo already exists"
+        out="Repo $orch_repo already exists on GitHub\n"
+    else
+        gh repo create "$orch_repo" --public --description "Multi-repo CI orchestration via overunity"
+        ok "Created github.com/$orch_repo"
+        out="Created github.com/$orch_repo\n"
+    fi
+
+    # Init locally
+    if [[ -d "$local_path/.git" ]]; then
+        ok "Local repo already exists at $local_path"
+        out="${out}Local repo already exists at $local_path\n"
+    else
+        mkdir -p "$local_path"
+        git -C "$local_path" init -q
+        git -C "$local_path" remote add origin "https://github.com/${orch_repo}.git"
+        ok "Initialized local repo at $local_path"
+        out="${out}Initialized $local_path\n"
+    fi
+
+    set_detail create_repo "$(printf '%b' "$out")"
+    mark_done create_repo
+}
+
+# ── Add target repos as git submodules ───────────────────────────────────────
+step_add_submodules() {
+    [[ "$(get_val pipeline)" == yes ]] || return 0
+    is_done add_submodules && { ok "Submodules: added"; return; }
+    mark_active add_submodules
+    hdr "Add submodules"
+
+    local local_path; local_path="$(get_val local_path)"
+    local base_org; base_org="$(get_val repo_base_org)"
+    local target_repos; target_repos="$(get_val target_repos)"
+    local out=""
+
+    while IFS= read -r repo; do
+        [[ -z "$repo" ]] && continue
+        local url="https://github.com/${base_org}/${repo}.git"
+        if [[ -d "$local_path/$repo/.git" ]] || git -C "$local_path" submodule status "$repo" &>/dev/null 2>&1; then
+            ok "Submodule $repo already added"
+            out="${out}Submodule $repo already exists\n"
+        else
+            git -C "$local_path" submodule add "$url" "$repo" 2>&1 | { out="${out}$(cat)\n" || true; }
+            ok "Added submodule: $repo → $url"
+            out="${out}Added submodule $repo\n"
+        fi
+    done <<< "$target_repos"
+
+    set_detail add_submodules "$(printf '%b' "$out")"
+    mark_done add_submodules
 }
 
 # ── Prereqs ──────────────────────────────────────────────────────────────────
@@ -591,30 +703,11 @@ step_write_files() {
     hdr "Writing files"
     local out=""
 
-    # overunity.yaml — rebuild from state to pick up final URLs
+    # Build content first
     update_yaml
     local yaml; yaml="$(get_yaml)"
-
-    if [[ -f overunity.yaml ]]; then
-        warn "overunity.yaml already exists — writing overunity.yaml.new instead"
-        printf '%s\n' "$yaml" > overunity.yaml.new
-        out="${out}Wrote overunity.yaml.new (review and rename)\n"
-        ok "Wrote overunity.yaml.new"
-    else
-        printf '%s\n' "$yaml" > overunity.yaml
-        out="${out}Wrote overunity.yaml\n"
-        ok "Wrote overunity.yaml"
-    fi
-
-    # .github/workflows/ci.yml
-    local ci_file=".github/workflows/ci.yml"
-    if [[ -f "$ci_file" ]]; then
-        warn "$ci_file already exists — skipping"
-        out="${out}$ci_file already exists — skipped\n"
-    else
-        mkdir -p .github/workflows
-        local ci_yaml
-        ci_yaml="$(cat << 'YAML'
+    local ci_yaml
+    ci_yaml="$(cat << 'YAML'
 name: CI
 on:
   push:
@@ -631,17 +724,103 @@ jobs:
       config: overunity.yaml
 YAML
 )"
-        printf '%s\n' "$ci_yaml" > "$ci_file"
-        set_ci_yaml "$ci_yaml"
-        out="${out}Wrote $ci_file\n"
-        ok "Wrote $ci_file"
-    fi
 
     local pipeline; pipeline="$(get_val pipeline)"
+
     if [[ "$pipeline" == yes ]]; then
-        warn "Multi-repo selected — create pipeline.yaml describing your repo topology"
-        inf "See: docs/pipeline-format.md"
-        out="${out}\n⚠ pipeline.yaml needed — see docs/pipeline-format.md\n"
+        # Multi-repo: write everything to the orchestration repo path
+        local write_dir; write_dir="$(get_val local_path)"
+
+        # overunity.yaml
+        local orch_yaml="$write_dir/overunity.yaml"
+        if [[ -f "$orch_yaml" ]]; then
+            warn "overunity.yaml already exists in $write_dir — skipping"
+            out="${out}overunity.yaml already exists — skipped\n"
+        else
+            printf '%s\n' "$yaml" > "$orch_yaml"
+            ok "Wrote overunity.yaml"
+            out="${out}Wrote overunity.yaml\n"
+        fi
+
+        # .github/workflows/ci.yml
+        local orch_ci="$write_dir/.github/workflows/ci.yml"
+        if [[ -f "$orch_ci" ]]; then
+            warn "ci.yml already exists — skipping"
+            out="${out}ci.yml already exists — skipped\n"
+        else
+            mkdir -p "$write_dir/.github/workflows"
+            printf '%s\n' "$ci_yaml" > "$orch_ci"
+            set_ci_yaml "$ci_yaml"
+            ok "Wrote .github/workflows/ci.yml"
+            out="${out}Wrote .github/workflows/ci.yml\n"
+        fi
+
+        # docs/pipeline.yaml
+        local pipeline_file="$write_dir/docs/pipeline.yaml"
+        if [[ -f "$pipeline_file" ]]; then
+            warn "docs/pipeline.yaml already exists — skipping"
+            out="${out}docs/pipeline.yaml already exists — skipped\n"
+        else
+            mkdir -p "$write_dir/docs"
+            local target_repos; target_repos="$(get_val target_repos)"
+            local pl_yaml="levels:"$'\n'
+            local level_repos=""
+            while IFS= read -r repo; do
+                [[ -z "$repo" ]] && continue
+                level_repos="${level_repos}    - ${repo}"$'\n'
+            done <<< "$target_repos"
+            pl_yaml="${pl_yaml}  - id: L0"$'\n'
+            pl_yaml="${pl_yaml}    repos:"$'\n'
+            pl_yaml="${pl_yaml}${level_repos}"
+            pl_yaml="${pl_yaml}    slices: 4"$'\n'
+            printf '%s\n' "$pl_yaml" > "$pipeline_file"
+            ok "Wrote docs/pipeline.yaml"
+            out="${out}Wrote docs/pipeline.yaml\n"
+        fi
+
+        # Commit and push
+        git -C "$write_dir" add -A
+        if git -C "$write_dir" diff --cached --quiet; then
+            ok "Nothing new to commit"
+            out="${out}Nothing new to commit\n"
+        else
+            git -C "$write_dir" commit -q -m "chore: bootstrap orchestration repo via overunity setup"
+            ok "Committed"
+            out="${out}Committed\n"
+        fi
+        if git -C "$write_dir" push -u origin main -q 2>/dev/null; then
+            ok "Pushed to github.com/$(get_val orch_repo)"
+            out="${out}Pushed\n"
+        else
+            warn "Push failed — run: git -C $write_dir push -u origin main"
+            out="${out}Push failed — manual push needed\n"
+        fi
+        inf "Repo live at: https://github.com/$(get_val orch_repo)"
+
+    else
+        # Single-repo: write to cwd
+        if [[ -f overunity.yaml ]]; then
+            warn "overunity.yaml already exists — writing overunity.yaml.new instead"
+            printf '%s\n' "$yaml" > overunity.yaml.new
+            out="${out}Wrote overunity.yaml.new (review and rename)\n"
+            ok "Wrote overunity.yaml.new"
+        else
+            printf '%s\n' "$yaml" > overunity.yaml
+            out="${out}Wrote overunity.yaml\n"
+            ok "Wrote overunity.yaml"
+        fi
+
+        local ci_file=".github/workflows/ci.yml"
+        if [[ -f "$ci_file" ]]; then
+            warn "$ci_file already exists — skipping"
+            out="${out}$ci_file already exists — skipped\n"
+        else
+            mkdir -p .github/workflows
+            printf '%s\n' "$ci_yaml" > "$ci_file"
+            set_ci_yaml "$ci_yaml"
+            out="${out}Wrote $ci_file\n"
+            ok "Wrote $ci_file"
+        fi
     fi
 
     set_detail write_files "$(printf '%b' "$out")"
@@ -656,6 +835,7 @@ start_server
 
 collect_config
 collect_github_config
+collect_orchestration_config
 init_plan
 update_yaml
 
@@ -666,12 +846,19 @@ step_prereqs
 [[ "$(get_val dashboard)" == github-pages ]] && step_ghpages_dashboard
 [[ "$(get_val storage)"   == turso        ]] && step_turso_storage
 [[ "$(get_val dashboard)" == github-pages || "$(get_val storage)" == turso ]] && step_gh_login
+[[ "$(get_val pipeline)"  == yes          ]] && step_create_repo
+[[ "$(get_val pipeline)"  == yes          ]] && step_add_submodules
 step_write_files
 
 printf '\n\033[1;32m── Done!\033[0m\n\n'
 printf 'Next steps:\n'
-printf '  1. Commit overunity.yaml and .github/workflows/ci.yml\n'
-printf '  2. Push — CI triggers automatically\n'
+if [[ "$(get_val pipeline)" == yes ]]; then
+    printf '  1. CI is live — push to %s to trigger a build\n' "$(get_val local_path)"
+    printf '  2. View repo: https://github.com/%s\n' "$(get_val orch_repo)"
+else
+    printf '  1. Commit overunity.yaml and .github/workflows/ci.yml\n'
+    printf '  2. Push — CI triggers automatically\n'
+fi
 [[ "$(get_val storage)" == turso ]] && \
     printf '  3. After first build: bash %s/verify-storage.sh %s\n' \
         "$SCRIPT_DIR" "$(get_val turso_worker_url)"
