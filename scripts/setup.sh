@@ -49,12 +49,15 @@ elif cmd == 'yaml':
     data['yaml_draft'] = sys.argv[3]; save(path, data)
 elif cmd == 'ci_yaml':
     data['ci_yaml'] = sys.argv[3]; save(path, data)
+elif cmd == 'get_yaml':
+    print(data.get('yaml_draft', ''))
 elif cmd == 'plan':
-    # argv[3] = comma-sep step ids, argv[4..] = labels (one per step)
+    # argv[3] = comma-sep step ids, argv[4] = JSON array of labels
+    import json as _json
     ids = sys.argv[3].split(',')
+    labels = _json.loads(sys.argv[4]) if len(sys.argv) > 4 else []
     data['step_order'] = ids
-    data['step_labels'] = dict(zip(ids, sys.argv[4:]))
-    # mark new steps as pending (don't overwrite done/active)
+    data['step_labels'] = dict(zip(ids, labels))
     for sid in ids:
         if sid not in data['steps']:
             data['steps'][sid] = 'pending'
@@ -78,9 +81,10 @@ mark_failed() { python3 /tmp/overunity_state.py failed "$STATE" "$1"; push_updat
 get_val()     { python3 /tmp/overunity_state.py get    "$STATE" "$1"; }
 set_val()     { python3 /tmp/overunity_state.py set    "$STATE" "$1" "$2"; }
 set_detail()  { python3 /tmp/overunity_state.py detail "$STATE" "$1" "$2"; push_update; }
-set_yaml()    { python3 /tmp/overunity_state.py yaml   "$STATE" "$1"; push_update; }
-set_ci_yaml() { python3 /tmp/overunity_state.py ci_yaml "$STATE" "$1"; push_update; }
-write_plan()  { python3 /tmp/overunity_state.py plan   "$STATE" "$@"; push_update; }
+set_yaml()    { python3 /tmp/overunity_state.py yaml     "$STATE" "$1"; push_update; }
+get_yaml()    { python3 /tmp/overunity_state.py get_yaml "$STATE"; }
+set_ci_yaml() { python3 /tmp/overunity_state.py ci_yaml  "$STATE" "$1"; push_update; }
+write_plan()  { python3 /tmp/overunity_state.py plan     "$STATE" "$1" "$2"; push_update; }
 
 # ── Server ───────────────────────────────────────────────────────────────────
 SERVER_PID=""
@@ -154,30 +158,30 @@ init_plan() {
     local storage;   storage="$(get_val storage)"
 
     local ids="config,prereqs"
-    local labels="Configuration,Prerequisites"
+    local labels='["Configuration","Prerequisites"'
 
     if [[ "$dashboard" == cloudflare ]]; then
         ids="$ids,cf_login,create_kv_r2,deploy_dashboard"
-        labels="$labels,Cloudflare login,Create KV + R2 bucket,Deploy dashboard worker"
+        labels="$labels,\"Cloudflare login\",\"Create KV + R2 bucket\",\"Deploy dashboard worker\""
     elif [[ "$dashboard" == github-pages ]]; then
         ids="$ids,ghpages_dashboard"
-        labels="$labels,Configure GitHub Pages dashboard"
+        labels="$labels,\"Configure GitHub Pages dashboard\""
     fi
 
     if [[ "$storage" == turso ]]; then
         ids="$ids,turso_login,create_db,deploy_turso"
-        labels="$labels,Turso login,Create Turso database,Deploy storage worker"
+        labels="$labels,\"Turso login\",\"Create Turso database\",\"Deploy storage worker\""
     fi
 
     if [[ "$dashboard" == github-pages || "$storage" == turso ]]; then
         ids="$ids,gh_login"
-        labels="$labels,GitHub login"
+        labels="$labels,\"GitHub login\""
     fi
 
     ids="$ids,write_files"
-    labels="$labels,Write files"
+    labels="$labels,\"Write files\"]"
 
-    write_plan "$ids" $labels
+    write_plan "$ids" "$labels"
 }
 
 # ── Write live yaml draft (called after config and after each deploy) ─────────
@@ -587,13 +591,9 @@ step_write_files() {
     hdr "Writing files"
     local out=""
 
-    # overunity.yaml
-    local yaml; yaml="$(get_val yaml_draft 2>/dev/null || true)"
-    # rebuild from state to get final values
+    # overunity.yaml — rebuild from state to pick up final URLs
     update_yaml
-    yaml="$(python3 /tmp/overunity_state.py get "$STATE" yaml_draft 2>/dev/null || true)"
-    # yaml_draft is in state vals — read it differently
-    yaml="$(python3 -c "import json,os; d=json.load(open('$STATE')) if os.path.exists('$STATE') else {}; print(d.get('yaml_draft',''))")"
+    local yaml; yaml="$(get_yaml)"
 
     if [[ -f overunity.yaml ]]; then
         warn "overunity.yaml already exists — writing overunity.yaml.new instead"
@@ -672,10 +672,9 @@ printf '\n\033[1;32m── Done!\033[0m\n\n'
 printf 'Next steps:\n'
 printf '  1. Commit overunity.yaml and .github/workflows/ci.yml\n'
 printf '  2. Push — CI triggers automatically\n'
-[[ "$(get_val storage)" == turso ]] && {
-    local tu; tu="$(get_val turso_worker_url)"
-    printf '  3. After first build: bash %s/verify-storage.sh %s\n' "$SCRIPT_DIR" "${tu:-(worker-url)}"
-}
+[[ "$(get_val storage)" == turso ]] && \
+    printf '  3. After first build: bash %s/verify-storage.sh %s\n' \
+        "$SCRIPT_DIR" "$(get_val turso_worker_url)"
 printf '\n'
 printf '  Dashboard: http://localhost:%s (closing when you stop this script)\n\n' "$PORT"
 printf 'Press Ctrl+C to exit.\n'
