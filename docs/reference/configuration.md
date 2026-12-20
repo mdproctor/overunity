@@ -105,8 +105,10 @@ build:
     - parent
     - platform
 
-  # Artifact group path — scopes the artifact cache.
-  # Maven: matches your groupId with dots replaced by slashes (io.myorg → io/myorg)
+  # Artifact group path — required for slice dependency analysis in multi-repo pipelines.
+  # Maven/Gradle: matches your groupId with dots replaced by slashes (io.myorg → io/myorg,
+  #   org.kie → org/kie). Without this, generate-slices.py treats all modules as independent
+  #   (no base, random distribution) — slices will be unbalanced and may fail.
   # npm: used as the registry scope
   # Other providers: used for cache directory naming
   artifact-group: io/myorg
@@ -278,7 +280,7 @@ default project key for cache naming.
 | `java-version` | string | `22` | Java version for maven/gradle providers |
 | `node-version` | string | `22` | Node.js version for npm provider |
 | `base-modules` | list | `[]` | Directories to install before level builds |
-| `artifact-group` | string | `""` | Artifact group path for cache scoping |
+| `artifact-group` | string | `""` | Artifact group path for cache scoping and slice dependency analysis. Maven/Gradle: groupId with slashes (`org.kie` → `org/kie`). **Required** for correct `slices:` analysis — omitting it causes all modules to appear independent. |
 | `cache-path` | string | (provider default) | Override build cache path. Defaults: maven→`~/.m2/repository`, npm→`node_modules`, gradle→`~/.gradle/caches`, rust→`~/.cargo/registry`, dotnet→`~/.nuget/packages` |
 | `extra-cache-path` | string | `""` | Additional directory to cache (e.g. native libraries) |
 | `extra-cache-key` | string | `""` | Cache key prefix for the extra cache path |
@@ -297,6 +299,8 @@ default project key for cache naming.
 **Default:** `pipeline.yaml`
 
 Path to the pipeline topology file, relative to the repo root.
+The setup wizard generates this file at `docs/pipeline.yaml` and sets
+`pipeline: docs/pipeline.yaml` accordingly. Manual setups may use any path.
 See [pipeline-format.md](pipeline-format.md).
 
 ### `runners`

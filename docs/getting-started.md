@@ -2,21 +2,27 @@
 
 ## Guided setup (recommended)
 
-Run the setup wizard from your project root:
+Run the setup wizard from your project root (or any empty directory for a new multi-repo pipeline):
 
 ```bash
 npx github:mdproctor/overunity setup
 ```
 
-The wizard opens a browser checklist, asks a few questions (build
-tool, optional dashboard, optional storage), then handles authentication,
-Worker deployment, and config file generation automatically. When it
-finishes, two files are ready to commit:
+The wizard asks about your build tool, optional dashboard and storage backends, and whether you need a multi-repo pipeline. For a **single repo**, it writes two files ready to commit:
 
-- `overunity.yaml` — your build configuration
-- `.github/workflows/ci.yml` — the CI workflow
+- `overunity.yaml` — build configuration
+- `.github/workflows/ci.yml` — CI workflow
 
-Commit and push. Done.
+For a **multi-repo pipeline**, the wizard also asks for:
+- An orchestration repo name (e.g. `myorg/myproject-all`) — created on GitHub automatically
+- A local path for the repo
+- Target repos to include (one per line)
+- Maven/Gradle artifact group (e.g. `org/kie`) — required for correct slice analysis
+- Cross-org support: target repos and the orchestration repo can be in different orgs
+
+It then creates the GitHub repo, adds target repos as submodules, runs a **slice analysis** to show projected build time reduction and lets you tune the slice count, writes `overunity.yaml`, `docs/pipeline.yaml`, and `.github/workflows/ci.yml`, then commits and pushes. The pipeline is live when setup exits.
+
+**Prerequisites:** `gh` CLI (authenticated) for repo creation. Without `gh`, the wizard walks you through manual repo creation.
 
 ---
 
@@ -71,9 +77,10 @@ build:
 # Multi-repo — with pipeline topology
 org: myorg
 build:
-  provider: npm
-  node-version: '22'
-pipeline: pipeline.yaml
+  provider: maven
+  java-version: '22'
+  artifact-group: io/myorg   # required for slice dependency analysis
+pipeline: docs/pipeline.yaml
 ```
 
 ```yaml
@@ -82,7 +89,7 @@ org: myorg
 build:
   provider: maven
   java-version: '22'
-pipeline: pipeline.yaml
+pipeline: docs/pipeline.yaml
 
 dashboard:
   backend: cloudflare

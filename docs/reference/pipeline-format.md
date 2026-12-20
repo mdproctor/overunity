@@ -34,7 +34,9 @@ stack, repos build sequentially.
 | Property | Type | Required | Default | Description |
 |----------|------|----------|---------|-------------|
 | `id` | string | yes | — | Level identifier (L0, L1, etc.) |
-| `stacks` | list | yes | — | List of stacks (see below) |
+| `stacks` | list | no | — | List of stacks (see below). Omit when using `repos` + `slices`. |
+| `repos` | list | no | — | Single-repo list when using `slices`. Mutually exclusive with multi-repo `stacks`. |
+| `slices` | integer | no | — | Split a single large repo's modules across N parallel runners. See [Module Slices](#module-slices). |
 | `resume` | boolean | no | false | Allow resuming from this level |
 | `timeout` | integer | no | 30 | Build timeout in minutes |
 | `extra-args` | map | no | — | Per-repo extra build args |
@@ -89,6 +91,45 @@ When a repo's build file isn't at the standard path:
   stacks:
     - [drafthouse]
 ```
+
+## Module Slices
+
+For large Maven or Gradle repos with many modules, `slices` splits the
+module build across N parallel runners within the same level. Unlike
+test slices (which run after compilation), module slices split both
+compile and test across runners.
+
+```yaml
+levels:
+  - id: L0
+    repos: [incubator-kie]   # single-repo level
+    slices: 4                # split across 4 parallel runners
+```
+
+`repos:` must contain exactly one repo when `slices:` is set.
+
+**How modules are assigned at build time** (`generate-slices.py`):
+1. Discovers all modules via the build provider
+2. Builds the intra-repo dependency graph using `artifact-group` as the groupId filter
+3. Modules with more than 2 direct intra-repo dependents go into "base" (built first on every runner)
+4. Remaining modules are grouped into connected components and bin-packed into N balanced slices by estimated build time
+
+**`artifact-group` is required.** Without it, all modules appear independent
+(empty dependency graph): base = 0, slices are random. Set it in `overunity.yaml`:
+`artifact-group: org/kie` for `org.kie`, `artifact-group: io/myorg` for `io.myorg`.
+
+**Projected speedup** — wall-clock ≈ base time + longest slice time. For a
+101-module repo with `slices: 4`: ~3 min base + ~16 min/slice ≈ 20 min total
+vs ~90 min serial.
+
+**Dry-run** (preview without CI):
+```bash
+python3 .overunity/scripts/generate-slices.py --dry-run \
+  --pipeline docs/pipeline.yaml --config overunity.yaml
+```
+
+The setup wizard runs this automatically and lets you tune the slice count
+before writing files.
 
 ## Test Slices
 
