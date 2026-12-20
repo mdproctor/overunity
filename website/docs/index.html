@@ -27,14 +27,19 @@
   <nav>
     <ul>
       <li><a href="#getting-started">Getting Started</a></li>
-      <li><a href="#configuration">Configuration Reference</a></li>
-      <li><a href="#pipeline-format">Pipeline Format</a></li>
-      <li><a href="#providers">Build Providers</a></li>
-      <li><a href="#backends">Backends</a></li>
-      <li><a href="#federated-dashboard">Federated Dashboard</a></li>
-      <li><a href="#events">Events</a></li>
-      <li><a href="#self-healing">Self-Healing</a></li>
-      <li><a href="#architecture">Architecture</a></li>
+      <li class="section-label">Guides</li>
+      <li class="nav-child"><a href="#add-dashboard">Add a dashboard</a></li>
+      <li class="nav-child"><a href="#add-storage">Add storage &amp; analytics</a></li>
+      <li class="nav-child"><a href="#multi-repo">Multi-repo pipeline</a></li>
+      <li class="nav-child"><a href="#self-healing-guide">Self-healing</a></li>
+      <li class="section-label">Reference</li>
+      <li class="nav-child"><a href="#configuration">Configuration</a></li>
+      <li class="nav-child"><a href="#pipeline-format">Pipeline format</a></li>
+      <li class="nav-child"><a href="#providers">Build providers</a></li>
+      <li class="nav-child"><a href="#backends">Backends</a></li>
+      <li class="nav-child"><a href="#events">Events</a></li>
+      <li class="nav-child"><a href="#self-healing">Self-healing internals</a></li>
+      <li class="nav-child"><a href="#architecture">Architecture</a></li>
     </ul>
   </nav>
 </aside>
@@ -43,7 +48,15 @@
   <main class="docs-content">
 
     <h1 id="getting-started">Getting Started</h1>
-<p>Overunity gives any GitHub Actions project self-healing builds, live dashboards, health scoring, and PR annotations. It works for a single repo or scales to orchestrate hundreds with dependency-aware parallelism. Runs on free GitHub Actions runners. Zero infrastructure cost.</p>
+<p>Overunity gives any GitHub Actions project self-healing builds, live dashboards, health scoring, and PR annotations. Works for a single repo or hundreds with dependency-aware parallelism. Runs on free GitHub Actions runners. Zero infrastructure cost.</p>
+
+<h2 id="guided-setup">Guided setup (recommended)</h2>
+<p>Run the setup wizard from your project root. It asks a few questions, handles all authentication and deployment, and writes the two config files you need:</p>
+<pre><code>npx github:mdproctor/overunity setup</code></pre>
+<p>The wizard opens a browser checklist showing progress in real time. When it finishes, commit and push the generated <code>overunity.yaml</code> and <code>.github/workflows/ci.yml</code>. Done.</p>
+
+<h2 id="manual-setup">Manual setup</h2>
+<p>Prefer to do it by hand? Two files, then push.</p>
 <h2 id="prerequisites">Prerequisites</h2>
 <ul>
   <li>A GitHub repo with a build tool (Maven, npm, Gradle, Rust/Cargo, .NET, or custom)</li>
@@ -206,9 +219,15 @@ pipeline: pipeline.yaml</code></pre>
       - [auth-service, storage-service]
       - [cli-tool]</code></pre>
 <p>Each repo runs <code>cargo build</code> then <code>cargo test</code>. No <code>artifact-group</code> or <code>base-modules</code> needed — Cargo resolves dependencies via <code>Cargo.toml</code>.</p>
-<h2 id="automated-setup-coming-soon">Automated Setup (coming soon)</h2>
-<pre><code>npx overunity init</code></pre>
-<p>Scans your GitHub org, discovers repos and dependencies, generates all three files, and optionally pushes.</p>
+<h2 id="add-more">Add more features</h2>
+<p>Once your first build is green, add features one at a time. Each is covered in its own guide below.</p>
+<table>
+  <tr><th>I want&hellip;</th><th>Guide</th></tr>
+  <tr><td>A live CI dashboard</td><td><a href="#add-dashboard">Add a dashboard</a></td></tr>
+  <tr><td>Build history and analytics</td><td><a href="#add-storage">Add storage &amp; analytics</a></td></tr>
+  <tr><td>Multiple repos in one pipeline</td><td><a href="#multi-repo">Multi-repo pipeline</a></td></tr>
+  <tr><td>Understand self-healing</td><td><a href="#self-healing-guide">Self-healing</a></td></tr>
+</table>
 <h2 id="per-repo-overrides">Per-Repo Overrides</h2>
 <p>Most repos follow the provider&#x27;s conventions — a Maven project has <code>pom.xml</code> at the root, an npm project has <code>package.json</code>, etc. When a repo breaks convention, override it in <code>pipeline.yaml</code>:</p>
 <pre><code># pipeline.yaml
@@ -337,6 +356,110 @@ jobs:
   <li><a href="#self-healing">Self-Healing</a> — how automatic repair works</li>
   <li><a href="#architecture">Architecture</a> — how the system is built</li>
 </ul>
+
+<h1 id="add-dashboard">Add a live CI dashboard</h1>
+<p>A dashboard shows build progress in real time — per-repo status, phase timing, test counts, and health score. Two backends are available.</p>
+<h2>Option A — Cloudflare Worker (live updates during builds)</h2>
+<p>Updates as each pipeline phase completes (~1s latency). Requires a free Cloudflare account. The setup wizard handles deployment automatically:</p>
+<pre><code>npx github:mdproctor/overunity setup
+# Select "cloudflare" when asked about dashboard</code></pre>
+<p>Or deploy manually and add to <code>overunity.yaml</code>:</p>
+<pre><code>dashboard:
+  backend: cloudflare
+  url: https://your-ci-dashboard.workers.dev
+  token-secret: CI_DASHBOARD_TOKEN</code></pre>
+<p>Add <code>CI_DASHBOARD_TOKEN</code> as a GitHub Actions secret (the write token set during Worker deployment).</p>
+<h2>Option B — GitHub Pages (no external infrastructure)</h2>
+<p>Updates after each build completes. No sign-up required — just a second GitHub repo for the dashboard data.</p>
+<pre><code>dashboard:
+  backend: github-pages
+  repo: yourorg/ci-dashboard    # create this repo first</code></pre>
+<p>Enable Pages on that repo: Settings &rarr; Pages &rarr; Deploy from branch &rarr; <code>gh-pages</code>.</p>
+<h2>Verifying</h2>
+<p>After your next build, the dashboard URL in your config should show build progress. For Cloudflare, check that <code>GET /health</code> returns 200.</p>
+<p>See <a href="#backends">Backends reference</a> for complete configuration options.</p>
+
+<h1 id="add-storage">Add build history and analytics</h1>
+<p>Storage unlocks: build history, DORA metrics (lead time, change failure rate, deployment frequency), flaky test tracking, healing effectiveness trends, and the CI health score.</p>
+<p>Backend: <strong>Turso</strong> serverless SQLite — free tier covers typical CI usage.</p>
+<h2>Setup</h2>
+<p>The setup wizard handles everything — database creation, Worker deployment, and GitHub secret:</p>
+<pre><code>npx github:mdproctor/overunity setup
+# Select "turso" when asked about storage</code></pre>
+<p>Or deploy manually and add to <code>overunity.yaml</code>:</p>
+<pre><code>storage:
+  backend: turso
+  url: https://your-storage-worker.workers.dev
+  token-secret: TURSO_TOKEN
+
+health:
+  window: 7    # days for health score calculation</code></pre>
+<p>Set <code>TURSO_TOKEN</code> as a GitHub Actions secret — it must match the <code>WRITE_TOKEN</code> secret on the Cloudflare Worker.</p>
+<h2>Verifying</h2>
+<p>After your first build following setup:</p>
+<pre><code>bash scripts/verify-storage.sh https://your-storage-worker.workers.dev</code></pre>
+<p>This checks /health, /storage/builds, /storage/dora-metrics, and /storage/heal-stats.</p>
+<p>See <a href="#backends">Backends reference</a> for complete configuration options.</p>
+
+<h1 id="multi-repo">Multi-repo pipeline</h1>
+<p>When your project spans multiple repos, overunity builds them in dependency order — repos with no shared dependencies build in parallel; repos that depend on each other build in sequence.</p>
+<h2>Add a pipeline topology file</h2>
+<p>Create <code>pipeline.yaml</code> at the root of your orchestration repo:</p>
+<pre><code>levels:
+  - id: L0
+    stacks:
+      - [shared-lib]           # builds first — others depend on it
+
+  - id: L1
+    resume: true               # resume from here on failure
+    stacks:
+      - [service-a, service-b] # parallel — both depend on shared-lib
+      - [service-c]            # parallel with the above stack
+
+  - id: L2
+    resume: true
+    stacks:
+      - [app-x, app-y]         # parallel — depend on L1 output</code></pre>
+<p>Point your <code>overunity.yaml</code> at it:</p>
+<pre><code>org: myorg
+build:
+  provider: maven
+  java-version: &#x27;22&#x27;
+  base-modules: [parent]
+  artifact-group: io/myorg
+pipeline: pipeline.yaml</code></pre>
+<h2>How it runs</h2>
+<ol>
+  <li>L0 builds first. Artifacts are uploaded.</li>
+  <li>L1 stacks run in parallel, downloading L0 artifacts.</li>
+  <li>L2 runs after all of L1 succeeds.</li>
+</ol>
+<p>If L1 fails, the next run resumes at L1 — L0 is skipped.</p>
+<p>See <a href="#pipeline-format">Pipeline format reference</a> for the complete <code>pipeline.yaml</code> schema.</p>
+
+<h1 id="self-healing-guide">Self-healing builds</h1>
+<p>Overunity distinguishes code failures from infrastructure failures and handles each differently.</p>
+<ul>
+  <li><strong>Code failure</strong> (compilation error, test failure) &rarr; build fails immediately. A human must fix the code.</li>
+  <li><strong>Infrastructure failure</strong> (corrupt artifact, CDN timeout, network blip, OOM) &rarr; overunity classifies the failure, applies a targeted repair, and retries once.</li>
+</ul>
+<h2>What gets repaired automatically</h2>
+<table>
+  <tr><th>Failure class</th><th>What overunity does</th></tr>
+  <tr><td>Corrupt JAR / ZIP</td><td>Deletes the corrupt artifact, re-downloads</td></tr>
+  <tr><td>CDN resolution failure</td><td>Waits, retries with backoff</td></tr>
+  <tr><td>Corrupt Jandex index</td><td>Deletes index, lets it regenerate</td></tr>
+  <tr><td>Network timeout</td><td>Retries the build step</td></tr>
+  <tr><td>Out of memory</td><td>Adjusts heap flags, retries</td></tr>
+  <tr><td>Disk full</td><td>Cleans workspace, retries</td></tr>
+  <tr><td>Lock contention</td><td>Waits for lock release, retries</td></tr>
+</table>
+<h2>What you see</h2>
+<pre><code>[HEAL] classified: corrupt_jar — deleting and retrying
+[HEAL] repair succeeded — continuing build</code></pre>
+<h2>Resume after failure</h2>
+<p>If a build fails (even after healing), the next push resumes from the failed level — skipping levels that already passed. Up to 2 automatic retries are dispatched before requiring a manual push.</p>
+<p>See <a href="#self-healing">Self-healing internals</a> for detection patterns and telemetry.</p>
 
 <h1 id="configuration">Configuration Reference</h1>
 <p>All configuration lives in <code>overunity.yaml</code> at the root of your repo. The <code>read-config</code> job parses this file and exports values to all subsequent jobs.</p>
