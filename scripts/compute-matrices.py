@@ -156,6 +156,7 @@ def build_matrix(level, repo_name=''):
     build_file_overrides = level.get('build-file', {})
     extra_args = level.get('extra-args', {})
     name_overrides = level.get('names', {})
+    level_provider = level.get('provider', '')
 
     includes = []
     for stack in stacks:
@@ -200,6 +201,8 @@ def build_matrix(level, repo_name=''):
             if stack_bfs:
                 entry['build_file_overrides'] = json.dumps(stack_bfs)
 
+        if level_provider:
+            entry['level_provider'] = level_provider
         includes.append(entry)
 
     return {'include': includes}

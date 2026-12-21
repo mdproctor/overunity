@@ -409,6 +409,18 @@ step_create_repo() {
     mark_done create_repo
 }
 
+# ── Detect build provider from repo root files ───────────────────────────────
+detect_repo_provider() {
+    local dir="$1"
+    if [[ -f "$dir/pnpm-workspace.yaml" ]]; then echo "pnpm"
+    elif [[ -f "$dir/Cargo.toml" ]]; then echo "rust"
+    elif [[ -f "$dir/build.gradle" || -f "$dir/build.gradle.kts" ]]; then echo "gradle"
+    elif [[ -f "$dir/pom.xml" ]]; then echo "maven"
+    elif [[ -f "$dir/package.json" ]]; then echo "npm"
+    else echo ""
+    fi
+}
+
 # ── Add target repos as git submodules ───────────────────────────────────────
 step_add_submodules() {
     [[ "$(get_val pipeline)" == yes ]] || return 0
@@ -431,6 +443,12 @@ step_add_submodules() {
             git -C "$local_path" submodule add "$url" "$repo" 2>&1 | { out="${out}$(cat)\n" || true; }
             ok "Added submodule: $repo → $url"
             out="${out}Added submodule $repo\n"
+        fi
+        # Detect and store provider for this repo
+        local detected; detected="$(detect_repo_provider "$local_path/$repo")"
+        if [[ -n "$detected" ]]; then
+            set_val "repo_provider_$repo" "$detected"
+            inf "  Detected provider for $repo: $detected"
         fi
     done <<< "$target_repos"
 
@@ -852,16 +870,32 @@ YAML
         else
             mkdir -p "$write_dir/docs"
             local target_repos; target_repos="$(get_val target_repos)"
+            local global_prov; global_prov="$(get_val provider)"
             local pl_yaml="levels:"$'\n'
             local level_repos=""
+            local level_provider=""
+            local first_repo=1
             while IFS= read -r repo; do
                 [[ -z "$repo" ]] && continue
+                local rp; rp="$(get_val "repo_provider_$repo")"
+                [[ -z "$rp" ]] && rp="$global_prov"
+                if [[ $first_repo -eq 1 ]]; then
+                    level_provider="${rp:-$global_prov}"
+                    first_repo=0
+                fi
                 level_repos="${level_repos}    - ${repo}"$'\n'
             done <<< "$target_repos"
             pl_yaml="${pl_yaml}  - id: L0"$'\n'
-            pl_yaml="${pl_yaml}    repos:"$'\n'
-            pl_yaml="${pl_yaml}${level_repos}"
-            pl_yaml="${pl_yaml}    slices: 4"$'\n'
+            [[ -n "$level_provider" && "$level_provider" != "$global_prov" ]] && pl_yaml="${pl_yaml}    provider: ${level_provider}"$'\n'
+            # maven/gradle: repos + slices (for slice analysis); others: stacks
+            if [[ "$level_provider" == "maven" || "$level_provider" == "gradle" ]]; then
+                pl_yaml="${pl_yaml}    repos:"$'\n'
+                pl_yaml="${pl_yaml}${level_repos}"
+                pl_yaml="${pl_yaml}    slices: 4"$'\n'
+            else
+                pl_yaml="${pl_yaml}    stacks:"$'\n'
+                pl_yaml="${pl_yaml}      - [$(printf '%s' "$target_repos" | tr '\n' ' ' | sed 's/ $//' | tr ' ' ',')]"$'\n'
+            fi
             printf '%s\n' "$pl_yaml" > "$pipeline_file"
             ok "Wrote docs/pipeline.yaml"
             out="${out}Wrote docs/pipeline.yaml\n"
