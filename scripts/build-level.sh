@@ -70,7 +70,11 @@ TIMING_LEVEL_START=$(date +%s)
 export OVERUNITY_ARTIFACT_GROUP="${ARTIFACT_GROUP:-}"
 export OVERUNITY_CACHE_PATH="$CACHE_PATH"
 export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
-export OVERUNITY_BUILD_FLAGS="$BUILD_FLAGS"
+# Build flags (e.g. -DskipTests) are maven/gradle-specific — clear for other providers
+case "$PROVIDER" in
+  maven|gradle) export OVERUNITY_BUILD_FLAGS="$BUILD_FLAGS" ;;
+  *)            export OVERUNITY_BUILD_FLAGS="" ;;
+esac
 export OVERUNITY_BUILD_EXTRA="$BUILD_ARGS"
 export OVERUNITY_TEST_ONLY="${TEST_ONLY:-false}"
 if [ "$BUILD_FILE_OVERRIDES" != "{}" ] && [ "$(echo $REPOS | wc -w)" -eq 1 ]; then
