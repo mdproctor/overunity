@@ -62,6 +62,8 @@ else
 fi
 BUILD_FILE_OVERRIDES="$OVERUNITY_BUILD_FILE_OVERRIDES"
 if [ -z "$BUILD_FILE_OVERRIDES" ]; then BUILD_FILE_OVERRIDES="{}"; fi
+BUILD_CMD_OVERRIDES="${OVERUNITY_BUILD_CMD_OVERRIDES:-{}}"
+TEST_CMD_OVERRIDES="${OVERUNITY_TEST_CMD_OVERRIDES:-{}}"
 
 # Timing breakdown — capture wall-clock seconds at each lifecycle boundary
 TIMING_LEVEL_START=$(date +%s)
@@ -253,7 +255,20 @@ for repo in $REPOS; do
     BUILD_CMD=$(provider_build_cmd "$repo" "$BF")
   fi
 
-  bash "$SCRIPTS_PATH/run-with-progress.sh" --defer-result "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA $BUILD_EXTRA
+  # Check for per-repo build-cmd override (may contain && so must use bash -c)
+  CUSTOM_CMD=""
+  if [ "$TEST_ONLY" = "true" ]; then
+    CUSTOM_CMD=$(BUILD_CMD_JSON="$TEST_CMD_OVERRIDES" REPO="$repo" python3 -c 'import json,os; d=json.loads(os.environ["BUILD_CMD_JSON"]); print(d.get(os.environ["REPO"],""))' 2>/dev/null || true)
+  else
+    CUSTOM_CMD=$(BUILD_CMD_JSON="$BUILD_CMD_OVERRIDES" REPO="$repo" python3 -c 'import json,os; d=json.loads(os.environ["BUILD_CMD_JSON"]); print(d.get(os.environ["REPO"],""))' 2>/dev/null || true)
+  fi
+
+  if [ -n "$CUSTOM_CMD" ]; then
+    echo "::notice::[$repo] Using build-cmd override"
+    bash "$SCRIPTS_PATH/run-with-progress.sh" --defer-result "$PHASE_NAME" bash -c "$CUSTOM_CMD"
+  else
+    bash "$SCRIPTS_PATH/run-with-progress.sh" --defer-result "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA $BUILD_EXTRA
+  fi
 done
 
 TIMING_BUILD_END=$(date +%s)

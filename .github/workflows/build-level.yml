@@ -282,6 +282,8 @@ jobs:
           CI_DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
           OVERUNITY_ARTIFACT_MAP: /tmp/artifact-map.json
           OVERUNITY_BUILD_FILE_OVERRIDES: ${{ matrix.build_file_overrides || '{}' }}
+          OVERUNITY_BUILD_CMD_OVERRIDES: ${{ matrix.build_cmd_overrides || '{}' }}
+          OVERUNITY_TEST_CMD_OVERRIDES: ${{ matrix.test_cmd_overrides || '{}' }}
           OVERUNITY_FLAKY_DETECTION: ${{ steps.config.outputs.flaky-detection }}
           COREPACK_ENABLE_STRICT: "0"
         run: |

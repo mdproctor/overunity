@@ -42,6 +42,8 @@ stack, repos build sequentially.
 | `extra-args` | map | no | — | Per-repo extra build args |
 | `names` | map | no | — | Display name overrides |
 | `build-file` | map | no | — | Build file path overrides |
+| `build-cmd` | map | no | — | Per-repo custom build command. Overrides the provider's default. Supports `&&` and shell syntax. |
+| `test-cmd` | map | no | — | Per-repo custom test command. Overrides the provider's default. |
 
 ## Stack Types
 
@@ -91,6 +93,23 @@ When a repo's build file isn't at the standard path:
   stacks:
     - [drafthouse]
 ```
+
+## Build Command Overrides
+
+When a repo doesn't follow the provider's standard build script — for example,
+a pnpm workspace that uses a custom bootstrap step instead of `pnpm run build`:
+
+```yaml
+- id: L1
+  provider: pnpm
+  build-cmd:
+    my-tools: "pnpm -C my-tools install --frozen-lockfile && pnpm -C my-tools run --recursive build:prod"
+  stacks:
+    - [my-tools]
+```
+
+The command runs via `bash -c`, so `&&`, environment variables, and other shell
+syntax are supported. `test-cmd` works the same way for the test phase.
 
 ## Module Slices
 
