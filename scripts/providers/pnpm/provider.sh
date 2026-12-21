@@ -19,8 +19,11 @@ provider_build_cmd() {
   local dir; dir="$(_pnpm_workspace_root "$build_file")"
   if _pnpm_has_turbo "$dir"; then
     echo "turbo run build --cwd $dir"
-  else
+  elif python3 -c "import json,sys; p=json.load(open('$dir/package.json')); sys.exit(0 if 'build' in p.get('scripts',{}) else 1)" 2>/dev/null; then
     echo "pnpm -C $dir run build"
+  else
+    # No root build script — run build recursively across all workspace packages
+    echo "pnpm -C $dir run --recursive build"
   fi
 }
 
