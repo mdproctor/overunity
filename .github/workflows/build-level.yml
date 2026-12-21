@@ -151,6 +151,8 @@ jobs:
       - name: Enable Corepack
         if: inputs.build_mode != 'dry' && steps.needs-node.outputs.result == 'true'
         shell: bash
+        env:
+          COREPACK_ENABLE_STRICT: "0"
         run: corepack enable
       - name: Compute npm cache key
         if: inputs.build_mode != 'dry' && steps.needs-node.outputs.result == 'true'
@@ -275,6 +277,7 @@ jobs:
           OVERUNITY_ARTIFACT_MAP: /tmp/artifact-map.json
           OVERUNITY_BUILD_FILE_OVERRIDES: ${{ matrix.build_file_overrides || '{}' }}
           OVERUNITY_FLAKY_DETECTION: ${{ steps.config.outputs.flaky-detection }}
+          COREPACK_ENABLE_STRICT: "0"
         run: |
           bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.effective-provider.outputs.provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ inputs.build_flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --submodule-depth "${{ steps.config.outputs.submodule-depth || '50' }}"
       - name: Upload artifacts
