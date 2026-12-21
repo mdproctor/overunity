@@ -18,9 +18,9 @@ provider_build_cmd() {
   local build_file="${2:-$repo/package.json}"
   local dir; dir="$(_pnpm_workspace_root "$build_file")"
   if _pnpm_has_turbo "$dir"; then
-    echo "cd $dir && turbo run build"
+    echo "turbo run build --cwd $dir"
   else
-    echo "cd $dir && pnpm run build"
+    echo "pnpm -C $dir run build"
   fi
 }
 
@@ -29,9 +29,9 @@ provider_test_cmd() {
   local build_file="${2:-$repo/package.json}"
   local dir; dir="$(_pnpm_workspace_root "$build_file")"
   if _pnpm_has_turbo "$dir"; then
-    echo "cd $dir && turbo run test"
+    echo "turbo run test --cwd $dir"
   else
-    echo "cd $dir && pnpm test"
+    echo "pnpm -C $dir test"
   fi
 }
 
@@ -111,7 +111,7 @@ provider_warm_cache_repo() {
   local repo="$1"
   local build_file="${2:-$repo/package.json}"
   local dir; dir="$(_pnpm_workspace_root "$build_file")"
-  echo "cd $dir && pnpm install --frozen-lockfile"
+  echo "pnpm -C $dir install --frozen-lockfile"
 }
 
 provider_publish_artifacts() {
@@ -258,5 +258,5 @@ provider_rerun_failed_tests_cmd() {
     escaped=$(printf '%s' "$line" | sed 's/[.[\(*+?{|^$)\\]/\\&/g')
     [ -z "$pattern" ] && pattern="$escaped" || pattern="$pattern|$escaped"
   done < "$failed_tests_file"
-  echo "cd $dir && pnpm test -- --testNamePattern \"$pattern\""
+  echo "pnpm -C $dir test -- --testNamePattern \"$pattern\""
 }
