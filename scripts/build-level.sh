@@ -102,6 +102,40 @@ if [ "$BUILD_MODE" != "dry" ] && [ -f .gitmodules ]; then
   fi
 fi
 
+# Run artifact-install: copy L0 Maven artifacts to custom target paths
+# Done AFTER submodule checkout so targets inside submodule dirs are valid
+if [ "$BUILD_MODE" != "dry" ] && [ -f /tmp/overunity-artifact-install.json ]; then
+  python3 - << 'PYEOF'
+import json, os, shutil, sys
+
+config_file = '/tmp/overunity-artifact-install.json'
+try:
+    with open(config_file) as f:
+        installs = json.load(f)
+except Exception as e:
+    print(f'artifact-install: could not read config: {e}')
+    sys.exit(0)
+
+if not installs:
+    sys.exit(0)
+
+m2_base = os.path.expanduser('~/.m2/repository')
+for install in installs:
+    filter_path = install.get('filter', '').strip('/')
+    target = install.get('target', '')
+    if not filter_path or not target:
+        continue
+    src = os.path.join(m2_base, filter_path)
+    if os.path.isdir(src):
+        os.makedirs(target, exist_ok=True)
+        shutil.copytree(src, target, dirs_exist_ok=True)
+        jar_count = sum(1 for _, _, files in os.walk(target) for f in files if f.endswith('.jar'))
+        print(f'artifact-install: {filter_path} -> {target} ({jar_count} jars)')
+    else:
+        print(f'artifact-install: WARNING {src} not found (L0 artifacts not in ~/.m2)')
+PYEOF
+fi
+
 # Verify base module artifacts are in cache (built by prepare job, downloaded by workflow)
 if [ "$BUILD_MODE" != "dry" ] && [ -n "$BASE_MODULES" ]; then
   export OVERUNITY_BASE_MODULES="$BASE_MODULES"
