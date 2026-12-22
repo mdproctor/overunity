@@ -22,10 +22,10 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 NS = '{http://maven.apache.org/POM/4.0.0}'
-MAVEN_GROUP = 'io.casehub'
+MAVEN_GROUP = ''  # Set via --group argument or read from overunity.yaml artifact-group
 SKIP_PARTS = frozenset({
     'target', '.git', '.claude', 'node_modules', '.mvn', 'src',
-    '.casehub-packages', 'worktrees', '.worktrees', 'build', 'dist',
+    'worktrees', '.worktrees', 'build', 'dist',
     '.overunity', '.idea', '.vscode', '.gradle', '.settings', 'out',
     '.project',
 })

@@ -126,7 +126,7 @@ def main():
     parser = argparse.ArgumentParser(description='Detect cross-level dependency violations')
     parser.add_argument('--level', required=True, help='Current level (e.g. L3)')
     parser.add_argument('--repos', required=True, help='Space-separated repo directories')
-    parser.add_argument('--artifact-group', default='io/casehub', help='Artifact group path')
+    parser.add_argument('--artifact-group', default='', help='Artifact group path (e.g. org/myorg)')
     parser.add_argument('--artifact-map', default='', help='Path to artifact-map.json')
     parser.add_argument('--cache-path', default='', help='Build cache path')
     args = parser.parse_args()

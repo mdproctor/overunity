@@ -53,18 +53,6 @@ OFFLINE_PROFILE_TEMPLATE = """\
       <id>overunity-offline</id>
       <repositories>
         <repository>
-          <id>github</id>
-          <url>https://maven.pkg.github.com/casehubio/*</url>
-          <releases><updatePolicy>never</updatePolicy></releases>
-          <snapshots><updatePolicy>never</updatePolicy></snapshots>
-        </repository>
-        <repository>
-          <id>casehub-public</id>
-          <url>https://casehub.org/packages/maven</url>
-          <releases><updatePolicy>never</updatePolicy></releases>
-          <snapshots><updatePolicy>never</updatePolicy></snapshots>
-        </repository>
-        <repository>
           <id>central</id>
           <url>https://repo.maven.apache.org/maven2</url>
           <releases><updatePolicy>never</updatePolicy></releases>
@@ -72,12 +60,6 @@ OFFLINE_PROFILE_TEMPLATE = """\
         </repository>
       </repositories>
       <pluginRepositories>
-        <pluginRepository>
-          <id>github</id>
-          <url>https://maven.pkg.github.com/casehubio/*</url>
-          <releases><updatePolicy>never</updatePolicy></releases>
-          <snapshots><updatePolicy>never</updatePolicy></snapshots>
-        </pluginRepository>
         <pluginRepository>
           <id>central</id>
           <url>https://repo.maven.apache.org/maven2</url>
