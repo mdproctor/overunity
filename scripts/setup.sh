@@ -907,6 +907,15 @@ YAML
             printf '%s\n' "$pl_yaml" > "$pipeline_file"
             ok "Wrote docs/pipeline.yaml"
             out="${out}Wrote docs/pipeline.yaml\n"
+            # Warn about artifact-install when cross-provider dependency detected
+            if [[ -n "$level_provider" && "$level_provider" != "$global_prov" ]] && \
+               [[ "$global_prov" == "maven" || "$global_prov" == "gradle" ]] && \
+               [[ "$level_provider" == "pnpm" || "$level_provider" == "npm" ]]; then
+                warn "Cross-provider dependency detected: ${global_prov} L1 → ${level_provider} L2"
+                inf "  If the ${level_provider} workspace wraps Maven artifacts, uncomment artifact-install"
+                inf "  in docs/pipeline.yaml and set the filter and target path."
+                inf "  See: docs/reference/providers.md#build-flags-for-large-maven-projects"
+            fi
         fi
 
         # Commit and push

@@ -248,6 +248,13 @@ levels:
       - [my-service]
 ```
 
+## Maven flags for large pipelines
+
+For Maven pipelines with 50+ modules or Quarkus projects, see the [Maven provider flags documentation](../reference/providers.md#build-flags-for-large-maven-projects) for guidance on:
+
+- Using `-fn` (fail-never) when integration test modules require external services
+- Avoiding `-DinstallAtEnd=true` with Quarkus (breaks inter-module Quarkus deployment JAR resolution)
+
 ## Full reference
 
 See [../reference/pipeline-format.md](../reference/pipeline-format.md)

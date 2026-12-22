@@ -120,6 +120,30 @@ Features:
 - Self-healing resume: `heal_resume.py` maps `ClassNotFoundException`
   to upstream source repo and resumes from that level
 
+#### Build flags for large Maven projects
+
+**Use `-fn` for projects with infrastructure-dependent integration tests:**
+
+Large Maven reactors (100+ modules) often include integration test modules that require external services (PostgreSQL, Kafka, Infinispan) unavailable on standard CI runners. These modules will always fail in CI. Use `-fn` (fail-never) so Maven builds all compilable modules and exits 0 — core production artifacts still reach `~/.m2/repository` for downstream pipeline levels.
+
+```yaml
+build:
+  provider: maven
+  java-version: '21'
+  artifact-group: org/myorg
+  flags: "-Dmaven.test.skip=true -DskipITs=true -Denforcer.skip=true -fn"
+```
+
+- `-Dmaven.test.skip=true` — skips test source compilation (more aggressive than `-DskipTests` which only skips execution)
+- `-DskipITs=true` — explicitly skips Maven Failsafe integration tests
+- `-fn` — fail-never: continue past module failures, exit 0 so the pipeline level succeeds and artifacts upload
+
+**Anti-pattern: `-DinstallAtEnd=true` with Quarkus projects:**
+
+`-DinstallAtEnd=true` defers installing each module to `~/.m2/repository` until the entire reactor build completes. In Quarkus projects, downstream modules need Quarkus deployment JARs from upstream modules mid-build. Without immediate install, Maven tries to resolve them from external repos, hits stale negative cache entries (`.lastUpdated` files), and fails.
+
+Do not use `-DinstallAtEnd=true` in overunity build flags for Quarkus-based projects. Maven's default (install immediately after each module) is correct.
+
 ### npm
 
 **Status:** Working implementation
