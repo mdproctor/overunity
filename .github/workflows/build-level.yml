@@ -233,12 +233,14 @@ jobs:
       - name: Merge artifacts into cache
         if: inputs.build_mode != 'dry'
         run: |
-          ARTIFACT_PATH="${{ steps.config.outputs.cache-path }}/${{ steps.config.outputs.artifact-group }}"
-          ARTIFACT_PATH="${ARTIFACT_PATH/#\~/$HOME}"
-          mkdir -p "$ARTIFACT_PATH"
+          # m2-* artifacts are always Maven JARs — always install to ~/.m2/repository
+          # regardless of the current level's provider (pnpm, npm, rust etc. need them too
+          # when they depend on Maven output from a previous level)
+          M2_PATH="$HOME/.m2/repository/${{ steps.config.outputs.artifact-group }}"
+          mkdir -p "$M2_PATH"
           for dir in /tmp/m2-artifacts/m2-*/; do
             [ -d "$dir" ] || continue
-            cp -r "$dir"* "$ARTIFACT_PATH/" 2>/dev/null || true
+            cp -r "$dir"* "$M2_PATH/" 2>/dev/null || true
           done
           rm -rf /tmp/m2-artifacts
       - name: Configure Maven settings
