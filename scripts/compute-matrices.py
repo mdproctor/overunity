@@ -459,7 +459,7 @@ def main():
 
             matrices[key] = matrix
 
-        timeouts[key] = level.get('timeout', 30)
+        timeouts[key] = level.get('timeout', 60)
 
     if args.build_mode == 'test':
         sliced_repos = set()
