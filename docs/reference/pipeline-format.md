@@ -37,13 +37,15 @@ stack, repos build sequentially.
 | `stacks` | list | no | — | List of stacks (see below). Omit when using `repos` + `slices`. |
 | `repos` | list | no | — | Single-repo list when using `slices`. Mutually exclusive with multi-repo `stacks`. |
 | `slices` | integer | no | — | Split a single large repo's modules across N parallel runners. See [Module Slices](#module-slices). |
+| `provider` | string | no | global | Override the build provider for this level only (e.g. `pnpm` when global is `maven`). Enables mixed-provider pipelines. |
+| `depends-on` | list | no | previous level | Explicit level dependencies (e.g. `[L0]`). Used when levels are non-sequential or to skip intermediate levels. |
 | `resume` | boolean | no | false | Allow resuming from this level |
 | `timeout` | integer | no | 30 | Build timeout in minutes |
 | `extra-args` | map | no | — | Per-repo extra build args |
 | `names` | map | no | — | Display name overrides |
 | `build-file` | map | no | — | Build file path overrides |
-| `build-cmd` | map | no | — | Per-repo custom build command. Overrides the provider's default. Supports `&&` and shell syntax. |
-| `test-cmd` | map | no | — | Per-repo custom test command. Overrides the provider's default. |
+| `build-cmd` | map | no | — | Per-repo custom build command. Overrides the provider's default. Runs via `bash -c` so `&&` and shell syntax work. |
+| `test-cmd` | map | no | — | Per-repo custom test command. Overrides the provider's default. Same `bash -c` execution. |
 | `artifact-install` | list | no | — | Copy L0 Maven artifacts from `~/.m2/repository` to custom target paths before the build runs. Each entry has `filter` (path under `~/.m2/repository`) and `target` (destination path). |
 
 ## Stack Types
@@ -232,6 +234,10 @@ matrix JSON for each level. Each stack becomes a matrix entry with:
 - `repos` — space-separated repo directories
 - `extra_args` — extra build args (if any)
 - `build_file_overrides` — build file path overrides (if any)
+- `level_provider` — per-level provider (from `provider:` field, absent if using global)
+- `build_cmd_overrides` — JSON dict of per-repo build commands (from `build-cmd:`)
+- `test_cmd_overrides` — JSON dict of per-repo test commands (from `test-cmd:`)
+- `artifact_install` — JSON array of `{filter, target}` entries (from `artifact-install:`)
 - `test_only` — true for test slice entries
 - `skip_tests` — true for compile-only entries (when test slices active)
 

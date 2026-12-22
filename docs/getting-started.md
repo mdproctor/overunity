@@ -49,7 +49,9 @@ jobs:
     uses: mdproctor/overunity/.github/workflows/reactor.yml@main
     with:
       config_path: overunity.yaml
-    secrets: inherit
+    secrets:
+      GH_PAT: ${{ secrets.GH_PAT }}
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
 ```
 
 ### 2. Config file
@@ -59,7 +61,7 @@ The minimum is two lines:
 ```yaml
 # overunity.yaml
 build:
-  provider: maven   # maven | npm | gradle | rust | dotnet | custom
+  provider: maven   # maven | npm | pnpm | gradle | rust | dotnet | custom
 ```
 
 That gets you self-healing builds, auto-repair, and resume from failure.

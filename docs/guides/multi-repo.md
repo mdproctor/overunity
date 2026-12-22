@@ -66,11 +66,46 @@ levels:
 ```yaml
 org: myorg
 build:
-  provider: maven
+  provider: maven         # global provider — applies to all levels unless overridden
   java-version: '22'
   base-modules: [parent]
   artifact-group: io/myorg   # required for slice dependency analysis
 pipeline: docs/pipeline.yaml
+```
+
+**Mixed-provider pipelines** — when levels use different build tools, set the
+global provider to the most common one and override per level:
+
+```yaml
+# overunity.yaml — global is maven (for L0)
+org: kie-overunity
+build:
+  provider: maven
+  java-version: '21'
+  artifact-group: org/kie
+  node-version: '24'      # also install Node (used by L1)
+pipeline: docs/pipeline.yaml
+```
+
+```yaml
+# docs/pipeline.yaml — L0 maven, L1 pnpm
+levels:
+  - id: L0
+    repos: [incubator-kie]
+    slices: 4
+
+  - id: L1
+    depends-on: [L0]
+    provider: pnpm           # overrides maven for this level
+    artifact-install:        # copy L0 Maven artifacts where L1 tools expect them
+      - filter: "org/kie"
+        target: "incubator-kie-tools/packages/drools-and-kogito/dist/1st-party-m2/repository"
+      - filter: "org/drools"
+        target: "incubator-kie-tools/packages/drools-and-kogito/dist/1st-party-m2/repository"
+    build-cmd:
+      incubator-kie-tools: "bash scripts/build-kie-tools.sh"
+    stacks:
+      - [incubator-kie-tools]
 ```
 
 ### 5. Add CI workflow
@@ -78,7 +113,15 @@ pipeline: docs/pipeline.yaml
 ```yaml
 # .github/workflows/ci.yml
 name: CI
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      resume_from:
+        description: 'Resume from level (e.g. L1)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -88,8 +131,17 @@ permissions:
 jobs:
   build:
     uses: mdproctor/overunity/.github/workflows/reactor.yml@main
-    secrets: inherit
+    with:
+      config_path: overunity.yaml
+      resume_from: ${{ inputs.resume_from || '' }}
+    secrets:
+      GH_PAT: ${{ secrets.GH_PAT }}
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
 ```
+
+> **Cross-org note:** `secrets: inherit` only works when the calling workflow and
+> `reactor.yml` are in the same org. For cross-org setups (e.g. `kie-overunity/kie-all`
+> calling `mdproctor/overunity`), pass secrets explicitly as shown above.
 
 ## Intra-repo module parallelism (slices)
 

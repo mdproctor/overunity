@@ -21,7 +21,7 @@ Everything else is optional — add it when you need it.
 
 | Feature | What to add |
 |---------|-------------|
-| Multi-repo pipeline | `pipeline: pipeline.yaml` + a `pipeline.yaml` file |
+| Multi-repo pipeline | `pipeline: docs/pipeline.yaml   # convention: pipeline lives under docs/` + a `pipeline.yaml` file |
 | Live dashboard | `dashboard:` section with `backend`, `url`, `token-secret` |
 | Build history & analytics | `storage:` section with `backend: turso` |
 | Event notifications | `events:` section with backend and subscribers |
@@ -49,7 +49,7 @@ build:
   java-version: '22'
   base-modules: [parent]
   artifact-group: io/myorg
-pipeline: pipeline.yaml
+pipeline: docs/pipeline.yaml   # convention: pipeline lives under docs/
 ```
 
 **With dashboard and storage:**
@@ -61,7 +61,7 @@ build:
   java-version: '22'
   base-modules: [parent]
   artifact-group: io/myorg
-pipeline: pipeline.yaml
+pipeline: docs/pipeline.yaml   # convention: pipeline lives under docs/
 
 dashboard:
   backend: cloudflare
@@ -92,7 +92,8 @@ org: myorg
 # Build tool configuration
 build:
   # Build provider — determines how repos are compiled and tested
-  # Options: maven | npm | gradle | rust | dotnet | custom
+  # Options: maven | npm | pnpm | gradle | rust | dotnet | custom
+  # Individual levels can override this via pipeline.yaml `provider:` field.
   provider: maven
 
   # Toolchain versions (provider-specific)
@@ -145,7 +146,7 @@ build:
     - org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar
 
 # Path to the pipeline topology file (relative to repo root)
-pipeline: pipeline.yaml
+pipeline: docs/pipeline.yaml   # convention: pipeline lives under docs/
 
 # Topology identity — required for multi-topology dashboards.
 # DNS label format: [a-z0-9-], 1-63 characters, no leading/trailing hyphen.

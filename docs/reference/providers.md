@@ -138,6 +138,41 @@ Features:
 - Lock file-based cache keys (`package-lock.json`, `yarn.lock`)
 - Base module installation via `npm install --prefix`
 
+### pnpm
+
+**Status:** Working implementation
+**Build file:** `package.json` (workspace root)
+**Cache:** `~/.local/share/pnpm/store`
+
+```yaml
+build:
+  provider: pnpm
+  node-version: '24'
+```
+
+Features:
+- **turbo detection** — if `turbo.json` exists at the workspace root, uses `turbo run build --cwd $dir` and `turbo run test --cwd $dir`; otherwise falls back to `pnpm -C $dir run build`
+- **Workspace package discovery** — reads `pnpm-workspace.yaml` globs; falls back to `workspaces` field in `package.json`
+- **Dependency graph** — builds intra-workspace dependency graph from `package.json` dependencies (including `devDependencies` and `peerDependencies`) for slice analysis
+- **Recursive fallback** — when workspace root has no `build` script, uses `pnpm -C dir run --recursive build`
+- **pnpm version** — installed via `npm install -g pnpm --foreground-scripts` (not corepack, which enforces strict version and blocks self-management); installed before submodules are checked out using the provider rather than relying on `packageManager` field detection
+- Uses `pnpm -C dir` and `turbo --cwd dir` flags (never `cd dir && cmd`) to avoid shell word-splitting when the command is passed as a string
+
+```yaml
+# Mixed-provider pipeline: Maven L0, pnpm L1
+levels:
+  - id: L0
+    repos: [incubator-kie]
+    slices: 4
+
+  - id: L1
+    provider: pnpm           # overrides global build.provider for this level
+    build-cmd:
+      my-tools: "bash scripts/build-my-tools.sh"
+    stacks:
+      - [my-tools]
+```
+
 ### gradle
 
 **Status:** Working implementation
