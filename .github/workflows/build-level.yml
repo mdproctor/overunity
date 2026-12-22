@@ -269,29 +269,8 @@ jobs:
             ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
           python3 .overunity/scripts/configure-maven-settings.py $ARGS --offline
-          # Add GitHub Packages auth if GH_PAT is provided.
-          # Many projects host Maven dependencies on GitHub Packages (pkg.github.com)
-          # which requires a token even for public packages in some orgs.
           if [ -n "$GH_PAT" ]; then
-            python3 - "$SETTINGS" "$GITHUB_ACTOR" "$GH_PAT" << 'PYEOF'
-import sys
-from xml.etree import ElementTree as ET
-
-settings_path, actor, token = sys.argv[1], sys.argv[2], sys.argv[3]
-ET.register_namespace('', '')
-tree = ET.parse(settings_path)
-root = tree.getroot()
-servers = root.find('servers')
-if servers is None:
-    servers = ET.SubElement(root, 'servers')
-# Add github server for GitHub Packages auth
-server = ET.SubElement(servers, 'server')
-ET.SubElement(server, 'id').text = 'github'
-ET.SubElement(server, 'username').text = actor
-ET.SubElement(server, 'password').text = token
-tree.write(settings_path, xml_declaration=True, encoding='UTF-8')
-print(f'  Maven: added github server auth for GitHub Packages (actor={actor})')
-PYEOF
+            python3 .overunity/scripts/add-github-maven-auth.py "$SETTINGS" "$GITHUB_ACTOR" "$GH_PAT"
           fi
         env:
           MAVEN_MIRROR_URL: ${{ steps.config.outputs.maven-mirror }}
