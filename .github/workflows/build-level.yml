@@ -156,7 +156,7 @@ jobs:
             # Install pnpm directly (not via corepack) so pnpm can self-manage its version
             # from the project's packageManager field. Corepack strict mode prevents version
             # switching, but direct npm install allows pnpm to auto-switch.
-            npm install -g pnpm
+            npm install -g pnpm --foreground-scripts
           else
             corepack enable
           fi
