@@ -670,6 +670,14 @@ jobs:
           CONFIG="${{ needs.read-config.outputs.test-timing }}"
           EFFECTIVE="${INPUT:-$CONFIG}"
           echo "effective=${EFFECTIVE:-skip}" >> "$GITHUB_OUTPUT"
+      - name: Validate pipeline structure
+        run: |
+          pip install --user pyyaml 2>&1 | grep -v "already satisfied" || true
+          python3 .overunity/scripts/check-pipeline-consistency.py \
+            --pipeline "${{ needs.read-config.outputs.pipeline-path }}" \
+            --config overunity.yaml \
+            --fail-on-error
+        continue-on-error: true
       - name: Compute matrices from pipeline.yaml
         id: matrices
         run: |
@@ -798,7 +806,12 @@ jobs:
         continue-on-error: true
 
       - name: Validate pipeline consistency
-        run: python3 .overunity/scripts/check-pipeline-consistency.py --pipeline "${{ needs.read-config.outputs.pipeline-path }}" || echo "::warning::Pipeline consistency check found issues"
+        run: |
+          pip install --user pyyaml 2>&1 | grep -v "already satisfied" || true
+          python3 .overunity/scripts/check-pipeline-consistency.py \
+            --pipeline "${{ needs.read-config.outputs.pipeline-path }}" \
+            --config overunity.yaml \
+            --fail-on-error
         continue-on-error: true
 
       - name: Record SHA manifest

@@ -885,7 +885,8 @@ YAML
                 fi
                 level_repos="${level_repos}    - ${repo}"$'\n'
             done <<< "$target_repos"
-            pl_yaml="${pl_yaml}  - id: L0"$'\n'
+            # User pipeline levels start from L1 (L0 is reserved for base modules in prepare job)
+            pl_yaml="${pl_yaml}  - id: L1"$'\n'
             [[ -n "$level_provider" && "$level_provider" != "$global_prov" ]] && pl_yaml="${pl_yaml}    provider: ${level_provider}"$'\n'
             # maven/gradle: repos + slices (for slice analysis); others: stacks
             if [[ "$level_provider" == "maven" || "$level_provider" == "gradle" ]]; then
@@ -895,6 +896,13 @@ YAML
             else
                 pl_yaml="${pl_yaml}    stacks:"$'\n'
                 pl_yaml="${pl_yaml}      - [$(printf '%s' "$target_repos" | tr '\n' ' ' | sed 's/ $//' | tr ' ' ',')]"$'\n'
+                # If non-maven level follows a maven level, hint at artifact-install
+                if [[ "$global_prov" == "maven" || "$global_prov" == "gradle" ]]; then
+                    pl_yaml="${pl_yaml}    # artifact-install: Configure if this level needs Maven artifacts from L1"$'\n'
+                    pl_yaml="${pl_yaml}    # artifact-install:"$'\n'
+                    pl_yaml="${pl_yaml}    #   - filter: \"$(get_val artifact_group | tr '/' '.')\""$'\n'
+                    pl_yaml="${pl_yaml}    #     target: \"my-pnpm-repo/path/to/local-m2\""$'\n'
+                fi
             fi
             printf '%s\n' "$pl_yaml" > "$pipeline_file"
             ok "Wrote docs/pipeline.yaml"

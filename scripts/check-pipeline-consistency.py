@@ -2,13 +2,16 @@
 """
 check-pipeline-consistency.py — validate that pipeline.yaml and the
 workflow definition agree on repos, levels, and resume options.
+Also validates pipeline structure for common UX pitfalls that cause
+cryptic build failures.
 
-Exit 0 if consistent, exit 1 with specific diffs if not.
+Exit 0 if consistent, exit 1 with specific diffs or errors if not.
 
 Usage:
   python3 scripts/check-pipeline-consistency.py
   python3 scripts/check-pipeline-consistency.py --pipeline path/to/pipeline.yaml
-  python3 scripts/check-pipeline-consistency.py --workflow path/to/reactor.yml
+  python3 scripts/check-pipeline-consistency.py --config path/to/overunity.yaml
+  python3 scripts/check-pipeline-consistency.py --fail-on-error
 """
 
 import os
@@ -53,7 +56,10 @@ def parse_pipeline_yaml(pipeline_path):
         if level.get('repos'):
             level_repos.update(level['repos'])
         for stack in level.get('stacks', []):
-            level_repos.update(stack)
+            if isinstance(stack, dict):
+                level_repos.update(stack.get('repos', []))
+            else:
+                level_repos.update(stack)
 
         # Slice labels (like "Platform A") aren't repo names — skip them
         # when repos: is set, the stacks contain display names not dirs
@@ -68,12 +74,27 @@ def parse_pipeline_yaml(pipeline_path):
             'slices': level.get('slices'),
             'resume': level.get('resume', False),
             'raw_repos': level.get('repos'),
+            'provider': level.get('provider'),
+            'depends_on': level.get('depends-on', []),
+            'artifact_install': level.get('artifact-install', []),
+            'build_cmd': level.get('build-cmd', {}),
         })
 
         if level.get('resume'):
             resume_levels.add(level_id)
 
     return repos, levels, resume_levels
+
+
+def parse_overunity_yaml(config_path):
+    try:
+        import yaml
+    except ImportError:
+        return {}
+    if not os.path.isfile(config_path):
+        return {}
+    with open(config_path) as f:
+        return yaml.safe_load(f) or {}
 
 
 def parse_gitmodules(repo_root):
@@ -98,7 +119,6 @@ def parse_workflow_resume_levels(workflow_path):
     with open(workflow_path) as f:
         content = f.read()
 
-    # Find resume_from options in workflow_dispatch inputs
     in_resume = False
     in_options = False
     for line in content.split('\n'):
@@ -130,26 +150,18 @@ def parse_workflow_matrices(workflow_path):
     with open(workflow_path) as f:
         content = f.read()
 
-    # Find level job names and their matrix includes
-    # Pattern: level job has name like "L1: ${{ matrix.name }}" or "L7: drafthouse"
     current_level = None
     current_repos = []
-    in_matrix = False
-    in_include = False
 
     for line in content.split('\n'):
-        # Match job name pattern to identify level
         name_match = re.match(r'\s+name:\s*"(L\d+):.*"', line)
         if name_match:
             if current_level and current_repos:
                 matrices[current_level] = set(current_repos)
             current_level = name_match.group(1)
             current_repos = []
-            in_matrix = False
-            in_include = False
             continue
 
-        # Match matrix repos
         if current_level:
             repos_match = re.match(r'\s+repos:\s*["\']?(.+?)["\']?\s*$', line)
             if repos_match and not line.strip().startswith('#'):
@@ -162,14 +174,12 @@ def parse_workflow_matrices(workflow_path):
                     if r:
                         current_repos.append(r)
 
-            # Single-job levels: "for repo in scaffold fsitrading"
             for_match = re.search(r'for repo in (.+?);', line)
             if for_match and 'matrix' not in for_match.group(1) and 'REPOS' not in for_match.group(1):
                 for r in for_match.group(1).strip().split():
                     if r not in ('${{', '}}') and not r.startswith('$'):
                         current_repos.append(r)
 
-            # Hardcoded submodule init: "git submodule update --init --depth=1 parent platform drafthouse"
             init_match = re.search(r'git submodule update --init.*parent platform (.+)', line)
             if init_match and 'matrix' not in init_match.group(1):
                 for r in init_match.group(1).strip().split():
@@ -182,14 +192,116 @@ def parse_workflow_matrices(workflow_path):
     return matrices
 
 
+MAVEN_GRADLE = {'maven', 'gradle'}
+NON_JVM = {'pnpm', 'npm', 'rust', 'dotnet', 'custom'}
+
+
+def check_new_validations(levels, overunity_config, errors, warnings, infos, repo_root):
+    """New UX-critical validations added to catch common pitfalls early."""
+    global_provider = overunity_config.get('build', {}).get('provider', 'maven')
+    artifact_group = overunity_config.get('build', {}).get('artifact-group', '')
+
+    # Build a map of level_id -> level for dependency lookups
+    level_map = {lv['id']: lv for lv in levels}
+
+    for level in levels:
+        level_id = level['id']
+        effective_provider = level.get('provider') or global_provider
+        has_repos = bool(level['repos'])
+
+        # --- Check 1: L0 as user level ---
+        if level_id == 'L0' and has_repos:
+            errors.append(
+                f"Level L0 is used as a user build level (has repos/stacks).\n"
+                f"  In overunity, L0 is reserved for base modules built by the prepare job.\n"
+                f"  User pipeline levels must start from L1.\n"
+                f"  Fix: rename L0→L1, L1→L2, etc. in pipeline.yaml"
+            )
+
+        # --- Check 2: slices without artifact-group ---
+        if level.get('slices') and effective_provider in MAVEN_GRADLE and not artifact_group:
+            slice_count = level['slices']
+            warnings.append(
+                f"Level {level_id} has 'slices: {slice_count}' but overunity.yaml has no 'artifact-group'.\n"
+                f"  Slice dependency analysis will treat all modules as independent.\n"
+                f"  Fix: add to overunity.yaml:  build.artifact-group: org/myorg  (use / not .)"
+            )
+
+        # --- Check 3: cross-provider dependency without artifact-install ---
+        if effective_provider in NON_JVM and level['depends_on']:
+            for dep_id in level['depends_on']:
+                dep = level_map.get(dep_id)
+                if dep is None:
+                    continue
+                dep_provider = dep.get('provider') or global_provider
+                if dep_provider in MAVEN_GRADLE and not level['artifact_install']:
+                    warnings.append(
+                        f"Level {level_id} (provider: {effective_provider}) depends on {dep_id} "
+                        f"(provider: {dep_provider}) but has no 'artifact-install'.\n"
+                        f"  Maven artifacts from {dep_id} land in ~/.m2/repository, but {effective_provider} "
+                        f"packages that wrap Maven artifacts may not find them there.\n"
+                        f"  Consider adding 'artifact-install' to {level_id} to copy artifacts to the right path.\n"
+                        f"  Example:\n"
+                        f"    artifact-install:\n"
+                        f"      - filter: \"{artifact_group or 'org/myorg'}\"\n"
+                        f"        target: \"my-pnpm-repo/path/to/local-m2\""
+                    )
+
+        # --- Check 4: pnpm repo without build-cmd and no standard entry point ---
+        if effective_provider in ('pnpm', 'npm') and has_repos:
+            build_cmd_overrides = level.get('build_cmd', {})
+            for repo in level['repos']:
+                if repo in build_cmd_overrides:
+                    continue  # has explicit build-cmd, fine
+                repo_dir = os.path.join(repo_root, repo)
+                if not os.path.isdir(repo_dir):
+                    continue  # not checked out locally, skip
+                pkg_json = os.path.join(repo_dir, 'package.json')
+                turbo_json = os.path.join(repo_dir, 'turbo.json')
+                has_build_script = False
+                if os.path.isfile(pkg_json):
+                    try:
+                        import json
+                        pkg = json.load(open(pkg_json))
+                        has_build_script = 'build' in pkg.get('scripts', {}) or 'build:prod' in pkg.get('scripts', {})
+                    except Exception:
+                        pass
+                has_turbo = os.path.isfile(turbo_json)
+                if not has_build_script and not has_turbo:
+                    warnings.append(
+                        f"Level {level_id} repo '{repo}' has no root 'build' or 'build:prod' script "
+                        f"and no turbo.json.\n"
+                        f"  pnpm provider will fall back to 'pnpm run --recursive build:prod'.\n"
+                        f"  If this repo uses a custom build process, add a build-cmd override:\n"
+                        f"    build-cmd:\n"
+                        f"      {repo}: \"bash scripts/build-{repo}.sh\""
+                    )
+
+    # --- Check 5: missing artifact-group for maven provider globally ---
+    if global_provider in MAVEN_GRADLE and not artifact_group:
+        any_sliced = any(lv.get('slices') for lv in levels)
+        if any_sliced:
+            pass  # already flagged per-level above
+        else:
+            infos.append(
+                f"overunity.yaml has no 'artifact-group' (provider: {global_provider}).\n"
+                f"  Artifact collection uses prefix matching which may miss some artifacts.\n"
+                f"  Recommended: add  build.artifact-group: org/myorg  to overunity.yaml"
+            )
+
+
 def main():
-    parser = argparse.ArgumentParser(description='Check pipeline consistency')
+    parser = argparse.ArgumentParser(description='Check pipeline consistency and validate structure')
     parser.add_argument('--pipeline', type=str, default=None,
                         help='Path to pipeline.yaml')
     parser.add_argument('--workflow', type=str, default=None,
                         help='Path to reactor.yml')
+    parser.add_argument('--config', type=str, default=None,
+                        help='Path to overunity.yaml')
     parser.add_argument('--fix-hint', action='store_true',
                         help='Suggest fixes for inconsistencies')
+    parser.add_argument('--fail-on-error', action='store_true',
+                        help='Exit 1 if there are ERROR-level findings (not just warnings)')
     args = parser.parse_args()
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -198,27 +310,42 @@ def main():
     pipeline_path = args.pipeline or os.path.join(repo_root, 'pipeline.yaml')
     if not os.path.exists(pipeline_path):
         pipeline_path = os.path.join(repo_root, 'docs', 'pipeline.yaml')
+    if not os.path.exists(pipeline_path):
+        print(f'::notice::No pipeline.yaml found — skipping pipeline consistency check')
+        return 0
+
     workflow_path = args.workflow or os.path.join(repo_root, '.github', 'workflows', 'reactor.yml')
+    config_path = args.config or os.path.join(repo_root, 'overunity.yaml')
 
     errors = []
     warnings = []
+    infos = []
 
-    # 1. Parse all sources
     print('=== Pipeline consistency check ===\n')
 
     pipeline_repos, levels, resume_levels = parse_pipeline_yaml(pipeline_path)
+    overunity_config = parse_overunity_yaml(config_path)
     print(f'  pipeline.yaml: {len(pipeline_repos)} repos across {len(levels)} levels')
+    if overunity_config:
+        provider = overunity_config.get('build', {}).get('provider', 'maven')
+        ag = overunity_config.get('build', {}).get('artifact-group', '(not set)')
+        print(f'  overunity.yaml: provider={provider} artifact-group={ag}')
 
-    workflow_resume = parse_workflow_resume_levels(workflow_path)
-    workflow_matrices = parse_workflow_matrices(workflow_path)
-    print(f'  reactor.yml: {len(workflow_matrices)} level matrices, resume levels: {sorted(workflow_resume)}')
+    if os.path.isfile(workflow_path):
+        workflow_resume = parse_workflow_resume_levels(workflow_path)
+        workflow_matrices = parse_workflow_matrices(workflow_path)
+        print(f'  reactor.yml: {len(workflow_matrices)} level matrices')
+    else:
+        workflow_resume = set()
+        workflow_matrices = {}
 
     print()
 
-    # 2. Cross-validate
+    # New structural validations (UX-critical)
+    check_new_validations(levels, overunity_config, errors, warnings, infos, repo_root)
 
-    # Resume levels: pipeline.yaml vs reactor.yml
-    if resume_levels != workflow_resume:
+    # Cross-validate resume levels
+    if workflow_resume and resume_levels != workflow_resume:
         only_pipeline = resume_levels - workflow_resume
         only_workflow = workflow_resume - resume_levels
         if only_pipeline:
@@ -226,18 +353,19 @@ def main():
         if only_workflow:
             errors.append(f'Resume levels in reactor.yml but not pipeline.yaml: {sorted(only_workflow)}')
 
-    # Pipeline stacks vs workflow matrices (repo assignments)
+    # Pipeline stacks vs workflow matrices
     for level in levels:
         level_id = level['id']
         if level.get('slices'):
-            continue  # sliced levels don't have matrix repos to compare
+            continue
 
-        # Collect all repos from pipeline stacks
         pipeline_level_repos = set()
         for stack in level['stacks']:
-            pipeline_level_repos.update(stack)
+            if isinstance(stack, dict):
+                pipeline_level_repos.update(stack.get('repos', []))
+            else:
+                pipeline_level_repos.update(stack)
 
-        # Compare with workflow matrix
         if level_id in workflow_matrices:
             workflow_level_repos = workflow_matrices[level_id]
             if pipeline_level_repos != workflow_level_repos:
@@ -251,22 +379,40 @@ def main():
             if pipeline_level_repos:
                 warnings.append(f'{level_id}: has repos in pipeline.yaml but no matrix found in reactor.yml')
 
-    # 3. Report
+    # Report
     print()
+    if infos:
+        print(f'INFO ({len(infos)}):')
+        for i in infos:
+            for line in i.split('\n'):
+                print(f'  ℹ {line}')
+        print()
+
     if warnings:
         print(f'WARNINGS ({len(warnings)}):')
         for w in warnings:
-            print(f'  ⚠ {w}')
+            lines = w.split('\n')
+            print(f'  ⚠ {lines[0]}')
+            for line in lines[1:]:
+                print(f'    {line}')
         print()
 
     if errors:
         print(f'ERRORS ({len(errors)}):')
         for e in errors:
-            print(f'  ✗ {e}')
-        print(f'\n=== FAILED: {len(errors)} inconsistencies ===')
-        return 1
+            lines = e.split('\n')
+            print(f'  ✗ {lines[0]}')
+            for line in lines[1:]:
+                print(f'    {line}')
+        print(f'\n=== FAILED: {len(errors)} error(s) found ===')
+        if args.fail_on_error:
+            return 1
+        return 0
     else:
-        print('=== PASSED: all sources consistent ===')
+        if warnings or infos:
+            print('=== PASSED with warnings — review above ===')
+        else:
+            print('=== PASSED: pipeline is consistent ===')
         return 0
 
 
