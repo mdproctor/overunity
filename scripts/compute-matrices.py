@@ -159,6 +159,7 @@ def build_matrix(level, repo_name=''):
     level_provider = level.get('provider', '')
     build_cmd_overrides = level.get('build-cmd', {})
     test_cmd_overrides = level.get('test-cmd', {})
+    artifact_install = level.get('artifact-install', [])
 
     includes = []
     for stack in stacks:
@@ -187,6 +188,8 @@ def build_matrix(level, repo_name=''):
             stack_test_cmds = {r: test_cmd_overrides[r] for r in repos if r in test_cmd_overrides}
             if stack_test_cmds:
                 entry['test_cmd_overrides'] = json.dumps(stack_test_cmds)
+            if artifact_install:
+                entry['artifact_install'] = json.dumps(artifact_install)
         else:
             repos_str = ' '.join(stack)
             display_parts = [name_overrides.get(r, r) for r in stack]
@@ -214,6 +217,8 @@ def build_matrix(level, repo_name=''):
             stack_test_cmds = {r: test_cmd_overrides[r] for r in stack if r in test_cmd_overrides}
             if stack_test_cmds:
                 entry['test_cmd_overrides'] = json.dumps(stack_test_cmds)
+            if artifact_install:
+                entry['artifact_install'] = json.dumps(artifact_install)
 
         if level_provider:
             entry['level_provider'] = level_provider

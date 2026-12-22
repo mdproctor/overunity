@@ -44,6 +44,7 @@ stack, repos build sequentially.
 | `build-file` | map | no | — | Build file path overrides |
 | `build-cmd` | map | no | — | Per-repo custom build command. Overrides the provider's default. Supports `&&` and shell syntax. |
 | `test-cmd` | map | no | — | Per-repo custom test command. Overrides the provider's default. |
+| `artifact-install` | list | no | — | Copy L0 Maven artifacts from `~/.m2/repository` to custom target paths before the build runs. Each entry has `filter` (path under `~/.m2/repository`) and `target` (destination path). |
 
 ## Stack Types
 
@@ -110,6 +111,30 @@ a pnpm workspace that uses a custom bootstrap step instead of `pnpm run build`:
 
 The command runs via `bash -c`, so `&&`, environment variables, and other shell
 syntax are supported. `test-cmd` works the same way for the test phase.
+
+## Artifact Install
+
+Some tools expect Maven artifacts in locations other than `~/.m2/repository`. Use
+`artifact-install` to copy L0 artifacts from the standard Maven local repo to any
+path the build tool checks.
+
+```yaml
+levels:
+  - id: L1
+    provider: pnpm
+    artifact-install:
+      - filter: "org/kie"
+        target: "incubator-kie-tools/packages/drools-and-kogito/dist/1st-party-m2/repository"
+      - filter: "org/drools"
+        target: "incubator-kie-tools/packages/drools-and-kogito/dist/1st-party-m2/repository"
+```
+
+Each entry:
+- `filter` — path under `~/.m2/repository` to copy (e.g. `org/kie` copies all `org/kie/**`)
+- `target` — destination directory (created if missing; merged if already exists)
+
+The step runs after L0 artifacts are merged into `~/.m2` and before the build command.
+If `filter` path is not in `~/.m2`, a warning is printed but the build continues.
 
 ## Module Slices
 
