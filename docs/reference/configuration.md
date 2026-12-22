@@ -545,7 +545,7 @@ The reactor workflow declares these named secrets (must be mapped explicitly):
 | Secret | Purpose | When needed |
 |--------|---------|-------------|
 | `DASHBOARD_TOKEN` | Write auth for the dashboard backend | Required if `dashboard.backend` is set |
-| `GH_PAT` | PAT for cross-repo ops (cascade, `cache-source`) | Required for cascade and `cache-source` |
+| `GH_PAT` | Personal Access Token — scopes: `repo`, `workflow`, `read:packages` | Required for: GitHub Packages Maven auth (403 without it), cross-org reusable workflow calls, cascade builds, `cache-source`, dashboard gh-pages push |
 | `MAVEN_MIRROR_TOKEN` | Write auth for the Worker artifact store | Required if `build.mirror-seed` is configured |
 
 Additional secrets are accessed by name from your config (via `secrets: inherit`):
@@ -559,10 +559,23 @@ Additional secrets are accessed by name from your config (via `secrets: inherit`
 **Important:** `secrets: inherit` does NOT reliably forward named
 secrets through `workflow_call`. Always pass declared secrets explicitly:
 
-**`GH_PAT` setup for cascade:** The PAT needs `repo` scope (classic PAT)
-to dispatch workflows on other repos. Set it on every repo in the chain:
+**`GH_PAT` required scopes** (classic PAT):
+
+| Scope | Why |
+|-------|-----|
+| `repo` | Dispatch workflows for cascade, push to gh-pages for dashboard, cross-repo artifact downloads |
+| `workflow` | Trigger workflow_dispatch events |
+| `read:packages` | Download Maven/npm packages from GitHub Packages (many orgs require auth even for public packages) |
+
+**Without `GH_PAT`:** Maven builds fail with 403 on GitHub Packages dependencies, cross-org workflow calls fail to authenticate, and cascade triggers don't fire.
+
+**Setting GH_PAT:**
 
 ```bash
+# Set on a single repo
+gh secret set GH_PAT --repo myorg/my-repo
+
+# Set on multiple repos (cascade chain)
 TOKEN=$(gh auth token)
 for repo in myorg/repo-a myorg/repo-b myorg/repo-c; do
   gh secret set GH_PAT --repo $repo --body "$TOKEN"

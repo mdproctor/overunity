@@ -106,6 +106,31 @@ storage:
 
 ---
 
+## Required secret: GH_PAT
+
+After setup, add `GH_PAT` as a repository secret before triggering a build:
+
+```bash
+gh secret set GH_PAT --repo <your-org/your-repo>
+```
+
+**Required scopes:** `repo`, `workflow`, `read:packages`
+
+**Why it's needed:**
+
+| Use case | Scope needed |
+|----------|-------------|
+| Maven dependencies hosted on GitHub Packages | `read:packages` |
+| Cross-org reusable workflow calls (`secrets: inherit` only works within the same org) | `repo`, `workflow` |
+| Cross-repo artifact downloads (cascade builds, `cache-source`) | `repo` |
+| Pushing to `gh-pages` branch for the dashboard | `repo` |
+
+**Without it:** Maven downloads from GitHub Packages fail with 403, cross-org pipelines won't authenticate, and dashboard pushes may fail.
+
+The setup wizard reminds you to set this when it finishes. If you used manual setup, set it now before your first push.
+
+---
+
 ## Troubleshooting startup failures
 
 If your workflow fails with `startup_failure` (zero jobs, no error

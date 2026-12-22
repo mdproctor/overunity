@@ -143,6 +143,16 @@ jobs:
 > `reactor.yml` are in the same org. For cross-org setups (e.g. `kie-overunity/kie-all`
 > calling `mdproctor/overunity`), pass secrets explicitly as shown above.
 
+> **GH_PAT is required** — set it on your orchestration repo before triggering a build:
+>
+> ```bash
+> gh secret set GH_PAT --repo myorg/myproject-all
+> ```
+>
+> Required scopes: `repo`, `workflow`, `read:packages`. Without it: Maven dependencies on
+> GitHub Packages fail with 403, cross-org workflow calls fail, and dashboard gh-pages
+> pushes fail. See [configuration reference](../reference/configuration.md#secrets) for details.
+
 ## Intra-repo module parallelism (slices)
 
 For large Maven/Gradle repos with many modules, `slices` splits the

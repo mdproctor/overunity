@@ -996,6 +996,23 @@ fi
     printf '  3. After first build: bash %s/verify-storage.sh %s\n' \
         "$SCRIPT_DIR" "$(get_val turso_worker_url)"
 printf '\n'
+printf '  Required secret — set this before triggering a build:\n'
+printf '    GH_PAT  (scopes: repo, workflow, read:packages)\n'
+local _repo=""
+if [[ "$(get_val pipeline)" == yes ]]; then
+    _repo="$(get_val orch_repo)"
+elif [[ -n "$(get_val github_repo)" ]]; then
+    _repo="$(get_val github_repo)"
+fi
+if [[ "$(get_val gh_available)" == yes && -n "$_repo" ]]; then
+    printf '    $ gh secret set GH_PAT --repo %s\n' "$_repo"
+else
+    printf '    Repo Settings → Secrets → Actions → New secret → Name: GH_PAT\n'
+fi
+printf '    Without it: GitHub Packages Maven downloads fail (403),\n'
+printf '    cross-org workflows may not authenticate, and dashboard\n'
+printf '    pushes to gh-pages may fail.\n'
+printf '\n'
 printf '  Dashboard: http://localhost:%s (closing when you stop this script)\n\n' "$PORT"
 printf 'Press Ctrl+C to exit.\n'
 wait "$SERVER_PID" 2>/dev/null || true
