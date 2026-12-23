@@ -132,7 +132,7 @@ jobs:
         if: inputs.build_mode != 'dry' && (steps.effective-provider.outputs.provider == 'maven' || steps.effective-provider.outputs.provider == 'gradle')
         uses: stCarolas/setup-maven@v5
         with:
-          maven-version: ${{ steps.config.outputs.OVERUNITY_MAVEN_VERSION || '3.9.12' }}
+          maven-version: ${{ steps.config.outputs.OVERUNITY_MAVEN_VERSION || '3.9.16' }}
       - name: Check if repos need Node
         id: needs-node
         run: |
