@@ -109,6 +109,7 @@ def resolve_config(raw):
         'OVERUNITY_EXTRA_WARM_COMMANDS': '|'.join(build.get('extra-warm-commands', [])),
         'OVERUNITY_MAVEN_PROXY': build.get('maven-proxy', ''),
         'OVERUNITY_MAVEN_MIRROR': build.get('maven-mirror', 'https://maven-central.storage.googleapis.com/maven2').rstrip('/'),
+        'OVERUNITY_BUILD_FLAGS': build.get('flags', ''),
         'OVERUNITY_MIRROR_SEED': ' '.join(build.get('mirror-seed', [])),
         'OVERUNITY_MIRROR_PRIME': ' '.join(build.get('mirror-prime', [])),
         'OVERUNITY_EVENTS_BACKEND': events.get('backend', 'none'),

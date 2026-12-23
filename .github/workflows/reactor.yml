@@ -166,6 +166,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       build-provider: ${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}
+      build-flags: ${{ steps.config.outputs.OVERUNITY_BUILD_FLAGS }}
       java-version: ${{ steps.config.outputs.OVERUNITY_JAVA_VERSION }}
       node-version: ${{ steps.config.outputs.OVERUNITY_NODE_VERSION }}
       base-modules: ${{ steps.config.outputs.OVERUNITY_BASE_MODULES }}
@@ -698,14 +699,21 @@ jobs:
         run: |
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           SKIP_FLAG=$(provider_skip_tests_flag)
+          CONSUMER_FLAGS="${{ needs.read-config.outputs.build-flags }}"
           FLAGS=""
           BUILD_MODE="${{ inputs.build_mode }}"
           if [ "$BUILD_MODE" = "compile" ]; then
-            FLAGS="$SKIP_FLAG -Dquarkus.build.skip=true -Dquarkus.generate-code.skip=true -Dnative.provision.skip=true -DskipFrontend=true -DinstallAtEnd=true -Denforcer.skip=true -Dcasehub-packages.phase=none"
+            # Use consumer-defined flags from overunity.yaml build.flags if set,
+            # otherwise fall back to provider skip-tests flag only.
+            if [ -n "$CONSUMER_FLAGS" ]; then
+              FLAGS="$CONSUMER_FLAGS"
+            else
+              FLAGS="$SKIP_FLAG"
+            fi
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
-          echo "test-flags=-DskipFrontend=true -Dcasehub-packages.phase=none -Dnative.provision.skip=true" >> "$GITHUB_OUTPUT"
+          echo "test-flags=" >> "$GITHUB_OUTPUT"
 
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
