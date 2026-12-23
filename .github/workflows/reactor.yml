@@ -167,6 +167,7 @@ jobs:
     outputs:
       build-provider: ${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}
       build-flags: ${{ steps.config.outputs.OVERUNITY_BUILD_FLAGS }}
+      maven-version: ${{ steps.config.outputs.OVERUNITY_MAVEN_VERSION }}
       java-version: ${{ steps.config.outputs.OVERUNITY_JAVA_VERSION }}
       node-version: ${{ steps.config.outputs.OVERUNITY_NODE_VERSION }}
       base-modules: ${{ steps.config.outputs.OVERUNITY_BASE_MODULES }}
