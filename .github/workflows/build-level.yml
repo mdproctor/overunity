@@ -126,7 +126,13 @@ jobs:
       - name: Set up Java
         if: inputs.build_mode != 'dry' && (steps.effective-provider.outputs.provider == 'maven' || steps.effective-provider.outputs.provider == 'gradle')
         uses: actions/setup-java@v6
-        with: { java-version: '${{ steps.config.outputs.java-version }}', distribution: temurin, server-id: github, server-username: GITHUB_ACTOR, server-password: GITHUB_TOKEN, maven-version: '${{ steps.config.outputs.OVERUNITY_MAVEN_VERSION || "3.9.16" }}' }
+        with:
+          java-version: ${{ steps.config.outputs.java-version }}
+          distribution: temurin
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+          maven-version: ${{ steps.config.outputs.OVERUNITY_MAVEN_VERSION || '3.9.16' }}
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Check if repos need Node
         id: needs-node
