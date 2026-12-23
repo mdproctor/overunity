@@ -268,7 +268,7 @@ jobs:
           if [ -n "$MAVEN_PROXY_URL" ]; then
             ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
           fi
-          python3 .overunity/scripts/configure-maven-settings.py $ARGS
+          python3 .overunity/scripts/configure-maven-settings.py $ARGS --offline
           if [ -n "$GH_PAT" ]; then
             python3 .overunity/scripts/add-github-maven-auth.py "$SETTINGS" "$GITHUB_ACTOR" "$GH_PAT"
           fi
