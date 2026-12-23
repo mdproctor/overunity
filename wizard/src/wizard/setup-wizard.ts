@@ -187,7 +187,7 @@ export class SetupWizard extends LitElement {
     return html`
       <div class="form-group">
         <label>GitHub Organization</label>
-        <input type="text" placeholder="e.g. casehubio"
+        <input type="text" placeholder="e.g. myorg"
           .value=${this.orgName}
           @input=${(e: InputEvent) => { this.orgName = (e.target as HTMLInputElement).value; }}>
       </div>

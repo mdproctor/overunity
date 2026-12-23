@@ -472,16 +472,10 @@ jobs:
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           ARTIFACT_PATH=$(provider_artifact_paths)
           if [ -d "$ARTIFACT_PATH" ]; then
-            for keep in casehub-pages-npm casehub-mosaic-npm; do
-              [ -d "$ARTIFACT_PATH/$keep" ] && mv "$ARTIFACT_PATH/$keep" "/tmp/preserve-$keep" || true
-            done
             SIZE=$(du -s "$ARTIFACT_PATH" 2>/dev/null | cut -f1 || echo 0)
             rm -rf "$ARTIFACT_PATH"
             mkdir -p "$ARTIFACT_PATH"
-            for keep in casehub-pages-npm casehub-mosaic-npm; do
-              [ -d "/tmp/preserve-$keep" ] && mv "/tmp/preserve-$keep" "$ARTIFACT_PATH/$keep" || true
-            done
-            echo "::notice::Stripped project artifacts from warm cache: ${SIZE}KB removed from $ARTIFACT_PATH (preserved pages-npm, mosaic-npm)"
+            echo "::notice::Stripped project artifacts from warm cache: ${SIZE}KB removed from $ARTIFACT_PATH"
           fi
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
           CACHE_PATH="${CACHE_PATH/#\~/$HOME}"

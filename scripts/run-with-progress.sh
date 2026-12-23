@@ -557,7 +557,7 @@ if [ -d "$PHASE" ]; then
   JAVA_SRC=$(_loc_count "$PHASE" -name "*.java" -not -path "*/test/*" -not -path "*/target/*")
   JAVA_TEST=$(_loc_count "$PHASE" -name "*.java" -path "*/test/*" -not -path "*/target/*")
   YAML_LOC=$(_loc_count "$PHASE" \( -name "*.yaml" -o -name "*.yml" \) -not -path "*/target/*")
-  JSON_LOC=$(_loc_count "$PHASE" -name "*.json" -not -name "package-lock.json" -not -path "*/target/*" -not -path "*/node_modules/*" -not -path "*/.yarn/*" -not -path "*/test-data/*" -not -path "*/testdata/*" -not -path "*/fixtures/*" -not -path "*/.casehub-packages/*")
+  JSON_LOC=$(_loc_count "$PHASE" -name "*.json" -not -name "package-lock.json" -not -path "*/target/*" -not -path "*/node_modules/*" -not -path "*/.yarn/*" -not -path "*/test-data/*" -not -path "*/testdata/*" -not -path "*/fixtures/*")
   TS_LOC=$(_loc_count "$PHASE" \( -name "*.ts" -o -name "*.tsx" \) -not -path "*/target/*" -not -path "*/node_modules/*" -not -path "*/.yarn/*" -not -path "*/dist/*")
   BUILD_FILE_NAME="$(type -t provider_build_file >/dev/null 2>&1 && provider_build_file || echo '')"
   XML_LOC=$(_loc_count "$PHASE" -name "$BUILD_FILE_NAME")
