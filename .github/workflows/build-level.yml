@@ -297,9 +297,9 @@ jobs:
           key: artifact-map-${{ steps.map-key.outputs.hash }}
         continue-on-error: true
       - name: Run pre-build commands
-        if: steps.config.outputs.OVERUNITY_PRE_BUILD_COMMANDS != ''
+        if: steps.config.outputs.pre-build-commands != ''
         run: |
-          echo "${{ steps.config.outputs.OVERUNITY_PRE_BUILD_COMMANDS }}" | tr '|' '\n' | while IFS= read -r cmd; do
+          echo "${{ steps.config.outputs.pre-build-commands }}" | tr '|' '\n' | while IFS= read -r cmd; do
             [ -z "$cmd" ] && continue
             echo ">> $cmd"
             eval "$cmd"
