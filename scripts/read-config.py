@@ -107,6 +107,7 @@ def resolve_config(raw):
         'OVERUNITY_EXTRA_CACHE_PATH': build.get('extra-cache-path', ''),
         'OVERUNITY_EXTRA_CACHE_KEY': build.get('extra-cache-key', ''),
         'OVERUNITY_EXTRA_WARM_COMMANDS': '|'.join(build.get('extra-warm-commands', [])),
+        'OVERUNITY_PRE_BUILD_COMMANDS': '|'.join(build.get('pre-build-commands', [])),
         'OVERUNITY_MAVEN_PROXY': build.get('maven-proxy', ''),
         'OVERUNITY_MAVEN_MIRROR': build.get('maven-mirror', 'https://maven-central.storage.googleapis.com/maven2').rstrip('/'),
         'OVERUNITY_BUILD_FLAGS': build.get('flags', ''),

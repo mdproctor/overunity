@@ -296,6 +296,14 @@ jobs:
           path: /tmp/artifact-map.json
           key: artifact-map-${{ steps.map-key.outputs.hash }}
         continue-on-error: true
+      - name: Run pre-build commands
+        if: steps.config.outputs.OVERUNITY_PRE_BUILD_COMMANDS != ''
+        run: |
+          echo "${{ steps.config.outputs.OVERUNITY_PRE_BUILD_COMMANDS }}" | tr '|' '\n' | while IFS= read -r cmd; do
+            [ -z "$cmd" ] && continue
+            echo ">> $cmd"
+            eval "$cmd"
+          done
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
