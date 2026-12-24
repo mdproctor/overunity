@@ -189,6 +189,7 @@ jobs:
       otel-auth: ${{ steps.config.outputs.OVERUNITY_OTEL_AUTH }}
       otel-service-name: ${{ steps.config.outputs.OVERUNITY_OTEL_SERVICE_NAME }}
       extra-warm-commands: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS }}
+      pre-build-commands: ${{ steps.config.outputs.OVERUNITY_PRE_BUILD_COMMANDS }}
       maven-proxy: ${{ steps.config.outputs.OVERUNITY_MAVEN_PROXY }}
       maven-mirror: ${{ steps.config.outputs.OVERUNITY_MAVEN_MIRROR }}
       mirror-seed: ${{ steps.config.outputs.OVERUNITY_MIRROR_SEED }}
