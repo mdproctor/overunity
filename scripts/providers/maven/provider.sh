@@ -507,35 +507,57 @@ for mod in modules:
     except ET.ParseError:
         pass
 
+def _matches(g):
+    return g and (g == gid or g.startswith(gid + '.'))
+
+def collect_pom_deps(pom_path, repo_base):
+    # Collect intra-project deps: regular + plugin deps.
+    # Walks parent POM chain to capture inherited plugin configs.
+    collected = []
+    visited = set()
+    to_visit = [pom_path]
+    while to_visit:
+        path = to_visit.pop()
+        if path in visited or not os.path.isfile(path):
+            continue
+        visited.add(path)
+        try:
+            t = ET.parse(path)
+            # Regular deps
+            for dep in t.findall('.//m:dependencies/m:dependency', ns):
+                g = dep.find('m:groupId', ns)
+                a = dep.find('m:artifactId', ns)
+                if g is not None and a is not None and _matches(g.text):
+                    dep_dir = aid_to_dir.get(a.text)
+                    if dep_dir:
+                        collected.append(dep_dir)
+            # Plugin deps (including inherited ones from parent POM)
+            for plugin_dep in t.findall('.//m:build//m:plugin//m:dependencies//m:dependency', ns):
+                g = plugin_dep.find('m:groupId', ns)
+                a = plugin_dep.find('m:artifactId', ns)
+                if g is not None and a is not None and _matches(g.text):
+                    dep_dir = aid_to_dir.get(a.text)
+                    if dep_dir:
+                        collected.append(dep_dir)
+            # Walk parent POM chain
+            parent = t.find('m:parent', ns)
+            if parent is not None:
+                rel = parent.find('m:relativePath', ns)
+                rel_path = rel.text if rel is not None and rel.text else '../pom.xml'
+                parent_path = os.path.normpath(os.path.join(os.path.dirname(path), rel_path))
+                if os.path.isfile(parent_path):
+                    to_visit.append(parent_path)
+        except ET.ParseError:
+            pass
+    return collected
+
 for mod in modules:
     deps = []
     if gid:
         mp = os.path.join(repo, mod, 'pom.xml')
         if os.path.isfile(mp):
-            try:
-                mt = ET.parse(mp)
-                def _matches(g):
-                    return g and (g == gid or g.startswith(gid + '.'))
-                # Regular dependencies
-                for dep in mt.findall('.//m:dependencies/m:dependency', ns):
-                    g = dep.find('m:groupId', ns)
-                    a = dep.find('m:artifactId', ns)
-                    if g is not None and a is not None and _matches(g.text):
-                        dep_dir = aid_to_dir.get(a.text)
-                        if dep_dir and dep_dir != mod:
-                            deps.append(dep_dir)
-                # Plugin dependencies — also intra-project (e.g. optaplanner-ide-config
-                # used by formatter-maven-plugin). These create implicit ordering constraints:
-                # if module A uses module B as a plugin dep, A must build AFTER B.
-                for plugin_dep in mt.findall('.//m:build//m:plugin//m:dependencies//m:dependency', ns):
-                    g = plugin_dep.find('m:groupId', ns)
-                    a = plugin_dep.find('m:artifactId', ns)
-                    if g is not None and a is not None and _matches(g.text):
-                        dep_dir = aid_to_dir.get(a.text)
-                        if dep_dir and dep_dir != mod:
-                            deps.append(dep_dir)
-            except ET.ParseError:
-                pass
+            raw = collect_pom_deps(mp, repo)
+            deps = [d for d in raw if d != mod]
     print(mod + '\t' + ','.join(set(deps)))
 "
 }
