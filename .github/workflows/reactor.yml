@@ -1060,16 +1060,11 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level4:
-    # depends-on-aware: if pipeline declares depends-on: [l2] (not l3), level4 starts
-    # when level2 succeeds even if level3 failed/skipped (e.g. pnpm parallel with augment).
-    # Note: needs: [level3] still causes sequential scheduling; true parallelism requires
-    # changing needs: to [level2] for pipelines where l4 depends-on [l2].
-    needs: [read-config, config, prepare, level3]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && (
-        (fromJSON(needs.config.outputs.depends-on).l4 != null && !contains(toJSON(fromJSON(needs.config.outputs.depends-on).l4), '"l3"') && needs.level2.result == 'success') ||
-        needs.level3.result == 'success' ||
-        inputs.resume_from == 'L4'
-      )
+    # Depends on level2 (not level3) so it can run in PARALLEL with level3 (augmentation).
+    # Pipeline declares: l4 depends-on [l2]. l3 (augmentation) and l4 (pnpm) both depend
+    # on l2 (compile chains) and run simultaneously. l5 (assembly) waits for l3 (needs augmented JARs).
+    needs: [read-config, config, prepare, level2]
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && (needs.level2.result == 'success' || inputs.resume_from == 'L4')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L4
@@ -1091,8 +1086,10 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level5:
-    needs: [read-config, config, prepare, level4]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l5 != null && (needs.level4.result == 'success' || inputs.resume_from == 'L5')
+    # Depends on level3 (augmented JARs) AND level4 (parallel pnpm must complete first).
+    # level3 is the assembly's true dep; level4 is added so assembly waits for pnpm.
+    needs: [read-config, config, prepare, level3, level4]
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l5 != null && (needs.level3.result == 'success' || inputs.resume_from == 'L5')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L5
