@@ -286,6 +286,7 @@ default project key for cache naming.
 | `extra-cache-path` | string | `""` | Additional directory to cache (e.g. native libraries) |
 | `extra-cache-key` | string | `""` | Cache key prefix for the extra cache path |
 | `extra-warm-commands` | list | `[]` | Additional commands to run during warm-cache (project-specific plugin resolution) |
+| `pre-build-commands` | list | `[]` | Commands to run in each level build job before the main build step. Use for tool installation (e.g. `helm-docs`, `helm`, custom CLIs) that build scripts require. Commands must not contain `\|` or `\|\|` — overunity uses `\|` as a list delimiter. Use `&&` for chaining and `if/then/fi` for conditional logic. |
 | `maven-mirror` | string | `https://maven-central.storage.googleapis.com/maven2` | Maven Central mirror URL. Configured as a `<mirror>` in settings.xml — intercepts all Central traffic. Default is Google Maven Central (fast, reliable, no rate limits). Set to `""` to disable. |
 | `maven-proxy` | string | `""` | URL of the Worker artifact store. When set, configured as both `<repository>` and `<pluginRepository>` — catches plugin runtime deps (surefire etc.). The Worker never contacts Maven Central; it only serves pre-uploaded artifacts. Returns 404 on miss (Maven falls back to mirror/Central). |
 | `mirror-seed` | list | `[]` | Maven Central artifact paths to upload to the Worker artifact store during warm-cache. Each path is relative to the repository root (e.g. `org/apache/maven/surefire/surefire-api/3.5.6/surefire-api-3.5.6.jar`). Requires `maven-proxy` and `MAVEN_MIRROR_TOKEN` secret. |
@@ -497,6 +498,7 @@ Downstream repos must:
 | `OVERUNITY_EXTRA_CACHE_PATH` | `build.extra-cache-path` |
 | `OVERUNITY_EXTRA_CACHE_KEY` | `build.extra-cache-key` |
 | `OVERUNITY_EXTRA_WARM_COMMANDS` | `build.extra-warm-commands` (pipe-separated) |
+| `OVERUNITY_PRE_BUILD_COMMANDS` | `build.pre-build-commands` (pipe-separated) |
 | `OVERUNITY_MAVEN_PROXY` | `build.maven-proxy` |
 | `OVERUNITY_MAVEN_MIRROR` | `build.maven-mirror` (defaults to Google Maven Central) |
 | `OVERUNITY_EVENTS_BACKEND` | `events.backend` |
@@ -673,3 +675,15 @@ events by standard CI/CD attributes. Example webhook payload:
   "vcs.repository.url.full": "https://github.com/myorg/myrepo"
 }
 ```
+
+## Developer notes — adding new config keys
+
+When adding a new key to `overunity.yaml`, update **all three locations** or the key will silently have no effect:
+
+1. **`scripts/read-config.py`** — parse the key and write it to `$GITHUB_OUTPUT` as `OVERUNITY_KEY_NAME`
+2. **`reactor.yml` `read-config` job `outputs:` block** — declare the output: `key-name: ${{ steps.config.outputs.OVERUNITY_KEY_NAME }}`  
+   Without this, the key is invisible to `config_json` passed to level build jobs.
+3. **`build-level.yml`** — read from `steps.config.outputs.key-name` (the job output name, lowercase-hyphen)  
+   Not `steps.config.outputs.OVERUNITY_KEY_NAME` — the config is unpacked from `config_json` using job output names.
+
+The `config_json` passed to level jobs is `toJSON(needs.read-config.outputs)`, which uses job output names (lowercase-hyphen), not the internal step output names (OVERUNITY_uppercase_underscore).
