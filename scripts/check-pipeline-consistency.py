@@ -289,6 +289,45 @@ def check_new_validations(levels, overunity_config, errors, warnings, infos, rep
                 f"  Recommended: add  build.artifact-group: org/myorg  to overunity.yaml"
             )
 
+    # --- Check 6: slices: on L0 is invalid ---
+    for level in levels:
+        if level.get('slices') and level['id'] == 'L0':
+            errors.append(
+                f"Level L0 has 'slices: {level['slices']}' — slices on L0 is invalid.\n"
+                f"  L0 is the global base level built by prepare. Use slices on L1 or later.\n"
+                f"  Fix: remove 'slices' from L0, or use a different level ID."
+            )
+
+    # --- Check 7: resume: true with slices: is incompatible ---
+    for level in levels:
+        if level.get('slices') and level.get('resume'):
+            errors.append(
+                f"Level {level['id']} has both 'slices: {level['slices']}' and 'resume: true' — incompatible.\n"
+                f"  When resume_from={level['id']}, prepare is skipped and the slice-plan artifact may be gone.\n"
+                f"  Fix: remove 'resume: true' from {level['id']} or remove 'slices'."
+            )
+
+    # --- Check 8: at most one sliced level per pipeline (V1 constraint) ---
+    sliced_level_ids = [lv['id'] for lv in levels if lv.get('slices')]
+    if len(sliced_level_ids) > 1:
+        errors.append(
+            f"Multiple sliced levels: {', '.join(sliced_level_ids)} — only one is supported in V1.\n"
+            f"  Prepare builds the intra-level base for the sliced level; multiple sliced levels\n"
+            f"  would require sequencing multiple base builds and artifact naming disambiguation.\n"
+            f"  Fix: remove 'slices' from all but one level."
+        )
+
+    # --- Check 9: slices > 26 exhausts single-letter labels (a–z) ---
+    for level in levels:
+        n = level.get('slices') or 0
+        if n > 26:
+            errors.append(
+                f"Level {level['id']} has 'slices: {n}' — maximum supported is 26 (labels a–z).\n"
+                f"  generate-slices.py uses SLICE_LABELS = 'abcdefghijklmnopqrstuvwxyz'; "
+                f"index >= 26 raises IndexError.\n"
+                f"  Fix: set slices to 26 or fewer."
+            )
+
 
 def main():
     parser = argparse.ArgumentParser(description='Check pipeline consistency and validate structure')

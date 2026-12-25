@@ -7854,6 +7854,68 @@ def _():
     assert config['OVERUNITY_OTEL_SERVICE_NAME'] == 'my-ci'
 
 
+# ── Slice validation checks ───────────────────────────────────────
+
+PIPELINE_CONSISTENCY = os.path.join(REPO_ROOT, 'scripts', 'check-pipeline-consistency.py')
+
+
+def _run_consistency(pipeline_data):
+    """Run check-pipeline-consistency.py with a temp pipeline YAML; return CompletedProcess.
+
+    Passes --workflow /nonexistent to skip reactor.yml cross-validation so tests
+    are isolated to the pipeline-level checks only.
+    """
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'levels': pipeline_data}, f)
+        path = f.name
+    try:
+        return subprocess.run(
+            [sys.executable, PIPELINE_CONSISTENCY, '--pipeline', path,
+             '--workflow', '/nonexistent-workflow-path', '--fail-on-error'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+    finally:
+        os.unlink(path)
+
+
+@test('slice-validation: slices on L0 is an error')
+def _():
+    r = _run_consistency([{'id': 'L0', 'repos': ['platform'], 'slices': 2, 'stacks': []}])
+    assert r.returncode != 0, 'expected non-zero exit for slices on L0'
+    assert 'L0' in r.stdout, f'expected L0 in output, got: {r.stdout}'
+
+
+@test('slice-validation: resume+slices on same level is an error')
+def _():
+    r = _run_consistency([{'id': 'L1', 'repos': ['myrepo'], 'slices': 2, 'resume': True, 'stacks': []}])
+    assert r.returncode != 0, 'expected non-zero exit for resume+slices'
+    combined = r.stdout + r.stderr
+    assert 'resume' in combined.lower(), f'expected "resume" in output, got: {combined}'
+
+
+@test('slice-validation: multiple sliced levels is an error')
+def _():
+    r = _run_consistency([
+        {'id': 'L1', 'repos': ['repoA'], 'slices': 2, 'stacks': []},
+        {'id': 'L2', 'repos': ['repoB'], 'slices': 2, 'stacks': []},
+    ])
+    assert r.returncode != 0, 'expected non-zero exit for multiple sliced levels'
+    assert 'L1' in r.stdout and 'L2' in r.stdout, f'expected L1 and L2 in output: {r.stdout}'
+
+
+@test('slice-validation: slices > 26 is an error')
+def _():
+    r = _run_consistency([{'id': 'L1', 'repos': ['myrepo'], 'slices': 27, 'stacks': []}])
+    assert r.returncode != 0, 'expected non-zero exit for slices > 26'
+    combined = r.stdout + r.stderr
+    assert '27' in combined, f'expected "27" in output, got: {combined}'
+
+
+@test('slice-validation: valid sliced level passes checks')
+def _():
+    r = _run_consistency([{'id': 'L1', 'repos': ['myrepo'], 'slices': 4, 'stacks': []}])
+    assert r.returncode == 0, f'expected zero exit for valid slice config; stdout={r.stdout}'
+
+
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
