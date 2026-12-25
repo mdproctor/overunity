@@ -232,6 +232,53 @@ before writing files.
 **When to use:** Single-group Maven projects, Gradle projects, projects without
 internal Maven plugin JARs as plugin dependencies.
 
+## Parallelism with `depends-on`
+
+By default, levels run sequentially (level N+1 waits for level N). Use `depends-on:` to
+express that two levels share a common ancestor but don't depend on each other — enabling
+true parallel execution.
+
+```yaml
+levels:
+  - id: L1   # compile
+  - id: L2   # compile chains (after L1)
+    depends-on: [L1]
+  - id: L3   # Quarkus augmentation (after L2)
+    depends-on: [L2]
+  - id: L4   # pnpm tools (after L2 — NOT after L3!)
+    depends-on: [L2]  # runs in PARALLEL with L3
+  - id: L5   # assembly (after augmentation)
+    depends-on: [L3]
+```
+
+L3 (augmentation, ~12m) and L4 (pnpm, ~2m) both start immediately after L2 completes.
+L5 (assembly) waits for L3 (needs augmented JARs). Net saving: L4's wall time disappears.
+
+**Quarkus augmentation with `-T 1C`:** In a monolithic single-Maven-invocation build,
+augmentation must be sequential because `*-deployment` JARs from one module may not be
+installed when another module starts augmenting. In a **separated pipeline** (compile levels
+complete before augmentation starts), all JARs are pre-installed in `~/.m2` before
+augmentation begins. The race condition does not exist. Add `-T 1C` to the augmentation
+level's `level-flags` safely:
+
+```yaml
+- id: L3
+  depends-on: [L2]
+  level-flags: "-T 1C -fae -DskipTests ... -Dmaven.assembly.skip=true"
+  stacks:
+    - [incubator-kie]
+```
+
+**Expected improvement:** Sequential augmentation ~25m → parallel augmentation with `-T 1C` ~12m.
+
+**Regenerate the topological compile levels** when module structure changes:
+```bash
+OVERUNITY_BUILD_PROVIDER=maven python3 scripts/generate-slices.py \
+  --pipeline-fragment --collapse \
+  --pipeline docs/pipeline.yaml --config overunity.yaml \
+  --max-runners 4 --start-level 1 --level L1
+```
+
 ## Test Slices
 
 For large repos where tests take too long on one runner, test slices
@@ -394,3 +441,36 @@ workflow agree on levels, resume points, and repo assignments.
 `check-cycles.py` detects circular dependencies in the topology.
 
 Both run automatically in the `prepare` job.
+
+## Setup Wizard / Installer Detection (#149)
+
+The setup wizard (`generate-slices.py --pipeline-fragment`) automatically computes
+the optimal pipeline structure. Here is what it detects and how it generates the config:
+
+| What to detect | How | Config generated |
+|---|---|---|
+| Multi-Maven-group project | `artifact-group` covers only one group; build fails on cross-group deps | Add `artifact-sweep-path: org` |
+| Profile-conditional modules | `//m:modules/m:module` xpath finds profile-nested modules that aren't in default reactor | Excluded automatically (direct-child xpath) |
+| Plugin dependency modules | `<plugin><dependencies>` not in `<dependencies>` | Add `-am` to that level, or put in earlier topological level |
+| SNAPSHOT BOM imports between modules | Aggregator XML fails at build time | Use `-pl` on main pom.xml (not aggregator XML) |
+| Quarkus augmentation level | Level has Quarkus flags but no `-T 1C` and comes after a compile level | Add `-T 1C` — safe because all JARs pre-installed |
+| pnpm tools parallel with augmentation | pnpm needs L1/L2 JARs but NOT augmented JARs | Set `depends-on: [L2]` on pnpm level, not `[L3]` |
+| Independent compile levels | Topological analysis shows two branches from common root | Use `depends-on:` to express both branches; reactor.yml runs them in parallel |
+
+**Key installer commands:**
+
+```bash
+# Compute topological compile levels (2-level collapsed output)
+OVERUNITY_BUILD_PROVIDER=maven python3 scripts/generate-slices.py \
+  --pipeline-fragment --collapse \
+  --pipeline docs/pipeline.yaml --config overunity.yaml \
+  --max-runners 4 --start-level 1
+
+# Check if any profile-conditional modules crept in (should be empty)
+python3 scripts/generate-slices.py --dry-run --pipeline docs/pipeline.yaml \
+  --config overunity.yaml | grep "/"
+
+# Validate the generated pipeline
+python3 scripts/check-pipeline-consistency.py \
+  --pipeline docs/pipeline.yaml --config overunity.yaml --fail-on-error
+```
