@@ -514,19 +514,29 @@ for mod in modules:
         if os.path.isfile(mp):
             try:
                 mt = ET.parse(mp)
+                def _matches(g):
+                    return g and (g == gid or g.startswith(gid + '.'))
+                # Regular dependencies
                 for dep in mt.findall('.//m:dependencies/m:dependency', ns):
                     g = dep.find('m:groupId', ns)
                     a = dep.find('m:artifactId', ns)
-                    # Prefix match: 'org.kie' matches 'org.kie', but also
-                    # 'org' (from artifact-sweep-path) matches 'org.kie','org.drools' etc.
-                    if g is not None and a is not None and g.text and (
-                            g.text == gid or g.text.startswith(gid + '.')):
+                    if g is not None and a is not None and _matches(g.text):
+                        dep_dir = aid_to_dir.get(a.text)
+                        if dep_dir and dep_dir != mod:
+                            deps.append(dep_dir)
+                # Plugin dependencies — also intra-project (e.g. optaplanner-ide-config
+                # used by formatter-maven-plugin). These create implicit ordering constraints:
+                # if module A uses module B as a plugin dep, A must build AFTER B.
+                for plugin_dep in mt.findall('.//m:build//m:plugin//m:dependencies//m:dependency', ns):
+                    g = plugin_dep.find('m:groupId', ns)
+                    a = plugin_dep.find('m:artifactId', ns)
+                    if g is not None and a is not None and _matches(g.text):
                         dep_dir = aid_to_dir.get(a.text)
                         if dep_dir and dep_dir != mod:
                             deps.append(dep_dir)
             except ET.ParseError:
                 pass
-    print(mod + '\t' + ','.join(deps))
+    print(mod + '\t' + ','.join(set(deps)))
 "
 }
 
