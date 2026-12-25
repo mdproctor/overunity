@@ -203,17 +203,39 @@ fi
 
 BUILD_FILE="$(provider_build_file)" || { echo "::error::provider must implement provider_build_file"; exit 1; }
 
-# Slice mode: override build file to use the slice-specific aggregator XML
+# Slice mode: use main pom.xml with -pl {base+slice modules} from slice-assignments.json.
+# Using main pom.xml (not aggregator XML) preserves the full Maven reactor context so
+# SNAPSHOT BOM imports (kie-core-bom:999-SNAPSHOT etc.) resolve from disk, not the local repo.
 if [ -n "${SLICE_LABEL:-}" ]; then
   REPO_DIR=$(echo "$REPOS" | awk '{print $1}')
-  SLICE_BUILD_FILE="build/${REPO_DIR}-slices/aggregator-slice-${SLICE_LABEL}.xml"
-  if [ ! -f "$SLICE_BUILD_FILE" ]; then
-    echo "::error::Slice aggregator not found: $SLICE_BUILD_FILE (was slice-plan artifact downloaded to build/?)"
+  ASSIGNMENTS="build/slice-assignments.json"
+  if [ ! -f "$ASSIGNMENTS" ]; then
+    echo "::error::Slice assignments not found: $ASSIGNMENTS (was slice-plan artifact downloaded to build/?)"
     exit 1
   fi
-  export OVERUNITY_BUILD_FILE="$SLICE_BUILD_FILE"
-  BUILD_FILE="$SLICE_BUILD_FILE"
-  echo "::notice::Slice mode: building $SLICE_BUILD_FILE (label=$SLICE_LABEL)"
+  SLICE_MODULES=$(python3 -c "
+import json, sys
+data = json.load(open('$ASSIGNMENTS'))
+label = '$SLICE_LABEL'
+repo = '$REPO_DIR'
+for item in data:
+    if item.get('level') == '$LEVEL':
+        base = [repo + '/' + m for m in item.get('base', [])]
+        slices = [repo + '/' + m for m in item.get('slices', {}).get(label, [])]
+        print(','.join(base + slices))
+        sys.exit(0)
+print('')
+" 2>/dev/null || true)
+  if [ -z "$SLICE_MODULES" ]; then
+    echo "::warning::No modules found for slice $SLICE_LABEL at level $LEVEL — empty slice, skipping"
+    exit 0
+  fi
+  SLICE_COUNT=$(echo "$SLICE_MODULES" | tr ',' '\n' | wc -l)
+  echo "::notice::Slice mode: label=$SLICE_LABEL, $SLICE_COUNT modules (base+slice) via -pl"
+  # Keep BUILD_FILE as the main pom.xml (provider_build_file = pom.xml); prepend repo/ prefix
+  # via the standard BF="$repo/$BUILD_FILE" logic below.
+  # Add -pl to BUILD_EXTRA so the main reactor builds only this slice's modules.
+  BUILD_EXTRA="${BUILD_EXTRA:+$BUILD_EXTRA }-pl $SLICE_MODULES"
 fi
 
 REPO_COUNT=$(echo $REPOS | wc -w)
@@ -293,10 +315,6 @@ fi
 
 for repo in $REPOS; do
   BF="$repo/$BUILD_FILE"
-  # Slice mode: BUILD_FILE is already workspace-relative (build/...) — skip the repo/ prefix
-  if echo "$BUILD_FILE" | grep -q '^build/'; then
-    BF="$BUILD_FILE"
-  fi
   if [ "$BUILD_FILE_OVERRIDES" != "{}" ]; then
     OVERRIDE=$(echo "$BUILD_FILE_OVERRIDES" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('$repo',''))" 2>/dev/null || true)
     if [ -n "$OVERRIDE" ]; then BF="$OVERRIDE"; fi
