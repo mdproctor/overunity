@@ -899,6 +899,28 @@ jobs:
           key: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-latest
           restore-keys: deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-
 
+      - name: Generate slice plans
+        if: inputs.build_mode != 'dry'
+        run: |
+          pip install --user pyyaml 2>&1 | grep -v "already satisfied" || true
+          PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
+          python3 -c "
+          import yaml, sys
+          with open('$PIPELINE') as f:
+              p = yaml.safe_load(f)
+          sliced = [lv['id'] for lv in p.get('levels', []) if lv.get('slices')]
+          print('\n'.join(sliced))
+          " > /tmp/sliced-levels.txt
+          while IFS= read -r level_id; do
+            [ -z "$level_id" ] && continue
+            echo "::notice::Generating slice plan for $level_id"
+            python3 .overunity/scripts/generate-slices.py \
+              --level "$level_id" \
+              --pipeline "$PIPELINE" \
+              --output build \
+              --config overunity.yaml
+          done < /tmp/sliced-levels.txt
+
       - name: Install base modules
         id: base-install
         if: inputs.build_mode != 'dry'
@@ -908,6 +930,34 @@ jobs:
           export OVERUNITY_BASE_MODULES="${{ needs.read-config.outputs.base-modules }}"
           provider_install_base
           echo "ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Build slice base modules
+        if: inputs.build_mode != 'dry'
+        run: |
+          PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
+          pip install --user pyyaml 2>&1 | grep -v "already satisfied" || true
+          python3 -c "
+          import yaml, sys
+          with open('$PIPELINE') as f:
+              p = yaml.safe_load(f)
+          sliced = [lv for lv in p.get('levels', []) if lv.get('slices')]
+          for lv in sliced:
+              repos = lv.get('repos', [])
+              if repos:
+                  print(repos[0])
+          " > /tmp/slice-base-repos.txt
+          while IFS= read -r repo_name; do
+            [ -z "$repo_name" ] && continue
+            AGG="build/${repo_name}-slices/aggregator-base.xml"
+            if [ -f "$AGG" ]; then
+              echo "::notice::Building slice base for $repo_name"
+              mvn install -f "$AGG" --batch-mode -q \
+                -DskipTests -Denforcer.skip=true -Dcheckstyle.skip=true \
+                -Dformatter.skip=true -Darchunit.skip=true
+            else
+              echo "::notice::No aggregator-base.xml for $repo_name — no sliced levels or generate-slices skipped"
+            fi
+          done < /tmp/slice-base-repos.txt
 
       - name: Validate produced artifacts
         if: inputs.build_mode != 'dry'
@@ -930,6 +980,16 @@ jobs:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           retention-days: 1
           compression-level: 1
+
+      - name: Upload slice plan
+        if: inputs.build_mode != 'dry'
+        uses: actions/upload-artifact@v4
+        with:
+          name: slice-plan
+          path: build/
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: ignore
 
       - name: Report base module phases complete
         if: always() && inputs.build_mode != 'dry'

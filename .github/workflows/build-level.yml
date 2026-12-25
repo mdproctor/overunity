@@ -252,6 +252,12 @@ jobs:
             cp -r "$dir"* "$M2_PATH/" 2>/dev/null || true
           done
           rm -rf /tmp/m2-artifacts
+      - name: Download slice plan
+        if: inputs.build_mode != 'dry' && matrix.slice_label != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: slice-plan
+          path: build/
       - name: Write artifact-install config
         if: inputs.build_mode != 'dry'
         env:
@@ -336,7 +342,7 @@ jobs:
           OVERUNITY_ARTIFACT_SWEEP_PATH: ${{ steps.config.outputs.artifact-sweep-path }}
           COREPACK_ENABLE_STRICT: "0"
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.effective-provider.outputs.provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ matrix.level_flags || inputs.build_flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --submodule-depth "${{ steps.config.outputs.submodule-depth || '50' }}"
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.effective-provider.outputs.provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ matrix.level_flags || inputs.build_flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --submodule-depth "${{ steps.config.outputs.submodule-depth || '50' }}" --slice-label "${{ matrix.slice_label || '' }}"
       - name: Upload artifacts
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
