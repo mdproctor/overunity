@@ -141,29 +141,80 @@ If `filter` path is not in `~/.m2`, a warning is printed but the build continues
 
 ## Module Slices
 
-For large Maven or Gradle repos with many modules, `slices` splits the
-module build across N parallel runners within the same level. Unlike
-test slices (which run after compilation), module slices split both
-compile and test across runners.
+For large Maven or Gradle repos with many modules, splitting the build
+across N parallel runners reduces wall time from serial-all to max(slice-time).
+There are two approaches — choose based on project complexity.
+
+### Strategy A: Level-based slicing (recommended for complex projects)
+
+Split the build across **two levels**: a base level for foundational modules,
+then N parallel stacks for independent slices. Uses standard pipeline mechanisms
+with no additional infrastructure.
 
 ```yaml
 levels:
-  - id: L0
-    repos: [incubator-kie]   # single-repo level
-    slices: 4                # split across 4 parallel runners
+  # L1: base modules — foundational things everything depends on
+  - id: L1
+    stacks:
+      - repos: [incubator-kie]
+        name: base
+        extra-args: "-pl kie-parent,drools-bom,kie-api -am"  # -am builds transitive deps
+
+  # L2: N parallel stacks, each building an independent group
+  #     L1 artifacts are available so -am is not needed here
+  - id: L2
+    depends-on: [L1]
+    stacks:
+      - repos: [incubator-kie]
+        name: slice-a
+        extra-args: "-pl drools-core,drools-compiler,drools-commands"
+      - repos: [incubator-kie]
+        name: slice-b
+        extra-args: "-pl optaplanner-core,optaplanner-persistence"
+      - repos: [incubator-kie]
+        name: slice-c
+        extra-args: "-pl jbpm-flow,jbpm-human-task"
+```
+
+This is the **proven pattern** (used for `qhorus` in casehub-all with
+`extra-args: "-pl api -am"`). The setup wizard generates these stacks
+automatically from `generate-slices.py --dry-run` output.
+
+**When to use:** Projects with SNAPSHOT BOM imports between modules, Maven
+plugin dependencies on project-internal JARs, or multiple Maven groups
+(e.g. `org.kie` + `org.jbpm` + `org.drools`).
+
+### Strategy B: Automatic `slices: N` (simpler projects)
+
+For projects without cross-group dependencies or profile-conditional modules,
+`slices: N` assigns modules automatically at build time:
+
+```yaml
+levels:
+  - id: L1
+    repos: [my-service]     # single-repo level
+    slices: 4               # split across 4 parallel runners
 ```
 
 `repos:` must contain exactly one repo when `slices:` is set.
 
-**How modules are assigned at build time** (`generate-slices.py`):
-1. Discovers all modules via the build provider
-2. Builds the intra-repo dependency graph using `artifact-group` as the groupId filter
-3. Modules with more than 2 direct intra-repo dependents go into "base" (built first on every runner)
-4. Remaining modules are grouped into connected components and bin-packed into N balanced slices by estimated build time
+**How modules are assigned** (`generate-slices.py`):
+1. Discovers top-level `<modules>` entries from the root pom.xml (profile-conditional
+   modules in `<profiles>` are excluded — they may not be in the default reactor)
+2. Builds the intra-repo dependency graph using `artifact-sweep-path` as the groupId filter
+   (use `artifact-sweep-path: org` for multi-group projects to capture cross-group deps
+   like `org.kie → org.drools`; falls back to `artifact-group` if not set)
+3. Modules with more than 2 direct intra-repo dependents go into "base"
+4. Remaining modules are grouped into connected components and bin-packed into N slices
 
-**`artifact-group` is required.** Without it, all modules appear independent
-(empty dependency graph): base = 0, slices are random. Set it in `overunity.yaml`:
-`artifact-group: org/kie` for `org.kie`, `artifact-group: io/myorg` for `io.myorg`.
+**`artifact-sweep-path` is required for multi-group projects.** Without it, cross-group
+dependencies (e.g. `org.kie:kie-memory-compiler → org.drools:drools-util`) are invisible
+and modules may be assigned to wrong slices. Set in `overunity.yaml`:
+```yaml
+build:
+  artifact-group: org/kie           # warm-cache exclude — keep narrow
+  artifact-sweep-path: org          # dependency graph — broad enough to cover all groups
+```
 
 **Projected speedup** — wall-clock ≈ base time + longest slice time. For a
 101-module repo with `slices: 4`: ~3 min base + ~16 min/slice ≈ 20 min total
@@ -177,6 +228,9 @@ python3 .overunity/scripts/generate-slices.py --dry-run \
 
 The setup wizard runs this automatically and lets you tune the slice count
 before writing files.
+
+**When to use:** Single-group Maven projects, Gradle projects, projects without
+internal Maven plugin JARs as plugin dependencies.
 
 ## Test Slices
 
