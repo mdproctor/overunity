@@ -517,7 +517,10 @@ for mod in modules:
                 for dep in mt.findall('.//m:dependencies/m:dependency', ns):
                     g = dep.find('m:groupId', ns)
                     a = dep.find('m:artifactId', ns)
-                    if g is not None and a is not None and g.text == gid:
+                    # Prefix match: 'org.kie' matches 'org.kie', but also
+                    # 'org' (from artifact-sweep-path) matches 'org.kie','org.drools' etc.
+                    if g is not None and a is not None and g.text and (
+                            g.text == gid or g.text.startswith(gid + '.')):
                         dep_dir = aid_to_dir.get(a.text)
                         if dep_dir and dep_dir != mod:
                             deps.append(dep_dir)
