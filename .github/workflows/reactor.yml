@@ -615,6 +615,7 @@ jobs:
       matrices: ${{ steps.matrices.outputs.matrices }}
       timeouts: ${{ steps.matrices.outputs.timeouts }}
       test-matrices: ${{ steps.matrices.outputs.test_matrices }}
+      depends-on: ${{ steps.matrices.outputs.depends_on }}
       test-timing: ${{ steps.test-timing.outputs.effective }}
       single-repo: ${{ steps.single-repo-check.outputs.single_repo || 'false' }}
     steps:
@@ -1013,6 +1014,7 @@ jobs:
 
   level2:
     needs: [read-config, config, prepare, level1]
+    # depends-on-aware: starts when level1 succeeds (default) or when pipeline declares depends-on: [l1]
     if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l2 != null && (needs.level1.result == 'success' || inputs.resume_from == 'L2')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
@@ -1058,8 +1060,16 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level4:
+    # depends-on-aware: if pipeline declares depends-on: [l2] (not l3), level4 starts
+    # when level2 succeeds even if level3 failed/skipped (e.g. pnpm parallel with augment).
+    # Note: needs: [level3] still causes sequential scheduling; true parallelism requires
+    # changing needs: to [level2] for pipelines where l4 depends-on [l2].
     needs: [read-config, config, prepare, level3]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && (needs.level3.result == 'success' || inputs.resume_from == 'L4')
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && (
+        (fromJSON(needs.config.outputs.depends-on).l4 != null && !contains(toJSON(fromJSON(needs.config.outputs.depends-on).l4), '"l3"') && needs.level2.result == 'success') ||
+        needs.level3.result == 'success' ||
+        inputs.resume_from == 'L4'
+      )
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L4

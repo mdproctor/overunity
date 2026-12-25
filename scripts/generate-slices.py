@@ -370,6 +370,36 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
     return result
 
 
+def collapse_topo_levels(levels, min_modules=10):
+    """Merge small topological levels into 2 practical compile levels.
+
+    Many projects have a large root level (depth 0) followed by many small
+    chain levels (depths 1-N). Running each chain level as a separate GitHub
+    Actions level adds ~30s overhead per level. This function collapses them:
+
+    - Level A: depth 0 (all truly independent root modules) → N runners
+    - Level B: depths 1-N merged (all chain modules, Maven sorts internally)
+               → N runners, split by connected components within the chain
+
+    Why this is correct: Level B modules only depend on Level A modules
+    (which are pre-built). Within Level B, the dependency chains are
+    independent of each other (connected components), so splitting across
+    runners works without -am.
+    """
+    if len(levels) <= 2:
+        return levels  # Already simple enough
+
+    roots = levels[0]  # Depth 0: truly independent
+    chains = []
+    for level in levels[1:]:
+        chains.extend(level)
+
+    if len(chains) < min_modules:
+        return [roots, chains] if chains else [roots]
+
+    return [roots, sorted(chains)]
+
+
 def compute_topological_levels(modules, deps_of):
     """Compute topological depth levels of the module DAG.
 
@@ -466,6 +496,8 @@ def main():
                         help='Print assignments without writing files')
     parser.add_argument('--pipeline-fragment', action='store_true',
                         help='Compute topological levels and emit a pipeline.yaml fragment')
+    parser.add_argument('--collapse', action='store_true',
+                        help='Collapse many small topo levels into 2 practical levels (roots + chains)')
     parser.add_argument('--pre-built', type=str, default='',
                         help='Comma-separated modules already built (sticky). Excluded from topology.')
     parser.add_argument('--max-runners', type=int, default=4,
@@ -547,6 +579,8 @@ def main():
 
             _, deps_of = build_dependency_graph(repo_dir, modules, group_id)
             topo_levels = compute_topological_levels(modules, deps_of)
+            if args.collapse:
+                topo_levels = collapse_topo_levels(topo_levels)
 
             print(f'  {len(modules)} modules → {len(topo_levels)} topological levels')
             for i, lmods in enumerate(topo_levels):

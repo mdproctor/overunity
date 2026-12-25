@@ -540,10 +540,21 @@ def main():
             if matrix.get('include'):
                 test_matrices[key] = matrix
 
+    # Build depends-on map: level_key -> list of level_keys it depends on.
+    # reactor.yml uses this to determine which prior levels must succeed before
+    # starting a level, enabling true parallelism when levels share a common
+    # ancestor but don't depend on each other (e.g. augmentation ∥ pnpm tools).
+    depends_on_map = {}
+    for level in pipeline.get('levels', []):
+        key = level['id'].lower()
+        raw_deps = level.get('depends-on', [])
+        depends_on_map[key] = [d.lower() for d in raw_deps] if raw_deps else None
+
     outputs = {
         'matrices': json.dumps(matrices),
         'timeouts': json.dumps(timeouts),
         'test_matrices': json.dumps(test_matrices),
+        'depends_on': json.dumps(depends_on_map),
     }
 
     if args.preview:
