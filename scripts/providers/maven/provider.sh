@@ -465,9 +465,14 @@ pom = os.path.join('$repo_dir', 'pom.xml')
 if not os.path.isfile(pom):
     exit(0)
 tree = ET.parse(pom)
-mods = tree.findall('.//m:modules/m:module', ns)
+root = tree.getroot()
+# Use direct child path (no //) to avoid profile-conditional modules.
+# Modules inside <profiles><profile><modules> are only in the reactor when
+# the profile is explicitly activated. Using .// would include them, causing
+# '-pl profile-module' to fail because Maven's default reactor excludes them.
+mods = root.findall('m:modules/m:module', ns)
 if not mods:
-    mods = tree.findall('.//modules/module')
+    mods = root.findall('modules/module')
 for mod in mods:
     if mod.text:
         print(mod.text)
