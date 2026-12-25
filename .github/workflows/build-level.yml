@@ -116,7 +116,7 @@ jobs:
       - name: Checkout overunity scripts
         if: steps.overunity-cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
-        with: { repository: mdproctor/overunity, path: .overunity }
+        with: { repository: mdproctor/overunity, path: .overunity, ref: main }
       - name: Resolve effective provider
         id: effective-provider
         run: |

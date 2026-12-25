@@ -226,6 +226,7 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
+          ref: main
       - id: config
         run: |
           pip install --user pyyaml 2>&1 || true
@@ -292,6 +293,7 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
+          ref: main
       - if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         uses: actions/setup-java@v4
         with:
@@ -625,6 +627,7 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
+          ref: main
       - name: Initialize CI dashboard
         if: needs.read-config.outputs.dashboard-url != '' || needs.read-config.outputs.dashboard-backend == 'github-pages'
         env:
@@ -796,6 +799,7 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
+          ref: main
       - name: Resolve provider
         if: inputs.build_mode != 'dry'
         id: provider
@@ -1363,6 +1367,7 @@ jobs:
         with:
           repository: mdproctor/overunity
           path: .overunity
+          ref: main
       - name: Resolve provider
         id: provider
         run: |
