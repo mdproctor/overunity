@@ -217,11 +217,13 @@ if [ -n "${SLICE_LABEL:-}" ]; then
 import json, sys
 data = json.load(open('$ASSIGNMENTS'))
 label = '$SLICE_LABEL'
-repo = '$REPO_DIR'
 for item in data:
     if item.get('level') == '$LEVEL':
-        base = [repo + '/' + m for m in item.get('base', [])]
-        slices = [repo + '/' + m for m in item.get('slices', {}).get(label, [])]
+        # Paths are relative to the repo dir (pom.xml basedir) — no repo/ prefix.
+        # -f incubator-kie/pom.xml -pl kie-api is correct;
+        # -f incubator-kie/pom.xml -pl incubator-kie/kie-api resolves to the wrong path.
+        base = list(item.get('base', []))
+        slices = list(item.get('slices', {}).get(label, []))
         print(','.join(base + slices))
         sys.exit(0)
 print('')
