@@ -504,10 +504,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         run: |
+          export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
           npx --yes playwright install chromium 2>/dev/null || true
-          echo "::notice::Playwright browsers cached to ~/.cache/ms-playwright"
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ~/.cache/ms-playwright
+          echo "::notice::Playwright browsers cached to $HOME/.cache/ms-playwright"
       - name: Save Playwright browser cache
         if: always() && needs.read-config.outputs.warm-playwright == 'true' && needs.read-config.outputs.extra-cache-key != ''
         uses: actions/cache/save@v4
