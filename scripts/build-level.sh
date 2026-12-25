@@ -236,8 +236,11 @@ print('')
   echo "::notice::Slice mode: label=$SLICE_LABEL, $SLICE_COUNT modules (base+slice) via -pl"
   # Keep BUILD_FILE as the main pom.xml (provider_build_file = pom.xml); prepend repo/ prefix
   # via the standard BF="$repo/$BUILD_FILE" logic below.
-  # Add -pl to BUILD_EXTRA so the main reactor builds only this slice's modules.
-  BUILD_EXTRA="${BUILD_EXTRA:+$BUILD_EXTRA }-pl $SLICE_MODULES"
+  # Add -pl -am to BUILD_EXTRA. -am (also-make) ensures Maven also builds reactor
+  # dependencies missing from the -pl list — including plugin dependencies declared
+  # in <plugin><dependencies> which provider_module_graph doesn't track.
+  # Without -am, modules like optaplanner-ide-config (a plugin dep) would not be built.
+  BUILD_EXTRA="${BUILD_EXTRA:+$BUILD_EXTRA }-pl $SLICE_MODULES -am"
 fi
 
 REPO_COUNT=$(echo $REPOS | wc -w)
