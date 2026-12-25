@@ -16,7 +16,10 @@ Outputs (shell variables):
   OVERUNITY_JAVA_VERSION        — Java version (provider-specific)
   OVERUNITY_NODE_VERSION        — Node version (provider-specific)
   OVERUNITY_BASE_MODULES        — space-separated base module dirs
-  OVERUNITY_ARTIFACT_GROUP      — artifact group path (e.g. io/myorg)
+  OVERUNITY_ARTIFACT_GROUP      — artifact group path for warm cache exclude (e.g. org/kie)
+  OVERUNITY_ARTIFACT_SWEEP_PATH — path swept for artifact collection (default: artifact-group;
+                                  set broader to capture multi-group projects, e.g. org for
+                                  projects with org/kie + org/jbpm + org/drools sub-groups)
   OVERUNITY_PIPELINE            — path to pipeline.yaml
   OVERUNITY_DASHBOARD_BACKEND   — cloudflare | github-pages | none
   OVERUNITY_DASHBOARD_URL       — dashboard worker URL (cloudflare)
@@ -91,6 +94,7 @@ def resolve_config(raw):
         'OVERUNITY_NODE_VERSION': str(build.get('node-version', '22')),
         'OVERUNITY_BASE_MODULES': ' '.join(build.get('base-modules', [])),
         'OVERUNITY_ARTIFACT_GROUP': build.get('artifact-group', ''),
+        'OVERUNITY_ARTIFACT_SWEEP_PATH': build.get('artifact-sweep-path', build.get('artifact-group', '')),
         'OVERUNITY_BUILD_FILE': build.get('build-file', ''),
         'OVERUNITY_CACHE_PATH': build.get('cache-path', {'maven': '~/.m2/repository', 'gradle': '~/.gradle/caches', 'npm': 'node_modules', 'rust': '~/.cargo/registry', 'dotnet': '~/.nuget/packages'}.get(build.get('provider', 'maven'), '~/.m2/repository')),
         'OVERUNITY_PIPELINE': raw.get('pipeline', 'pipeline.yaml'),

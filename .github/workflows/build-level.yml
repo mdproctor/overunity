@@ -242,7 +242,10 @@ jobs:
           # m2-* artifacts are always Maven JARs — always install to ~/.m2/repository
           # regardless of the current level's provider (pnpm, npm, rust etc. need them too
           # when they depend on Maven output from a previous level)
-          M2_PATH="$HOME/.m2/repository/${{ steps.config.outputs.artifact-group }}"
+          # Use artifact-sweep-path for merge destination when set (multi-group projects).
+          # Falls back to artifact-group for single-group projects (backward compatible).
+          SWEEP="${{ steps.config.outputs.artifact-sweep-path || steps.config.outputs.artifact-group }}"
+          M2_PATH="$HOME/.m2/repository${SWEEP:+/$SWEEP}"
           mkdir -p "$M2_PATH"
           for dir in /tmp/m2-artifacts/m2-*/; do
             [ -d "$dir" ] || continue
@@ -330,6 +333,7 @@ jobs:
           OVERUNITY_BUILD_CMD_OVERRIDES: ${{ matrix.build_cmd_overrides || '{}' }}
           OVERUNITY_TEST_CMD_OVERRIDES: ${{ matrix.test_cmd_overrides || '{}' }}
           OVERUNITY_FLAKY_DETECTION: ${{ steps.config.outputs.flaky-detection }}
+          OVERUNITY_ARTIFACT_SWEEP_PATH: ${{ steps.config.outputs.artifact-sweep-path }}
           COREPACK_ENABLE_STRICT: "0"
         run: |
           bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.effective-provider.outputs.provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ matrix.level_flags || inputs.build_flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --submodule-depth "${{ steps.config.outputs.submodule-depth || '50' }}"

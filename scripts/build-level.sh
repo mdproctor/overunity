@@ -183,6 +183,15 @@ touch /tmp/m2-snapshot.txt
 
 # Build
 ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
+# Sweep path for artifact collection — broader than ARTIFACT_PATH for multi-group projects.
+# artifact-sweep-path: org captures org/kie + org/jbpm + org/drools + org/optaplanner.
+# Defaults to ARTIFACT_PATH when not set (single-group projects).
+SWEEP_PATH="${OVERUNITY_ARTIFACT_SWEEP_PATH:-}"
+if [ -n "$SWEEP_PATH" ] && [ "$SWEEP_PATH" != "$ARTIFACT_GROUP" ]; then
+  ARTIFACT_SWEEP="$CACHE_PATH/$SWEEP_PATH"
+else
+  ARTIFACT_SWEEP="$ARTIFACT_PATH"
+fi
 SKIP_FLAG=""
 if [ "$BUILD_MODE" = "compile" ]; then
   SKIP_FLAG="$(provider_skip_tests_flag)"
@@ -322,10 +331,12 @@ if [ "$TEST_ONLY" != "true" ]; then
       done
     done
   done
-  # Sweep for artifacts with irregular names missed by prefix matching
-  if [ -f /tmp/m2-snapshot.txt ] && [ -d "$ARTIFACT_PATH" ]; then
-    find "$ARTIFACT_PATH" -type f -newer /tmp/m2-snapshot.txt 2>/dev/null | while IFS= read -r f; do
-      rel="${f#$ARTIFACT_PATH/}"
+  # Sweep for artifacts with irregular names missed by prefix matching.
+  # Uses ARTIFACT_SWEEP (may be broader than ARTIFACT_PATH) to capture multi-group
+  # projects (e.g. org/kie + org/jbpm + org/drools when artifact-sweep-path: org).
+  if [ -f /tmp/m2-snapshot.txt ] && [ -d "$ARTIFACT_SWEEP" ]; then
+    find "$ARTIFACT_SWEEP" -type f -newer /tmp/m2-snapshot.txt 2>/dev/null | while IFS= read -r f; do
+      rel="${f#$ARTIFACT_SWEEP/}"
       dest="/tmp/m2-upload/$rel"
       [ -f "$dest" ] && continue
       mkdir -p "$(dirname "$dest")"

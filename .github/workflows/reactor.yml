@@ -172,6 +172,7 @@ jobs:
       node-version: ${{ steps.config.outputs.OVERUNITY_NODE_VERSION }}
       base-modules: ${{ steps.config.outputs.OVERUNITY_BASE_MODULES }}
       artifact-group: ${{ steps.config.outputs.OVERUNITY_ARTIFACT_GROUP }}
+      artifact-sweep-path: ${{ steps.config.outputs.OVERUNITY_ARTIFACT_SWEEP_PATH }}
       pipeline-path: ${{ steps.config.outputs.OVERUNITY_PIPELINE }}
       dashboard-url: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_URL }}
       dashboard-backend: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_BACKEND }}
