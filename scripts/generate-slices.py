@@ -64,9 +64,13 @@ def call_provider(fn_call, fatal=False):
 
 
 def load_config(config_path):
-    """Load artifact-group and org from overunity.yaml.
+    """Load artifact-group, artifact-sweep-path, and org from overunity.yaml.
 
     Returns (group_id, org) where group_id is dot-form (io.myorg).
+    For the dependency graph, use artifact-sweep-path (broader) if set,
+    so cross-group deps (org.kie → org.drools) are captured correctly.
+    artifact-group only covers one Maven group and misses intra-project
+    cross-group dependencies in multi-group projects like KIE.
     Returns ('', '') if the file doesn't exist.
     """
     if not os.path.isfile(config_path):
@@ -77,8 +81,11 @@ def load_config(config_path):
         return '', ''
     with open(config_path) as f:
         raw = yaml.safe_load(f) or {}
-    artifact_group = raw.get('build', {}).get('artifact-group', '')
-    group_id = artifact_group.replace('/', '.') if artifact_group else ''
+    build = raw.get('build', {})
+    artifact_group = build.get('artifact-group', '')
+    # Use sweep-path for dependency graph so cross-group deps are included.
+    sweep_path = build.get('artifact-sweep-path', artifact_group)
+    group_id = sweep_path.replace('/', '.') if sweep_path else ''
     org = raw.get('org', '')
     return group_id, org
 
