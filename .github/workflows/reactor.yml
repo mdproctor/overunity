@@ -442,12 +442,6 @@ jobs:
               mvn dependency:go-offline org.apache.maven.plugins:maven-clean-plugin::clean -f "$pom" --batch-mode -ntp -q 2>/dev/null || true
             done
           fi
-          # Warm tool binaries: download and cache in ~/.overunity-bin-cache.
-          WARM_BINS="${OVERUNITY_WARM_BINARIES:-[]}"
-          if [ "$WARM_BINS" != "[]" ] && [ "$WARM_BINS" != "" ]; then
-            echo "Warming tool binaries..."
-            python3 .overunity/scripts/warm-binaries.py
-          fi
           ELAPSED=$(( $(date +%s) - START ))
           CACHE_SIZE_AFTER=$(du -s "$CACHE_PATH" 2>/dev/null | cut -f1 || echo 0)
           DELTA=$(( CACHE_SIZE_AFTER - CACHE_SIZE_BEFORE ))
@@ -458,6 +452,14 @@ jobs:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
           OVERUNITY_EXTRA_WARM_COMMANDS: ${{ needs.read-config.outputs.extra-warm-commands || '' }}
           OVERUNITY_WARM_MAVEN_POMS: ${{ needs.read-config.outputs.warm-maven-poms || '' }}
+      # Warm tool binaries — runs always (even on cache hit) because binaries are new
+      # additions not present in older caches. Idempotent: skips already-cached entries.
+      - name: Warm tool binaries
+        if: always() && needs.read-config.outputs.warm-binaries != '[]' && needs.read-config.outputs.warm-binaries != ''
+        continue-on-error: true
+        timeout-minutes: 10
+        run: python3 .overunity/scripts/warm-binaries.py
+        env:
           OVERUNITY_WARM_BINARIES: ${{ needs.read-config.outputs.warm-binaries || '[]' }}
       - name: Warm npm cache for Quinoa repos
         if: always() && hashFiles('.gitmodules') != ''
@@ -481,15 +483,17 @@ jobs:
               fi
             done
           done
+      # Playwright setup — runs always (even on cache hit) because browsers may not
+      # be in an older cache. The npx call is fast when browsers already exist.
       - name: Warm Playwright browsers
-        if: always() && needs.read-config.outputs.warm-playwright == 'true' && steps.cache-restore.outputs.cache-hit != 'true'
+        if: always() && needs.read-config.outputs.warm-playwright == 'true'
         continue-on-error: true
         timeout-minutes: 10
         uses: actions/setup-node@v4
         with:
           node-version: ${{ needs.read-config.outputs.node-version || '20' }}
       - name: Install Playwright browsers
-        if: always() && needs.read-config.outputs.warm-playwright == 'true' && steps.cache-restore.outputs.cache-hit != 'true'
+        if: always() && needs.read-config.outputs.warm-playwright == 'true'
         continue-on-error: true
         timeout-minutes: 10
         run: |
@@ -497,6 +501,12 @@ jobs:
           echo "::notice::Playwright browsers cached to ~/.cache/ms-playwright"
         env:
           PLAYWRIGHT_BROWSERS_PATH: ~/.cache/ms-playwright
+      - name: Save Playwright browser cache
+        if: always() && needs.read-config.outputs.warm-playwright == 'true' && needs.read-config.outputs.extra-cache-key != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
       # Strip before saving the dep cache:
       # 1. Project artifacts: come from pipeline propagation (upload/download-artifact),
       #    not from the dep cache. Keeping them wastes cache space and can mask
