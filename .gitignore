@@ -7,3 +7,4 @@ wksp
 dashboard-bundle.js
 node_modules/
 dist/
+.plan
