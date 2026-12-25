@@ -150,8 +150,43 @@ def build_matrix(level, repo_name=''):
     stacks = level.get('stacks', [])
 
     if level.get('slices'):
-        labels = [chr(ord('a') + i) for i in range(level['slices'])]
-        return {'slice': labels}
+        n_slices = level['slices']
+        if n_slices > 26:
+            import sys as _sys
+            print(f"ERROR: level {level_id} has slices: {n_slices} > 26 (check-pipeline-consistency.py "
+                  f"should have caught this)", file=_sys.stderr)
+            raise SystemExit(1)
+        slice_repo = (level.get('repos') or [''])[0]
+        labels = [chr(ord('a') + i) for i in range(n_slices)]
+        level_flags = level.get('level-flags', '')
+        extra_args_map = level.get('extra-args', {})
+        level_provider = level.get('provider', '')
+        artifact_install = level.get('artifact-install', [])
+        build_cmd_overrides_map = level.get('build-cmd', {})
+        test_cmd_overrides_map = level.get('test-cmd', {})
+        includes = []
+        for label in labels:
+            entry = {
+                'name': f'{slice_repo}-slice-{label}',
+                'repos': slice_repo,
+                'slice_label': label,
+            }
+            if level_flags:
+                entry['level_flags'] = level_flags
+            if slice_repo in extra_args_map:
+                entry['extra_args'] = extra_args_map[slice_repo]
+            if artifact_install:
+                entry['artifact_install'] = json.dumps(artifact_install)
+            if slice_repo in build_cmd_overrides_map:
+                entry['build_cmd_overrides'] = json.dumps(
+                    {slice_repo: build_cmd_overrides_map[slice_repo]})
+            if slice_repo in test_cmd_overrides_map:
+                entry['test_cmd_overrides'] = json.dumps(
+                    {slice_repo: test_cmd_overrides_map[slice_repo]})
+            if level_provider:
+                entry['level_provider'] = level_provider
+            includes.append(entry)
+        return {'include': includes}
 
     build_file_overrides = level.get('build-file', {})
     extra_args = level.get('extra-args', {})
@@ -284,19 +319,23 @@ def filter_pipeline_for_changed_repos(pipeline, changed_repos_str):
     def stack_has_changed(stack):
         return any(r in changed_set for r in _stack_repos(stack))
 
-    # Find lowest level index with a changed repo
+    # Find lowest level index with a changed repo (stacks or sliced repos)
     min_changed = None
     for i, level in enumerate(levels):
-        if any(stack_has_changed(s) for s in level.get('stacks', [])):
+        in_stacks = any(stack_has_changed(s) for s in level.get('stacks', []))
+        in_slice_repos = any(r in changed_set for r in level.get('repos', []))
+        if in_stacks or in_slice_repos:
             min_changed = i
             break
 
     filtered_levels = []
     for i, level in enumerate(levels):
         if min_changed is None or i < min_changed:
-            # No changes found (or level is before first change): empty stacks
+            # No changes found (or level is before first change): empty stacks and slices
             filtered = dict(level)
             filtered['stacks'] = []
+            if level.get('slices'):
+                filtered['slices'] = 0  # falsy: build_matrix skips the slice path
             filtered_levels.append(filtered)
         elif i == min_changed:
             # First changed level: keep only stacks with changed repos
