@@ -41,7 +41,8 @@ stack, repos build sequentially.
 | `depends-on` | list | no | previous level | Explicit level dependencies (e.g. `[L0]`). Used when levels are non-sequential or to skip intermediate levels. |
 | `resume` | boolean | no | false | Allow resuming from this level |
 | `timeout` | integer | no | 30 | Build timeout in minutes |
-| `extra-args` | map | no | — | Per-repo extra build args |
+| `level-flags` | string | no | — | Build flags for this level only, **replacing** the global `build.flags` from `overunity.yaml`. Use when a level intentionally needs different flags (e.g. a compile-only level and an augmentation level). `extra-args` still appends to whichever flags are active. |
+| `extra-args` | map | no | — | Per-repo extra build args, appended to `level-flags` (or global `build.flags` if `level-flags` is absent) |
 | `names` | map | no | — | Display name overrides |
 | `build-file` | map | no | — | Build file path overrides |
 | `build-cmd` | map | no | — | Per-repo custom build command. Overrides the provider's default. Runs via `bash -c` so `&&` and shell syntax work. |

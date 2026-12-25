@@ -157,6 +157,7 @@ def build_matrix(level, repo_name=''):
     extra_args = level.get('extra-args', {})
     name_overrides = level.get('names', {})
     level_provider = level.get('provider', '')
+    level_flags = level.get('level-flags', '')
     build_cmd_overrides = level.get('build-cmd', {})
     test_cmd_overrides = level.get('test-cmd', {})
     artifact_install = level.get('artifact-install', [])
@@ -222,6 +223,8 @@ def build_matrix(level, repo_name=''):
 
         if level_provider:
             entry['level_provider'] = level_provider
+        if level_flags:
+            entry['level_flags'] = level_flags
         includes.append(entry)
 
     return {'include': includes}
