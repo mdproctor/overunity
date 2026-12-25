@@ -50,6 +50,7 @@ while [ $# -gt 0 ]; do
     --test-only) TEST_ONLY="$2"; shift 2 ;;
     --skip-tests) SKIP_TESTS="$2"; shift 2 ;;
     --submodule-depth) SUBMODULE_DEPTH="$2"; shift 2 ;;
+    --slice-label) SLICE_LABEL="$2"; shift 2 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
@@ -201,6 +202,20 @@ if [ "$SKIP_TESTS" = "true" ]; then
 fi
 
 BUILD_FILE="$(provider_build_file)" || { echo "::error::provider must implement provider_build_file"; exit 1; }
+
+# Slice mode: override build file to use the slice-specific aggregator XML
+if [ -n "${SLICE_LABEL:-}" ]; then
+  REPO_DIR=$(echo "$REPOS" | awk '{print $1}')
+  SLICE_BUILD_FILE="build/${REPO_DIR}-slices/aggregator-slice-${SLICE_LABEL}.xml"
+  if [ ! -f "$SLICE_BUILD_FILE" ]; then
+    echo "::error::Slice aggregator not found: $SLICE_BUILD_FILE (was slice-plan artifact downloaded to build/?)"
+    exit 1
+  fi
+  export OVERUNITY_BUILD_FILE="$SLICE_BUILD_FILE"
+  BUILD_FILE="$SLICE_BUILD_FILE"
+  echo "::notice::Slice mode: building $SLICE_BUILD_FILE (label=$SLICE_LABEL)"
+fi
+
 REPO_COUNT=$(echo $REPOS | wc -w)
 
 TIMING_BUILD_START=$(date +%s)
@@ -278,6 +293,10 @@ fi
 
 for repo in $REPOS; do
   BF="$repo/$BUILD_FILE"
+  # Slice mode: BUILD_FILE is already workspace-relative (build/...) — skip the repo/ prefix
+  if echo "$BUILD_FILE" | grep -q '^build/'; then
+    BF="$BUILD_FILE"
+  fi
   if [ "$BUILD_FILE_OVERRIDES" != "{}" ]; then
     OVERRIDE=$(echo "$BUILD_FILE_OVERRIDES" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('$repo',''))" 2>/dev/null || true)
     if [ -n "$OVERRIDE" ]; then BF="$OVERRIDE"; fi
