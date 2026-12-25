@@ -298,11 +298,18 @@ jobs:
         continue-on-error: true
       - name: Restore tool binary cache
         if: steps.config.outputs.warm-binaries != '[]' && steps.config.outputs.warm-binaries != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.overunity-bin-cache
+          key: overunity-bin-cache-${{ runner.os }}-${{ hashFiles('overunity.yaml') }}
+          restore-keys: overunity-bin-cache-${{ runner.os }}-
+      - name: Install cached tool binaries
+        if: steps.config.outputs.warm-binaries != '[]' && steps.config.outputs.warm-binaries != ''
         run: |
           BIN_CACHE="$HOME/.overunity-bin-cache"
           if [ -d "$BIN_CACHE" ] && [ -n "$(ls -A "$BIN_CACHE" 2>/dev/null)" ]; then
             cp "$BIN_CACHE"/* /usr/local/bin/ 2>/dev/null || true
-            echo "::notice::Restored $(ls "$BIN_CACHE" | wc -l | tr -d ' ') tool binaries from cache"
+            echo "::notice::Installed $(ls "$BIN_CACHE" | wc -l | tr -d ' ') tool binaries to /usr/local/bin"
           fi
       - name: Run pre-build commands
         if: steps.config.outputs.pre-build-commands != ''

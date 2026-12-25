@@ -461,6 +461,12 @@ jobs:
         run: python3 .overunity/scripts/warm-binaries.py
         env:
           OVERUNITY_WARM_BINARIES: ${{ needs.read-config.outputs.warm-binaries || '[]' }}
+      - name: Save tool binary cache
+        if: always() && needs.read-config.outputs.warm-binaries != '[]' && needs.read-config.outputs.warm-binaries != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.overunity-bin-cache
+          key: overunity-bin-cache-${{ runner.os }}-${{ hashFiles('overunity.yaml') }}
       - name: Warm npm cache for Quinoa repos
         if: always() && hashFiles('.gitmodules') != ''
         continue-on-error: true
