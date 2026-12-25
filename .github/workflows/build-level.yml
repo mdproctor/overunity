@@ -296,6 +296,14 @@ jobs:
           path: /tmp/artifact-map.json
           key: artifact-map-${{ steps.map-key.outputs.hash }}
         continue-on-error: true
+      - name: Restore tool binary cache
+        if: steps.config.outputs.warm-binaries != '[]' && steps.config.outputs.warm-binaries != ''
+        run: |
+          BIN_CACHE="$HOME/.overunity-bin-cache"
+          if [ -d "$BIN_CACHE" ] && [ -n "$(ls -A "$BIN_CACHE" 2>/dev/null)" ]; then
+            cp "$BIN_CACHE"/* /usr/local/bin/ 2>/dev/null || true
+            echo "::notice::Restored $(ls "$BIN_CACHE" | wc -l | tr -d ' ') tool binaries from cache"
+          fi
       - name: Run pre-build commands
         if: steps.config.outputs.pre-build-commands != ''
         run: |

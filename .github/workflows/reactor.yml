@@ -190,6 +190,9 @@ jobs:
       otel-service-name: ${{ steps.config.outputs.OVERUNITY_OTEL_SERVICE_NAME }}
       extra-warm-commands: ${{ steps.config.outputs.OVERUNITY_EXTRA_WARM_COMMANDS }}
       pre-build-commands: ${{ steps.config.outputs.OVERUNITY_PRE_BUILD_COMMANDS }}
+      warm-maven-poms: ${{ steps.config.outputs.OVERUNITY_WARM_MAVEN_POMS }}
+      warm-playwright: ${{ steps.config.outputs.OVERUNITY_WARM_PLAYWRIGHT }}
+      warm-binaries: ${{ steps.config.outputs.OVERUNITY_WARM_BINARIES }}
       maven-proxy: ${{ steps.config.outputs.OVERUNITY_MAVEN_PROXY }}
       maven-mirror: ${{ steps.config.outputs.OVERUNITY_MAVEN_MIRROR }}
       mirror-seed: ${{ steps.config.outputs.OVERUNITY_MIRROR_SEED }}
@@ -426,6 +429,25 @@ jobs:
               eval "$cmd" 2>/dev/null || true
             done
           fi
+          # Warm Maven plugin JARs for additional POMs (hybrid pnpm+Maven builds).
+          # dependency:go-offline only runs against repos with a root pom.xml.
+          # warm-maven-poms covers POMs used by pnpm packages that run Maven internally.
+          WARM_POMS="${OVERUNITY_WARM_MAVEN_POMS:-}"
+          if [ -n "$WARM_POMS" ]; then
+            echo "Warming Maven plugins for extra POMs..."
+            echo "$WARM_POMS" | tr '|' '\n' | while read -r pom; do
+              [ -z "$pom" ] && continue
+              [ -f "$pom" ] || continue
+              echo "  → $pom"
+              mvn dependency:go-offline org.apache.maven.plugins:maven-clean-plugin::clean -f "$pom" --batch-mode -ntp -q 2>/dev/null || true
+            done
+          fi
+          # Warm tool binaries: download and cache in ~/.overunity-bin-cache.
+          WARM_BINS="${OVERUNITY_WARM_BINARIES:-[]}"
+          if [ "$WARM_BINS" != "[]" ] && [ "$WARM_BINS" != "" ]; then
+            echo "Warming tool binaries..."
+            python3 .overunity/scripts/warm-binaries.py
+          fi
           ELAPSED=$(( $(date +%s) - START ))
           CACHE_SIZE_AFTER=$(du -s "$CACHE_PATH" 2>/dev/null | cut -f1 || echo 0)
           DELTA=$(( CACHE_SIZE_AFTER - CACHE_SIZE_BEFORE ))
@@ -435,6 +457,8 @@ jobs:
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
           OVERUNITY_EXTRA_WARM_COMMANDS: ${{ needs.read-config.outputs.extra-warm-commands || '' }}
+          OVERUNITY_WARM_MAVEN_POMS: ${{ needs.read-config.outputs.warm-maven-poms || '' }}
+          OVERUNITY_WARM_BINARIES: ${{ needs.read-config.outputs.warm-binaries || '[]' }}
       - name: Warm npm cache for Quinoa repos
         if: always() && hashFiles('.gitmodules') != ''
         continue-on-error: true
@@ -457,6 +481,22 @@ jobs:
               fi
             done
           done
+      - name: Warm Playwright browsers
+        if: always() && needs.read-config.outputs.warm-playwright == 'true' && steps.cache-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.read-config.outputs.node-version || '20' }}
+      - name: Install Playwright browsers
+        if: always() && needs.read-config.outputs.warm-playwright == 'true' && steps.cache-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          npx --yes playwright install chromium 2>/dev/null || true
+          echo "::notice::Playwright browsers cached to ~/.cache/ms-playwright"
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ~/.cache/ms-playwright
       # Strip before saving the dep cache:
       # 1. Project artifacts: come from pipeline propagation (upload/download-artifact),
       #    not from the dep cache. Keeping them wastes cache space and can mask
