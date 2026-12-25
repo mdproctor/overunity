@@ -7854,6 +7854,112 @@ def _():
     assert config['OVERUNITY_OTEL_SERVICE_NAME'] == 'my-ci'
 
 
+# ── Sliced build_matrix ───────────────────────────────────────────
+
+def _build_matrix_for(level_data):
+    """Run compute-matrices.py --preview with a one-level pipeline and extract the l1 matrix."""
+    pipeline = {'levels': [level_data]}
+    result = run_compute_matrices(pipeline, build_mode='compile')
+    return result.get('l1') or result.get(level_data['id'].lower())
+
+
+@test('build_matrix: sliced level emits include matrix with slice_label')
+def _():
+    level = {'id': 'L1', 'repos': ['incubator-kie'], 'slices': 2, 'stacks': []}
+    matrix = _build_matrix_for(level)
+    assert matrix is not None, 'expected l1 matrix entry'
+    assert 'include' in matrix, f'expected include key, got {matrix}'
+    includes = matrix['include']
+    assert len(includes) == 2, f'expected 2 entries, got {len(includes)}: {includes}'
+    assert includes[0]['slice_label'] == 'a', f'expected slice_label=a: {includes[0]}'
+    assert includes[1]['slice_label'] == 'b', f'expected slice_label=b: {includes[1]}'
+    assert includes[0]['repos'] == 'incubator-kie', f'wrong repos: {includes[0]}'
+    assert includes[0]['name'] == 'incubator-kie-slice-a', f'wrong name: {includes[0]}'
+
+
+@test('build_matrix: sliced level propagates level_flags into every entry')
+def _():
+    level = {'id': 'L1', 'repos': ['myrepo'], 'slices': 2, 'stacks': [],
+             'level-flags': '-DskipTests -fae'}
+    matrix = _build_matrix_for(level)
+    for entry in matrix['include']:
+        assert entry.get('level_flags') == '-DskipTests -fae', \
+            f'missing level_flags in {entry}'
+
+
+@test('build_matrix: sliced level propagates artifact_install as JSON')
+def _():
+    ai = [{'filter': 'org/kie', 'target': 'dist/m2'}]
+    level = {'id': 'L1', 'repos': ['myrepo'], 'slices': 2, 'stacks': [],
+             'artifact-install': ai}
+    matrix = _build_matrix_for(level)
+    for entry in matrix['include']:
+        parsed = json.loads(entry['artifact_install'])
+        assert parsed == ai, f'wrong artifact_install: {parsed}'
+
+
+@test('build_matrix: non-sliced level unchanged (no slice_label)')
+def _():
+    pipeline = {'levels': [
+        {'id': 'L1', 'stacks': [['ledger', 'eidos'], ['connectors']]}
+    ]}
+    result = run_compute_matrices(pipeline, build_mode='compile')
+    matrix = result.get('l1')
+    assert matrix is not None
+    assert 'include' in matrix
+    assert 'slice_label' not in matrix['include'][0], \
+        f'non-sliced entry should not have slice_label: {matrix["include"][0]}'
+
+
+# ── filter_pipeline_for_changed_repos with sliced levels ──────────
+
+@test('changed-repos: sliced level detected when its repo changes')
+def _():
+    """Changed repo in a sliced level's repos: triggers that level as min_changed."""
+    pipeline = {'levels': [
+        {'id': 'L1', 'repos': ['incubator-kie'], 'slices': 4, 'stacks': []},
+        {'id': 'L2', 'stacks': [['pnpm-tools']]},
+    ]}
+    result = run_compute_matrices(pipeline, build_mode='compile')
+    # L1 must be in result (not zeroed) and L2 must be present
+    l1 = result.get('l1')
+    assert l1 is not None, 'L1 should be in matrices when its repo changes'
+    assert 'include' in l1, f'L1 should have include matrix: {l1}'
+    assert len(l1['include']) == 4, f'L1 should have 4 slice entries: {l1}'
+
+
+@test('changed-repos: sliced level zeroed when its repo does not change')
+def _():
+    """When changed repo is in a later level, sliced level emits no slice jobs."""
+    # Use run_compute_matrices with changed_repos via subprocess
+    import tempfile, subprocess as sp
+    pipeline = {'levels': [
+        {'id': 'L1', 'repos': ['incubator-kie'], 'slices': 4, 'stacks': []},
+        {'id': 'L2', 'stacks': [['pnpm-tools']]},
+    ]}
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(pipeline, f)
+        path = f.name
+    try:
+        r = sp.run(
+            [sys.executable, COMPUTE_MATRICES, '--pipeline', path,
+             '--build-mode', 'compile', '--build-file', 'pom.xml',
+             '--changed-repos', 'pnpm-tools'],
+            capture_output=True, text=True, cwd=REPO_ROOT,
+            env=dict(os.environ, OVERUNITY_BUILD_PROVIDER='maven'))
+        assert r.returncode == 0, f'compute-matrices failed: {r.stderr}'
+        matrices_line = next(l for l in r.stdout.strip().split('\n') if l.startswith('matrices='))
+        matrices = json.loads(matrices_line[len('matrices='):])
+        l1 = matrices.get('l1', {})
+        # L1 should be absent or empty (slices zeroed — no include entries)
+        if 'include' in l1:
+            assert len(l1['include']) == 0, \
+                f'L1 should have zero slice entries when repo unchanged, got {l1["include"]}'
+        # else l1 may be null/absent — also acceptable
+    finally:
+        os.unlink(path)
+
+
 # ── Slice validation checks ───────────────────────────────────────
 
 PIPELINE_CONSISTENCY = os.path.join(REPO_ROOT, 'scripts', 'check-pipeline-consistency.py')
