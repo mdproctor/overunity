@@ -218,14 +218,22 @@ def build_matrix(level, repo_name=''):
                     stack_bfs[repo] = build_file_overrides[repo]
             if stack_bfs:
                 entry['build_file_overrides'] = json.dumps(stack_bfs)
-            stack_build_cmds = {r: build_cmd_overrides[r] for r in repos if r in build_cmd_overrides}
-            if stack_build_cmds:
-                entry['build_cmd_overrides'] = json.dumps(stack_build_cmds)
+            # Stack-level build-cmd merges with level-level (stack takes precedence per-repo)
+            merged_build_cmds = {r: build_cmd_overrides[r] for r in repos if r in build_cmd_overrides}
+            merged_build_cmds.update(stack.get('build-cmd', {}))
+            if merged_build_cmds:
+                entry['build_cmd_overrides'] = json.dumps(merged_build_cmds)
             stack_test_cmds = {r: test_cmd_overrides[r] for r in repos if r in test_cmd_overrides}
             if stack_test_cmds:
                 entry['test_cmd_overrides'] = json.dumps(stack_test_cmds)
-            if artifact_install:
-                entry['artifact_install'] = json.dumps(artifact_install)
+            # Stack-level artifact-install overrides level-level
+            effective_ai = stack.get('artifact-install', artifact_install)
+            if effective_ai:
+                entry['artifact_install'] = json.dumps(effective_ai)
+            # Stack-level provider overrides level-level provider
+            effective_provider = stack.get('provider', '') or level_provider
+            if effective_provider:
+                entry['level_provider'] = effective_provider
         else:
             repos_str = ' '.join(stack)
             display_parts = [name_overrides.get(r, r) for r in stack]
@@ -255,9 +263,9 @@ def build_matrix(level, repo_name=''):
                 entry['test_cmd_overrides'] = json.dumps(stack_test_cmds)
             if artifact_install:
                 entry['artifact_install'] = json.dumps(artifact_install)
+            if level_provider:
+                entry['level_provider'] = level_provider
 
-        if level_provider:
-            entry['level_provider'] = level_provider
         if level_flags:
             entry['level_flags'] = level_flags
         includes.append(entry)
