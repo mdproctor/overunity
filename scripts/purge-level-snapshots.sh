@@ -18,16 +18,11 @@ if [ -z "$ARTIFACT_PATH" ] || [ ! -d "$ARTIFACT_PATH" ]; then
   exit 0
 fi
 
-# Derive the artifact group suffix (last path component, e.g. "kie" from "org/kie")
-GROUP_SUFFIX=$(basename "$ARTIFACT_PATH")
-
 for repo in "$@"; do
-  # Try both "<group>-<repo>" (common naming convention) and "<repo>" prefixes
-  for PREFIX in "${GROUP_SUFFIX}-${repo}" "${repo}"; do
-    for dir in "$ARTIFACT_PATH"/"$PREFIX"*/; do
-      [ -d "$dir" ] || continue
-      rm -rf "$dir"
-      echo "::notice::Purged stale SNAPSHOT: $(basename "$dir")"
-    done
+  # Match *-<repo>* (e.g. "pages" matches "casehub-pages-npm") and <repo>* (direct prefix)
+  for dir in "$ARTIFACT_PATH"/*-"${repo}"*/ "$ARTIFACT_PATH"/"${repo}"*/; do
+    [ -d "$dir" ] || continue
+    rm -rf "$dir"
+    echo "::notice::Purged stale SNAPSHOT: $(basename "$dir")"
   done
 done

@@ -262,12 +262,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Query by run ID context — works whether called directly or as reusable workflow
-          IN_PROGRESS=$(gh api repos/${{ github.repository }}/actions/runs \
-            --jq '[.workflow_runs[] | select(.status == "in_progress" and .id != ${{ github.run_id }} and .name == "${{ github.workflow }}")] | length' \
+          IN_PROGRESS=$(gh api repos/$GITHUB_REPOSITORY/actions/runs \
+            --jq "[.workflow_runs[] | select(.status == \"in_progress\" and .id != $GITHUB_RUN_ID and .name == \"$GITHUB_WORKFLOW\")] | length" \
             2>/dev/null || echo "0")
           if [ "$IN_PROGRESS" -gt 0 ]; then
             echo "::error::Another build is already in progress. This run will be cancelled (if_running=abort)."
-            gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+            gh run cancel $GITHUB_RUN_ID --repo $GITHUB_REPOSITORY
             sleep 5
             exit 1
           fi
@@ -455,6 +455,37 @@ jobs:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
           OVERUNITY_EXTRA_WARM_COMMANDS: ${{ needs.read-config.outputs.extra-warm-commands || '' }}
           OVERUNITY_WARM_MAVEN_POMS: ${{ needs.read-config.outputs.warm-maven-poms || '' }}
+      # Strip before saving any cache:
+      # 1. Project artifacts: come from pipeline propagation (upload/download-artifact),
+      #    not from the dep cache. Keeping them wastes cache space and can mask
+      #    propagation failures.
+      # 2. _remote.repositories: Maven tracks which repo an artifact was downloaded
+      #    from. The warm cache downloads from one settings.xml context; level jobs
+      #    use a different one (--offline profile). Without stripping, Maven rejects
+      #    cached artifacts as "unavailable in current build context."
+      # 3. .lastUpdated: stale resolution failure markers. With updatePolicy=never,
+      #    Maven never retries — a past failure is permanent. Stripping forces
+      #    fresh resolution on next cache miss.
+      - name: Strip project artifacts and repo tracking from cache
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        run: |
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          ARTIFACT_PATH=$(provider_artifact_paths)
+          if [ -d "$ARTIFACT_PATH" ]; then
+            SIZE=$(du -s "$ARTIFACT_PATH" 2>/dev/null | cut -f1 || echo 0)
+            rm -rf "$ARTIFACT_PATH"
+            mkdir -p "$ARTIFACT_PATH"
+            echo "::notice::Stripped project artifacts from warm cache: ${SIZE}KB removed from $ARTIFACT_PATH"
+          fi
+          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
+          COUNT=$(find "$CACHE_PATH" -name '_remote.repositories' -type f 2>/dev/null | wc -l)
+          find "$CACHE_PATH" -name '_remote.repositories' -type f -delete 2>/dev/null || true
+          STALE=$(find "$CACHE_PATH" -name '*.lastUpdated' -type f 2>/dev/null | wc -l)
+          find "$CACHE_PATH" -name '*.lastUpdated' -type f -delete 2>/dev/null || true
+          echo "::notice::Stripped $COUNT _remote.repositories + $STALE .lastUpdated files"
+        env:
+          OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       # Warm tool binaries — runs always (even on cache hit) because binaries are new
       # additions not present in older caches. Idempotent: skips already-cached entries.
       - name: Warm tool binaries
@@ -515,37 +546,6 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
-      # Strip before saving the dep cache:
-      # 1. Project artifacts: come from pipeline propagation (upload/download-artifact),
-      #    not from the dep cache. Keeping them wastes cache space and can mask
-      #    propagation failures.
-      # 2. _remote.repositories: Maven tracks which repo an artifact was downloaded
-      #    from. The warm cache downloads from one settings.xml context; level jobs
-      #    use a different one (--offline profile). Without stripping, Maven rejects
-      #    cached artifacts as "unavailable in current build context."
-      # 3. .lastUpdated: stale resolution failure markers. With updatePolicy=never,
-      #    Maven never retries — a past failure is permanent. Stripping forces
-      #    fresh resolution on next cache miss.
-      - name: Strip project artifacts and repo tracking from cache
-        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
-        run: |
-          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
-          ARTIFACT_PATH=$(provider_artifact_paths)
-          if [ -d "$ARTIFACT_PATH" ]; then
-            SIZE=$(du -s "$ARTIFACT_PATH" 2>/dev/null | cut -f1 || echo 0)
-            rm -rf "$ARTIFACT_PATH"
-            mkdir -p "$ARTIFACT_PATH"
-            echo "::notice::Stripped project artifacts from warm cache: ${SIZE}KB removed from $ARTIFACT_PATH"
-          fi
-          CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
-          CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
-          COUNT=$(find "$CACHE_PATH" -name '_remote.repositories' -type f 2>/dev/null | wc -l)
-          find "$CACHE_PATH" -name '_remote.repositories' -type f -delete 2>/dev/null || true
-          STALE=$(find "$CACHE_PATH" -name '*.lastUpdated' -type f 2>/dev/null | wc -l)
-          find "$CACHE_PATH" -name '*.lastUpdated' -type f -delete 2>/dev/null || true
-          echo "::notice::Stripped $COUNT _remote.repositories + $STALE .lastUpdated files"
-        env:
-          OVERUNITY_ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
       - name: Seed Maven artifact store
         if: always() && needs.read-config.outputs.maven-proxy != '' && needs.read-config.outputs.mirror-seed != '' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
         continue-on-error: true
@@ -557,7 +557,7 @@ jobs:
           MIRROR_SEED_PATHS: ${{ needs.read-config.outputs.mirror-seed }}
       - name: Delete stale cache on dep change
         if: always() && steps.cache-restore.outputs.cache-hit == 'true' && steps.download.outputs.delta != '' && steps.download.outputs.delta > 10240
-        run: gh cache delete "deps-${{ runner.os }}-${{ needs.read-config.outputs.project-key }}-latest" --repo "${{ github.repository }}" || true
+        run: gh cache delete "deps-$RUNNER_OS-${{ needs.read-config.outputs.project-key }}-latest" --repo "$GITHUB_REPOSITORY" || true
         env:
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Save dependency cache
@@ -661,9 +661,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           LEVEL="${{ inputs.resume_from }}"
-          PREV_RUN=$(gh run list --workflow="${{ github.workflow }}" --repo ${{ github.repository }} --limit 10 --json databaseId,status --jq "[.[] | select(.status == \"completed\" and .databaseId != ${{ github.run_id }})][0].databaseId")
+          PREV_RUN=$(gh run list --workflow="$GITHUB_WORKFLOW" --repo $GITHUB_REPOSITORY --limit 10 --json databaseId,status --jq "[.[] | select(.status == \"completed\" and .databaseId != $GITHUB_RUN_ID)][0].databaseId")
           if [ -n "$PREV_RUN" ]; then
-            FAILED=$(gh run view "$PREV_RUN" --repo ${{ github.repository }} --json jobs --jq "[.jobs[] | select(.name | startswith(\"${LEVEL}:\")) | select(.conclusion != \"success\") | .name | split(\": \")[1]] | join(\",\")")
+            FAILED=$(gh run view "$PREV_RUN" --repo $GITHUB_REPOSITORY --json jobs --jq "[.jobs[] | select(.name | startswith(\"${LEVEL}:\")) | select(.conclusion != \"success\") | .name | split(\": \")[1]] | join(\",\")")
             if [ -n "$FAILED" ]; then
               echo "repos=$FAILED" >> "$GITHUB_OUTPUT"
               echo "::notice::Auto-detected failed repos at $LEVEL: $FAILED"
@@ -1430,12 +1430,17 @@ jobs:
             fi
           done
           echo "succeeded=$COUNT" >> "$GITHUB_OUTPUT"
+      - name: Export build result flags
+        if: always()
+        run: |
+          echo "BUILD_OK=${{ steps.result.outputs.build_ok }}" >> $GITHUB_ENV
+          echo "BUILD_CANCELLED=${{ steps.result.outputs.cancelled }}" >> $GITHUB_ENV
       - name: Classify cascade
         id: cascade
         if: steps.result.outputs.build_ok == 'true'
         run: |
           BEFORE="${{ github.event.before }}"
-          SHA="${{ github.sha }}"
+          SHA="$GITHUB_SHA"
           if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
             CHANGED_FILES=$(git diff --name-only "$BEFORE"..."$SHA" 2>/dev/null || echo "")
           else
@@ -1454,9 +1459,9 @@ jobs:
       - name: Finalize build
         if: always()
         run: |
-          if [ "${{ steps.result.outputs.cancelled }}" = "true" ]; then
+          if [ "$BUILD_CANCELLED" = "true" ]; then
             bash .overunity/scripts/update-progress.sh finish cancelled || true
-          elif [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
+          elif [ "$BUILD_OK" = "true" ]; then
             bash .overunity/scripts/update-progress.sh finish success || true
           else
             bash .overunity/scripts/update-progress.sh finish failure || true
@@ -1475,7 +1480,7 @@ jobs:
           source .overunity/scripts/backends/dashboard/${OVERUNITY_DASHBOARD_BACKEND}/backend.sh
           dashboard_read_progress > /tmp/progress.json
           CANCELLED_FLAG=""
-          if [ "${{ steps.result.outputs.cancelled }}" = "true" ]; then
+          if [ "$BUILD_CANCELLED" = "true" ]; then
             CANCELLED_FLAG="--cancelled"
           fi
           python3 .overunity/scripts/assemble-storage-payload.py \
@@ -1490,7 +1495,7 @@ jobs:
         run: |
           source .overunity/scripts/backends/counter/${OVERUNITY_COUNTER_BACKEND}/backend.sh
           CANCELLED_FLAG=""
-          if [ "${{ steps.result.outputs.cancelled }}" = "true" ]; then
+          if [ "$BUILD_CANCELLED" = "true" ]; then
             CANCELLED_FLAG="--cancelled"
           fi
           PAYLOAD=$(python3 .overunity/scripts/assemble-storage-payload.py --progress /tmp/progress.json --finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" $CANCELLED_FLAG)
@@ -1545,7 +1550,6 @@ jobs:
         if: always() && inputs.build_mode != 'test'
         id: snapshot-save
         env:
-          BUILD_OK: ${{ steps.result.outputs.build_ok }}
           LEVELS_SUCCEEDED: ${{ steps.levels.outputs.succeeded }}
           BUILD_MODE: ${{ inputs.build_mode }}
           ARTIFACT_COUNT_BEFORE: ${{ steps.baseline.outputs.artifact_count }}
@@ -1562,8 +1566,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
-          gh cache delete "${OVERUNITY_PROJECT_KEY}-${RUNNER_OS}-${{ github.sha }}" --repo ${{ github.repository }} 2>/dev/null || true
-          gh cache delete "${OVERUNITY_PROJECT_KEY}-${RUNNER_OS}-latest" --repo ${{ github.repository }} 2>/dev/null || true
+          gh cache delete "${OVERUNITY_PROJECT_KEY}-${RUNNER_OS}-${GITHUB_SHA}" --repo $GITHUB_REPOSITORY 2>/dev/null || true
+          gh cache delete "${OVERUNITY_PROJECT_KEY}-${RUNNER_OS}-latest" --repo $GITHUB_REPOSITORY 2>/dev/null || true
       - name: Save project snapshot cache
         if: steps.snapshot-save.outputs.save == 'true'
         uses: actions/cache/save@v5
@@ -1593,7 +1597,7 @@ jobs:
             echo ""
             echo "_$(date -u '+%Y-%m-%d %H:%M UTC') | Tests: \`${{ inputs.build_mode }}\` | Resume: \`${{ inputs.resume_from || 'none' }}\`_"
             echo ""
-            if [ "${{ steps.result.outputs.build_ok }}" = "true" ]; then
+            if [ "$BUILD_OK" = "true" ]; then
               echo "✅ **Reactor build passed — pointers advanced.**"
             else
               echo "❌ **Reactor build failed — pointers unchanged.**"
@@ -1636,8 +1640,8 @@ jobs:
             echo "::notice::No cascade targets configured"
             exit 0
           fi
-          RUN_ID="${{ github.run_id }}"
-          SOURCE_REPO="${{ github.repository }}"
+          RUN_ID="$GITHUB_RUN_ID"
+          SOURCE_REPO="$GITHUB_REPOSITORY"
           for target in $(echo "$CASCADE_JSON" | python3 -c "import json,sys; [print(r) for r in json.load(sys.stdin)]"); do
             echo "::notice::Cascading to $target (source: $SOURCE_REPO, run: $RUN_ID)"
             gh api "repos/$target/dispatches" \
