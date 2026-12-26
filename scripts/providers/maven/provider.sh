@@ -509,77 +509,92 @@ ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
 repo = '$repo_dir'
 gid = '$group_id'
 
-pom = os.path.join(repo, 'pom.xml')
-if not os.path.isfile(pom):
+root_pom = os.path.join(repo, 'pom.xml')
+if not os.path.isfile(root_pom):
     exit(0)
-tree = ET.parse(pom)
-modules = [m.text for m in tree.findall('.//m:modules/m:module', ns) if m.text]
-
-aid_to_dir = {}
-for mod in modules:
-    mp = os.path.join(repo, mod, 'pom.xml')
-    if not os.path.isfile(mp):
-        continue
-    try:
-        mt = ET.parse(mp)
-        a = mt.find('m:artifactId', ns)
-        if a is not None and a.text:
-            aid_to_dir[a.text] = mod
-    except ET.ParseError:
-        pass
 
 def _matches(g):
     return g and (g == gid or g.startswith(gid + '.'))
 
-def collect_pom_deps(pom_path, repo_base):
-    # Collect intra-project deps: regular + plugin deps.
-    # Walks parent POM chain to capture inherited plugin configs.
-    collected = []
-    visited = set()
-    to_visit = [pom_path]
-    while to_visit:
-        path = to_visit.pop()
-        if path in visited or not os.path.isfile(path):
-            continue
-        visited.add(path)
-        try:
-            t = ET.parse(path)
-            # Regular deps
-            for dep in t.findall('.//m:dependencies/m:dependency', ns):
-                g = dep.find('m:groupId', ns)
-                a = dep.find('m:artifactId', ns)
-                if g is not None and a is not None and _matches(g.text):
-                    dep_dir = aid_to_dir.get(a.text)
-                    if dep_dir:
-                        collected.append(dep_dir)
-            # Plugin deps (including inherited ones from parent POM)
-            for plugin_dep in t.findall('.//m:build//m:plugin//m:dependencies//m:dependency', ns):
-                g = plugin_dep.find('m:groupId', ns)
-                a = plugin_dep.find('m:artifactId', ns)
-                if g is not None and a is not None and _matches(g.text):
-                    dep_dir = aid_to_dir.get(a.text)
-                    if dep_dir:
-                        collected.append(dep_dir)
-            # Walk parent POM chain
-            parent = t.find('m:parent', ns)
-            if parent is not None:
-                rel = parent.find('m:relativePath', ns)
-                rel_path = rel.text if rel is not None and rel.text else '../pom.xml'
-                parent_path = os.path.normpath(os.path.join(os.path.dirname(path), rel_path))
-                if os.path.isfile(parent_path):
-                    to_visit.append(parent_path)
-        except ET.ParseError:
-            pass
-    return collected
+def get_direct_modules(pom_path):
+    try:
+        root = ET.parse(pom_path).getroot()
+        mods = root.findall('m:modules/m:module', ns) or root.findall('modules/module')
+        return [m.text for m in mods if m.text]
+    except ET.ParseError:
+        return []
 
-for mod in modules:
-    deps = []
-    if gid:
-        mp = os.path.join(repo, mod, 'pom.xml')
-        if os.path.isfile(mp):
-            raw = collect_pom_deps(mp, repo)
-            deps = [d for d in raw if d != mod]
-    print(mod + '\t' + ','.join(set(deps)))
+def discover_leaf_paths(pom_path, rel_prefix=''):
+    '''Recursively discover leaf module paths (same logic as provider_discover_modules).'''
+    children = get_direct_modules(pom_path)
+    if not children:
+        rel = rel_prefix.strip('/')
+        return [rel] if rel else []
+    result = []
+    for mod in children:
+        sub_rel = (rel_prefix + '/' + mod).lstrip('/')
+        sub_pom = os.path.join(repo, sub_rel, 'pom.xml')
+        if os.path.isfile(sub_pom):
+            result.extend(discover_leaf_paths(sub_pom, sub_rel))
+    return result
+
+leaf_paths = discover_leaf_paths(root_pom)
+
+# Build coord_to_leaf: groupId:artifactId -> leaf_path, for all leaf modules
+# This lets us resolve a dependency like org.kie:kie-api to its leaf path.
+coord_to_leaf = {}
+for leaf_rel in leaf_paths:
+    mp = os.path.join(repo, leaf_rel, 'pom.xml')
+    if not os.path.isfile(mp):
+        continue
+    try:
+        t = ET.parse(mp)
+        gid_el = t.find('m:groupId', ns)
+        aid_el = t.find('m:artifactId', ns)
+        parent_gid_el = t.find('m:parent/m:groupId', ns)
+        leaf_gid = gid_el.text if gid_el is not None else (parent_gid_el.text if parent_gid_el is not None else '')
+        leaf_aid = aid_el.text if aid_el is not None else ''
+        if leaf_aid and _matches(leaf_gid):
+            coord_to_leaf[leaf_gid + ':' + leaf_aid] = leaf_rel
+    except ET.ParseError:
+        pass
+
+def collect_leaf_deps(leaf_pom, leaf_rel):
+    '''Read a leaf module pom.xml and return paths of its local dependencies.
+    Does NOT walk parent POM chain — parent chains add dependencyManagement
+    noise (BOM entries that are not actual compile-time deps of this module).
+    Plugin deps within this pom are included (they affect build ordering).
+    '''
+    deps = set()
+    try:
+        t = ET.parse(leaf_pom)
+        # Regular compile/test deps
+        for dep in t.findall('m:dependencies/m:dependency', ns):
+            g = dep.find('m:groupId', ns)
+            a = dep.find('m:artifactId', ns)
+            if g is not None and a is not None and _matches(g.text):
+                dep_leaf = coord_to_leaf.get(g.text + ':' + a.text)
+                if dep_leaf and dep_leaf != leaf_rel:
+                    deps.add(dep_leaf)
+        # Plugin deps within this module's build section
+        for pdep in t.findall('m:build//m:plugin//m:dependencies//m:dependency', ns):
+            g = pdep.find('m:groupId', ns)
+            a = pdep.find('m:artifactId', ns)
+            if g is not None and a is not None and _matches(g.text):
+                dep_leaf = coord_to_leaf.get(g.text + ':' + a.text)
+                if dep_leaf and dep_leaf != leaf_rel:
+                    deps.add(dep_leaf)
+    except ET.ParseError:
+        pass
+    return deps
+
+for leaf_rel in leaf_paths:
+    mp = os.path.join(repo, leaf_rel, 'pom.xml')
+    if os.path.isfile(mp):
+        deps = collect_leaf_deps(mp, leaf_rel)
+        print(leaf_rel + '\t' + ','.join(deps))
+    else:
+        print(leaf_rel + '\t')
 "
 }
 
