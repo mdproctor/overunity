@@ -897,14 +897,18 @@ if os.path.exists(WORKFLOW_PATH):
 
     @test('workflow: level dependency chain is correct')
     def _():
-        """Each level should depend on the previous level and config."""
+        """Each level should depend on the appropriate predecessor level(s) and config.
+        level4 depends on level2 (not level3) to enable augmentation ∥ pnpm parallelism.
+        level5 depends on level3 AND level4 (assembly needs augmented JARs + pnpm complete).
+        """
         jobs = workflow.get('jobs', {})
+        # Maps job → required predecessor (must appear in needs:)
         expected_deps = {
             'level1': 'prepare',
             'level2': 'level1',
             'level3': 'level2',
-            'level4': 'level3',
-            'level5': 'level4',
+            'level4': 'level2',   # parallel with level3 — depends on level2 not level3
+            'level5': 'level3',   # assembly depends on augmentation (level3)
             'level6': 'level5',
             'level7': 'level6',
         }
@@ -8025,6 +8029,80 @@ def _():
 # ── Summary ───────────────────────────────────────────────────────
 
 print()
+if failures:
+    print(f'FAILED: {len(failures)} test(s)')
+    for f in failures:
+        print(f'  - {f}')
+    sys.exit(1)
+else:
+    print('All tests passed')
+
+
+# ── Fork patch validation (KIE-specific, skipped if incubator-kie not checked out) ──
+
+def _kie_pom(path):
+    """Return full path to a KIE parent POM, or None if not checked out."""
+    candidate = os.path.join(REPO_ROOT, '..', 'kie', 'kie-all', path)
+    full = os.path.normpath(candidate)
+    return full if os.path.isfile(full) else None
+
+
+@test('kie-fork: all patched parent POMs have valid XML')
+def _():
+    poms = [
+        _kie_pom('incubator-kie/kie-parent/pom.xml'),
+        _kie_pom('incubator-kie/optaplanner-build/optaplanner-build-parent/pom.xml'),
+        _kie_pom('incubator-kie/kogito-build/kogito-build-no-bom-parent/pom.xml'),
+    ]
+    if all(p is None for p in poms):
+        return  # incubator-kie not checked out — skip
+    import xml.etree.ElementTree as ET
+    for p in poms:
+        if p is None:
+            continue
+        try:
+            ET.parse(p)
+        except ET.ParseError as e:
+            assert False, f'Invalid XML in {p}: {e}'
+
+
+@test('kie-fork: format-check profile has optaplanner-ide-config dep')
+def _():
+    pom = _kie_pom('incubator-kie/optaplanner-build/optaplanner-build-parent/pom.xml')
+    if pom is None:
+        return
+    import xml.etree.ElementTree as ET
+    ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+    tree = ET.parse(pom)
+    profiles = tree.findall('.//m:profile', ns)
+    fc = next((p for p in profiles if p.find('m:id', ns) is not None and p.find('m:id', ns).text == 'format-check'), None)
+    assert fc is not None, 'format-check profile not found in optaplanner-build-parent'
+    deps = [d.text for d in fc.findall('.//m:dependency/m:artifactId', ns)]
+    assert 'optaplanner-ide-config' in deps, f'optaplanner-ide-config not in format-check deps: {deps}'
+
+
+@test('kie-fork: run-enforcer profile exists in kie-parent with enforcer rule deps')
+def _():
+    pom = _kie_pom('incubator-kie/kie-parent/pom.xml')
+    if pom is None:
+        return
+    import xml.etree.ElementTree as ET
+    ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+    tree = ET.parse(pom)
+    root = tree.getroot()
+    profiles = tree.findall('.//m:profile', ns)
+    re_prof = next((p for p in profiles if p.find('m:id', ns) is not None and p.find('m:id', ns).text == 'run-enforcer'), None)
+    assert re_prof is not None, 'run-enforcer profile not found in kie-parent'
+    deps = [d.text for d in re_prof.findall('.//m:dependency/m:artifactId', ns)]
+    assert 'kie-no-dependency-management-enforcer-rule' in deps, f'enforcer rule not in run-enforcer deps: {deps}'
+    # Default pluginManagement must NOT have enforcer <dependencies>
+    for plugin in root.findall('.//m:build/m:pluginManagement/m:plugins/m:plugin', ns):
+        aid = plugin.find('m:artifactId', ns)
+        if aid is not None and aid.text == 'maven-enforcer-plugin':
+            dep_blocks = plugin.findall('m:dependencies', ns)
+            assert len(dep_blocks) == 0, 'enforcer plugin in pluginManagement still has <dependencies> (should be in run-enforcer profile)'
+
+
 if failures:
     print(f'FAILED: {len(failures)} test(s)')
     for f in failures:
