@@ -559,6 +559,47 @@ for leaf_rel in leaf_paths:
     except ET.ParseError:
         pass
 
+# Build aggregator_to_leaf: groupId:artifactId -> FIRST leaf path under that aggregator.
+# Aggregator POMs are not leaves themselves but get installed when Maven processes
+# their subtree. Any module that depends on an aggregator POM (type=pom) needs at
+# least one leaf in that subtree to be built first (which causes the aggregator POM
+# to be installed). We map each aggregator to its first discovered leaf descendant.
+aggregator_to_leaf = {}
+def _build_aggregator_map(pom_path, rel_prefix=''):
+    try:
+        root_e = ET.parse(pom_path).getroot()
+        gid_el = root_e.find('m:groupId', ns)
+        parent_gid_el = root_e.find('m:parent/m:groupId', ns)
+        aid_el = root_e.find('m:artifactId', ns)
+        agg_gid = gid_el.text if gid_el is not None else (parent_gid_el.text if parent_gid_el is not None else '')
+        agg_aid = aid_el.text if aid_el is not None else ''
+        mods = root_e.findall('m:modules/m:module', ns)
+        if not mods:
+            return
+        coord = agg_gid + ':' + agg_aid
+        if _matches(agg_gid) and coord not in coord_to_leaf and coord not in aggregator_to_leaf:
+            for leaf_rel in leaf_paths:
+                if leaf_rel.startswith(rel_prefix) or rel_prefix == '':
+                    agg_dir = os.path.dirname(pom_path)
+                    leaf_full = os.path.join(repo, leaf_rel)
+                    try:
+                        rel = os.path.relpath(leaf_full, agg_dir)
+                        if not rel.startswith('..'):
+                            aggregator_to_leaf[coord] = leaf_rel
+                            break
+                    except ValueError:
+                        pass
+        for mod in mods:
+            if mod.text:
+                sub_rel = (rel_prefix + '/' + mod.text).lstrip('/')
+                sub_pom = os.path.join(repo, sub_rel, 'pom.xml')
+                if os.path.isfile(sub_pom):
+                    _build_aggregator_map(sub_pom, sub_rel)
+    except ET.ParseError:
+        pass
+
+_build_aggregator_map(root_pom)
+
 def collect_leaf_deps(leaf_pom, leaf_rel):
     '''Find all local dependencies for a leaf module by walking its parent POM chain.
 
@@ -604,6 +645,11 @@ def collect_leaf_deps(leaf_pom, leaf_rel):
                     if dep_leaf is None and a.text and a.text.endswith('-deployment'):
                         base_aid = a.text[:-len('-deployment')]
                         dep_leaf = coord_to_leaf.get(g.text + ':' + base_aid)
+                    # Aggregator POMs (type=pom) are not leaves but get installed when
+                    # Maven processes their subtree. Map to first leaf child so the consumer
+                    # is placed after the aggregator's subtree in the topology.
+                    if dep_leaf is None:
+                        dep_leaf = aggregator_to_leaf.get(g.text + ':' + a.text)
                     if dep_leaf and dep_leaf != leaf_rel:
                         deps.add(dep_leaf)
             # Plugin deps — only from the leaf's own pom (parent pluginManagement is skipped)
@@ -616,6 +662,8 @@ def collect_leaf_deps(leaf_pom, leaf_rel):
                         if dep_leaf is None and a.text and a.text.endswith('-deployment'):
                             base_aid = a.text[:-len('-deployment')]
                             dep_leaf = coord_to_leaf.get(g.text + ':' + base_aid)
+                        if dep_leaf is None:
+                            dep_leaf = aggregator_to_leaf.get(g.text + ':' + a.text)
                         if dep_leaf and dep_leaf != leaf_rel:
                             deps.add(dep_leaf)
             # Walk parent POM chain

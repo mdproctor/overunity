@@ -2840,6 +2840,86 @@ def _():
         )
 
 
+@test('provider-maven: provider_module_graph resolves aggregator POM dep to leaf child')
+def _():
+    """Modules may depend on aggregator POMs (type=pom) for version inheritance.
+    Aggregators have child modules but no JAR — they get installed when Maven
+    processes them. If a consumer declares a type=pom dep on an aggregator,
+    the aggregator POM must be in ~/.m2 before the consumer builds. The topology
+    must create an edge consumer→leaf-child so the consumer is placed after
+    the aggregator's children (which cause the aggregator POM to be installed).
+    Without this edge, the consumer appears level-0 and fails when the aggregator
+    POM is not yet in ~/.m2 on that runner.
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo_dir = os.path.join(tmpdir, 'myrepo')
+        os.makedirs(repo_dir)
+        # Root aggregator
+        with open(os.path.join(repo_dir, 'pom.xml'), 'w') as f:
+            f.write('''<?xml version="1.0"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.example</groupId>
+  <artifactId>example-myrepo</artifactId>
+  <version>0.4-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <modules><module>parent-agg</module><module>consumer</module></modules>
+</project>''')
+        # parent-agg: an aggregator with one leaf child
+        os.makedirs(os.path.join(repo_dir, 'parent-agg', 'child'))
+        with open(os.path.join(repo_dir, 'parent-agg', 'pom.xml'), 'w') as f:
+            f.write('''<?xml version="1.0"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>io.example</groupId><artifactId>example-myrepo</artifactId><version>0.4-SNAPSHOT</version></parent>
+  <artifactId>example-myrepo-parent-agg</artifactId>
+  <packaging>pom</packaging>
+  <modules><module>child</module></modules>
+</project>''')
+        with open(os.path.join(repo_dir, 'parent-agg', 'child', 'pom.xml'), 'w') as f:
+            f.write('''<?xml version="1.0"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>io.example</groupId><artifactId>example-myrepo-parent-agg</artifactId><version>0.4-SNAPSHOT</version></parent>
+  <artifactId>example-myrepo-child</artifactId>
+</project>''')
+        # consumer: depends on parent-agg with type=pom (gets the POM installed via parent-agg)
+        os.makedirs(os.path.join(repo_dir, 'consumer'))
+        with open(os.path.join(repo_dir, 'consumer', 'pom.xml'), 'w') as f:
+            f.write('''<?xml version="1.0"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>io.example</groupId><artifactId>example-myrepo</artifactId><version>0.4-SNAPSHOT</version></parent>
+  <artifactId>example-myrepo-consumer</artifactId>
+  <dependencies>
+    <dependency>
+      <groupId>io.example</groupId>
+      <artifactId>example-myrepo-parent-agg</artifactId>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
+</project>''')
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && '
+             f'provider_module_graph "{repo_dir}" "io.example"'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        graph = {}
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = line.split('\t')
+            mod = parts[0]
+            deps = set(parts[1].split(',')) if len(parts) > 1 and parts[1] else set()
+            graph[mod] = deps
+        # consumer must depend on the leaf child (not the aggregator, which is not discovered)
+        assert 'parent-agg/child' in graph.get('consumer', set()), (
+            f'consumer must depend on parent-agg/child (via aggregator POM mapping), '
+            f'got {graph.get("consumer")} — without this edge consumer appears '
+            f'level-0 and fails when parent-agg POM is not yet in ~/.m2'
+        )
+
+
 @test('provider-maven: provider_module_graph resolves -deployment artifact to source module')
 def _():
     """Quarkus synthesizes *-deployment JARs from their base extension module.
