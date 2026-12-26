@@ -8444,6 +8444,11 @@ def _():
     assert './packages/utils' in output, f'expected utils filter: {output}'
     assert '-pl' not in output, f'npm must not use Maven -pl: {output}'
     assert '-am' not in output, f'npm must not use Maven -am: {output}'
+    assert '--workspace-concurrency=1' in output, (
+        f'npm slice flags must include --workspace-concurrency=1 to guarantee '
+        f'topological build order within each slice — without it, packages may '
+        f'start before their dependencies dist/ exists, causing cascading errors: {output}'
+    )
 
 
 @test('provider-maven: provider_slice_flags produces -pl -am flags')

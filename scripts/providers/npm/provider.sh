@@ -200,10 +200,19 @@ provider_generate_slice_file() {
 provider_slice_flags() {
   # Convert comma-separated package paths to pnpm --filter flags.
   # Maven uses "-pl mod1,mod2 -am"; pnpm uses "--filter ./pkg1 --filter ./pkg2".
+  #
+  # --workspace-concurrency=1 is REQUIRED for correctness in slice mode.
+  # Without it, pnpm may start packages concurrently before their dependencies'
+  # dist/ directories exist, causing cascading "Cannot find module" errors that
+  # look like TypeScript source bugs but are actually build-ordering failures.
+  # Parallelism in pnpm slicing comes from MULTIPLE RUNNERS (each handling a
+  # different slice), not from concurrency within a single runner.
   local modules="$1"
-  echo "$modules" | tr ',' '\n' | while IFS= read -r pkg; do
+  local filters=""
+  filters=$(echo "$modules" | tr ',' '\n' | while IFS= read -r pkg; do
     [ -n "$pkg" ] && printf ' --filter "./%s"' "$pkg"
-  done
+  done)
+  echo "$filters --workspace-concurrency=1"
 }
 
 provider_verify_artifacts() { return 0; }
