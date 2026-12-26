@@ -2768,6 +2768,43 @@ def _():
                 f'{provider_name}: missing {fn}'
 
 
+@test('provider-maven: provider_module_graph resolves -deployment artifact to source module')
+def _():
+    """Quarkus synthesizes *-deployment JARs from their base extension module.
+    If module A depends on ext-deployment and ext-deployment has no source dir
+    but ext (the base) IS in the module set, the graph must add an edge A→ext.
+    Without this, A is wrongly classified as level-0 and fails when ext's
+    synthesized -deployment JAR is not yet in ~/.m2.
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        make_temp_repo(tmpdir, 'myrepo', [
+            # 'ext' is the base Quarkus extension (produces ext-deployment at build time)
+            {'name': 'ext', 'has_tests': False},
+            # 'consumer-deployment' depends on 'ext-deployment' (synthesized, no source dir)
+            {'name': 'consumer-deployment', 'has_tests': False,
+             'deps': ['example-myrepo-ext-deployment']},  # -deployment artifact, no source
+        ])
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && '
+             f'provider_module_graph "{tmpdir}/myrepo" "io.example"'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        graph = {}
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = line.split('\t')
+            mod = parts[0]
+            deps = set(parts[1].split(',')) if len(parts) > 1 and parts[1] else set()
+            graph[mod] = deps
+        # consumer-deployment depends on ext-deployment (synthesized) → must map to ext (source)
+        assert 'ext' in graph.get('consumer-deployment', set()), (
+            f'consumer-deployment must depend on ext (via -deployment mapping), '
+            f'got {graph.get("consumer-deployment")} — module will be wrongly '
+            f'classified as level-0 and fail when ext-deployment is not yet in ~/.m2'
+        )
+
+
 @test('provider-maven: provider_module_graph with empty group_id returns no deps')
 def _():
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -8174,6 +8211,46 @@ def _():
         assert graph.get('core', set()) == set(), f'core should have no deps: {graph.get("core")}'
         assert 'core' in graph.get('utils', set()), f'utils should depend on core: {graph.get("utils")}'
         assert graph.get('app', set()) == {'core', 'utils'}, f'app deps wrong: {graph.get("app")}'
+
+
+@test('provider-npm: provider_module_graph includes peerDependencies workspace edges')
+def _():
+    """peerDependencies on workspace packages create real build-time ordering constraints.
+    Excluding them would cause the same mis-classification as the Maven -deployment gap:
+    a package appears independent when it actually requires a peer to be built first.
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ws_dir = _make_pnpm_workspace(tmpdir, [
+            {'name': 'core'},
+            {'name': 'plugin', 'deps': []},  # no regular deps
+        ])
+        # Add core as a peerDependency of plugin
+        plugin_json_path = os.path.join(ws_dir, 'packages', 'plugin', 'package.json')
+        with open(plugin_json_path) as f:
+            plugin_pkg = json.load(f)
+        plugin_pkg['peerDependencies'] = {'@test/core': 'workspace:*'}
+        with open(plugin_json_path, 'w') as f:
+            json.dump(plugin_pkg, f)
+        result = subprocess.run(
+            ['python3',
+             os.path.join(REPO_ROOT, 'scripts', 'providers', 'npm', 'module_graph.py'),
+             ws_dir],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0
+        graph = {}
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = line.split('\t')
+            pkg = os.path.basename(parts[0])
+            deps = {os.path.basename(d) for d in parts[1].split(',') if d} if len(parts) > 1 else set()
+            graph[pkg] = deps
+        assert 'core' in graph.get('plugin', set()), (
+            f'plugin must depend on core (via peerDependencies), '
+            f'got {graph.get("plugin")} — without this edge, plugin appears level-0 '
+            f'and may build before core is ready'
+        )
 
 
 @test('provider-npm: provider_module_graph ignores external deps')

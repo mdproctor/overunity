@@ -592,6 +592,13 @@ def collect_leaf_deps(leaf_pom, leaf_rel):
                 a = dep.find('m:artifactId', ns)
                 if g is not None and a is not None and _matches(g.text):
                     dep_leaf = coord_to_leaf.get(g.text + ':' + a.text)
+                    # Quarkus synthesizes *-deployment JARs from their base extension at
+                    # build time — no source directory exists for the -deployment artifact.
+                    # Map it to the base module so the topology correctly places consumers
+                    # after the extension that produces the -deployment JAR.
+                    if dep_leaf is None and a.text and a.text.endswith('-deployment'):
+                        base_aid = a.text[:-len('-deployment')]
+                        dep_leaf = coord_to_leaf.get(g.text + ':' + base_aid)
                     if dep_leaf and dep_leaf != leaf_rel:
                         deps.add(dep_leaf)
             # Plugin deps — only from the leaf's own pom (parent pluginManagement is skipped)
@@ -601,6 +608,9 @@ def collect_leaf_deps(leaf_pom, leaf_rel):
                     a = pdep.find('m:artifactId', ns)
                     if g is not None and a is not None and _matches(g.text):
                         dep_leaf = coord_to_leaf.get(g.text + ':' + a.text)
+                        if dep_leaf is None and a.text and a.text.endswith('-deployment'):
+                            base_aid = a.text[:-len('-deployment')]
+                            dep_leaf = coord_to_leaf.get(g.text + ':' + base_aid)
                         if dep_leaf and dep_leaf != leaf_rel:
                             deps.add(dep_leaf)
             # Walk parent POM chain
