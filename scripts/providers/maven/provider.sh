@@ -560,32 +560,59 @@ for leaf_rel in leaf_paths:
         pass
 
 def collect_leaf_deps(leaf_pom, leaf_rel):
-    '''Read a leaf module pom.xml and return paths of its local dependencies.
-    Does NOT walk parent POM chain — parent chains add dependencyManagement
-    noise (BOM entries that are not actual compile-time deps of this module).
-    Plugin deps within this pom are included (they affect build ordering).
+    '''Find all local dependencies for a leaf module by walking its parent POM chain.
+
+    Parent chain walking is required because Maven inherits <dependencies> declared
+    in parent aggregator POMs. We use a direct child XPath ('m:dependencies/m:dependency',
+    not './/') so we match only the top-level <dependencies> block — this skips
+    <dependencyManagement><dependencies> entries, which are version pinning only
+    and would add false edges to the graph.
+
+    Plugin deps in <build><plugins><plugin><dependencies> from the leaf's own pom
+    are also included (e.g. exec-maven-plugin needing a sibling JAR at build time).
+    Plugin deps from parent POMs are skipped — they live in <pluginManagement> and
+    only become active deps when a child module explicitly activates them.
     '''
     deps = set()
-    try:
-        t = ET.parse(leaf_pom)
-        # Regular compile/test deps
-        for dep in t.findall('m:dependencies/m:dependency', ns):
-            g = dep.find('m:groupId', ns)
-            a = dep.find('m:artifactId', ns)
-            if g is not None and a is not None and _matches(g.text):
-                dep_leaf = coord_to_leaf.get(g.text + ':' + a.text)
-                if dep_leaf and dep_leaf != leaf_rel:
-                    deps.add(dep_leaf)
-        # Plugin deps within this module's build section
-        for pdep in t.findall('m:build//m:plugin//m:dependencies//m:dependency', ns):
-            g = pdep.find('m:groupId', ns)
-            a = pdep.find('m:artifactId', ns)
-            if g is not None and a is not None and _matches(g.text):
-                dep_leaf = coord_to_leaf.get(g.text + ':' + a.text)
-                if dep_leaf and dep_leaf != leaf_rel:
-                    deps.add(dep_leaf)
-    except ET.ParseError:
-        pass
+    visited = set()
+    to_visit = [leaf_pom]
+    while to_visit:
+        path = to_visit.pop()
+        if path in visited or not os.path.isfile(path):
+            continue
+        visited.add(path)
+        try:
+            t = ET.parse(path)
+            root = t.getroot()
+            # Direct <dependencies> (NOT inside <dependencyManagement>).
+            # 'm:dependencies/m:dependency' is a direct-child search — it does NOT
+            # descend into '<dependencyManagement><dependencies><dependency>'.
+            for dep in root.findall('m:dependencies/m:dependency', ns):
+                g = dep.find('m:groupId', ns)
+                a = dep.find('m:artifactId', ns)
+                if g is not None and a is not None and _matches(g.text):
+                    dep_leaf = coord_to_leaf.get(g.text + ':' + a.text)
+                    if dep_leaf and dep_leaf != leaf_rel:
+                        deps.add(dep_leaf)
+            # Plugin deps — only from the leaf's own pom (parent pluginManagement is skipped)
+            if path == leaf_pom:
+                for pdep in root.findall('m:build/m:plugins/m:plugin/m:dependencies/m:dependency', ns):
+                    g = pdep.find('m:groupId', ns)
+                    a = pdep.find('m:artifactId', ns)
+                    if g is not None and a is not None and _matches(g.text):
+                        dep_leaf = coord_to_leaf.get(g.text + ':' + a.text)
+                        if dep_leaf and dep_leaf != leaf_rel:
+                            deps.add(dep_leaf)
+            # Walk parent POM chain
+            parent = root.find('m:parent', ns)
+            if parent is not None:
+                rel = parent.find('m:relativePath', ns)
+                rel_path = rel.text if rel is not None and rel.text else '../pom.xml'
+                parent_path = os.path.normpath(os.path.join(os.path.dirname(path), rel_path))
+                if os.path.isfile(parent_path):
+                    to_visit.append(parent_path)
+        except ET.ParseError:
+            pass
     return deps
 
 for leaf_rel in leaf_paths:
