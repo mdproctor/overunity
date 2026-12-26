@@ -459,23 +459,44 @@ for artifact_name in sorted(os.listdir(artifact_dir)):
 provider_discover_modules() {
   local repo_dir="$1"
   python3 -c "
-import xml.etree.ElementTree as ET, os
+import xml.etree.ElementTree as ET, os, sys
 ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
-pom = os.path.join('$repo_dir', 'pom.xml')
-if not os.path.isfile(pom):
-    exit(0)
-tree = ET.parse(pom)
-root = tree.getroot()
-# Use direct child path (no //) to avoid profile-conditional modules.
-# Modules inside <profiles><profile><modules> are only in the reactor when
-# the profile is explicitly activated. Using .// would include them, causing
-# '-pl profile-module' to fail because Maven's default reactor excludes them.
-mods = root.findall('m:modules/m:module', ns)
-if not mods:
-    mods = root.findall('modules/module')
-for mod in mods:
-    if mod.text:
-        print(mod.text)
+repo = '$repo_dir'
+
+def get_direct_modules(pom_path):
+    '''Get direct child <modules> (not from profiles) from a pom.xml.'''
+    try:
+        root = ET.parse(pom_path).getroot()
+        mods = root.findall('m:modules/m:module', ns) or root.findall('modules/module')
+        return [m.text for m in mods if m.text]
+    except ET.ParseError:
+        return []
+
+def discover_recursive(pom_path, rel_prefix=''):
+    '''Recursively discover all leaf modules.
+    Aggregator POMs (those with <modules>) are traversed but not emitted.
+    Leaf POMs (no <modules>) are emitted — they are the actual build targets.
+    This ensures -pl only specifies leaf modules, so Maven does not traverse
+    sub-aggregator hierarchies for modules we are NOT building, preventing
+    spurious plugin dep resolution for unrelated modules.
+    Profile-conditional modules are excluded (direct child search only).
+    '''
+    child_mods = get_direct_modules(pom_path)
+    if not child_mods:
+        # Leaf module: emit its relative path from repo root
+        rel = rel_prefix.strip('/')
+        if rel:
+            print(rel)
+        return
+    for mod in child_mods:
+        sub_rel = (rel_prefix + '/' + mod).lstrip('/')
+        sub_pom = os.path.join(repo, sub_rel, 'pom.xml')
+        if os.path.isfile(sub_pom):
+            discover_recursive(sub_pom, sub_rel)
+
+root_pom = os.path.join(repo, 'pom.xml')
+if os.path.isfile(root_pom):
+    discover_recursive(root_pom)
 "
 }
 
