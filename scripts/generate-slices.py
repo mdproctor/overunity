@@ -44,14 +44,15 @@ from collections import defaultdict
 SLICE_LABELS = 'abcdefghijklmnopqrstuvwxyz'
 
 
-def get_provider_sh():
-    provider = os.environ.get('OVERUNITY_BUILD_PROVIDER', 'maven')
+def get_provider_sh(provider=None):
+    if provider is None:
+        provider = os.environ.get('OVERUNITY_BUILD_PROVIDER', 'maven')
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(scripts_dir, 'providers', provider, 'provider.sh')
 
 
-def call_provider(fn_call, fatal=False):
-    provider_sh = get_provider_sh()
+def call_provider(fn_call, fatal=False, provider=None):
+    provider_sh = get_provider_sh(provider)
     result = subprocess.run(
         ['bash', '-c', f'source "{provider_sh}" && {fn_call}'],
         capture_output=True, text=True)
@@ -90,19 +91,19 @@ def load_config(config_path):
     return group_id, org
 
 
-def discover_modules(repo_dir):
-    output = call_provider(f'provider_discover_modules "{repo_dir}"')
+def discover_modules(repo_dir, provider=None):
+    output = call_provider(f'provider_discover_modules "{repo_dir}"', provider=provider)
     return [m for m in output.strip().split('\n') if m]
 
 
-def build_dependency_graph(repo_dir, modules, group_id):
+def build_dependency_graph(repo_dir, modules, group_id, provider=None):
     """Build intra-repo dependency graph using provider_module_graph.
 
     Returns:
       dependents: maps module → set of modules that depend on it
       deps_of: maps module → set of modules it depends on
     """
-    output = call_provider(f'provider_module_graph "{repo_dir}" "{group_id}"')
+    output = call_provider(f'provider_module_graph "{repo_dir}" "{group_id}"', provider=provider)
     module_set = set(modules)
     dependents = defaultdict(set)
     deps_of = defaultdict(set)
@@ -121,7 +122,7 @@ def build_dependency_graph(repo_dir, modules, group_id):
     return dependents, deps_of
 
 
-def generate_slice_file(artifact_id, name, modules, repo_dir, group_id, output_path):
+def generate_slice_file(artifact_id, name, modules, repo_dir, group_id, output_path, provider=None):
     with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
         f.write('\n'.join(modules) + '\n')
         modules_file = f.name
@@ -129,7 +130,7 @@ def generate_slice_file(artifact_id, name, modules, repo_dir, group_id, output_p
         content = call_provider(
             f'provider_generate_slice_file "{artifact_id}" "{name}" '
             f'"{modules_file}" "{repo_dir}" "{group_id}"',
-            fatal=True)
+            fatal=True, provider=provider)
         with open(output_path, 'w') as out:
             out.write(content)
     finally:
@@ -298,6 +299,9 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
     level_id = level['id']
     repos = level.get('repos', [])
     n_slices = level.get('slices', 0)
+    # Per-level provider override: levels can specify provider: npm to use pnpm
+    # workspace slicing instead of Maven POM graph analysis.
+    level_provider = level.get('provider') or os.environ.get('OVERUNITY_BUILD_PROVIDER', 'maven')
 
     if not repos or len(repos) != 1 or n_slices <= 0:
         return None
@@ -309,12 +313,12 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
         print(f'  SKIP {level_id}: repo dir {repo_dir} not found')
         return None
 
-    modules = discover_modules(repo_dir)
+    modules = discover_modules(repo_dir, provider=level_provider)
     if not modules:
         print(f'  SKIP {level_id}: no modules discovered in {repo_dir}')
         return None
 
-    dependents, deps_of = build_dependency_graph(repo_dir, modules, group_id)
+    dependents, deps_of = build_dependency_graph(repo_dir, modules, group_id, provider=level_provider)
 
     base_modules, slices, slice_times = assign_modules(
         modules, dependents, deps_of, n_slices, repo_dir)
@@ -356,7 +360,8 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
         f'{org}-{repo_name}-aggregator-base',
         f'{org.title()} :: {repo_name.title()} :: Base',
         base_sorted, repo_name, group_id,
-        os.path.join(slice_dir, 'aggregator-base.xml'))
+        os.path.join(slice_dir, 'aggregator-base.xml'),
+        provider=level_provider)
 
     for i, slice_mods in enumerate(slices):
         label = SLICE_LABELS[i]
@@ -364,7 +369,8 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
             f'{org}-{repo_name}-aggregator-slice-{label}',
             f'{org.title()} :: {repo_name.title()} :: Slice {label.upper()}',
             slice_mods, repo_name, group_id,
-            os.path.join(slice_dir, f'aggregator-slice-{label}.xml'))
+            os.path.join(slice_dir, f'aggregator-slice-{label}.xml'),
+            provider=level_provider)
 
     print(f'    → wrote {1 + len(slices)} files to {slice_dir}/')
     return result

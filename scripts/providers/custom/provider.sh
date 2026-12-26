@@ -119,4 +119,5 @@ provider_publish_metadata() {
 provider_discover_modules() { :; }
 provider_module_graph() { :; }
 provider_generate_slice_file() { :; }
+provider_slice_flags() { local modules="$1"; echo "-pl $modules"; }
 provider_verify_artifacts() { return 0; }

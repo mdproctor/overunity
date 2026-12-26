@@ -177,7 +177,33 @@ provider_publish_metadata() {
   :
 }
 
-provider_discover_modules() { :; }
-provider_module_graph() { :; }
-provider_generate_slice_file() { :; }
+provider_discover_modules() {
+  local repo_dir="${1:-.}"
+  local script_dir
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  python3 "$script_dir/discover_modules.py" "$repo_dir" 2>/dev/null || true
+}
+
+provider_module_graph() {
+  local repo_dir="${1:-.}"
+  local script_dir
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  python3 "$script_dir/module_graph.py" "$repo_dir" 2>/dev/null || true
+}
+
+provider_generate_slice_file() {
+  # For npm/pnpm, slice-assignments.json is sufficient — no aggregator file needed.
+  # Return empty; build-level.sh uses provider_slice_flags, not aggregator XML.
+  :
+}
+
+provider_slice_flags() {
+  # Convert comma-separated package paths to pnpm --filter flags.
+  # Maven uses "-pl mod1,mod2 -am"; pnpm uses "--filter ./pkg1 --filter ./pkg2".
+  local modules="$1"
+  echo "$modules" | tr ',' '\n' | while IFS= read -r pkg; do
+    [ -n "$pkg" ] && printf ' --filter "./%s"' "$pkg"
+  done
+}
+
 provider_verify_artifacts() { return 0; }

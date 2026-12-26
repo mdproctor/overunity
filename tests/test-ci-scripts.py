@@ -2753,7 +2753,8 @@ def _():
 def _():
     providers_dir = os.path.join(REPO_ROOT, 'scripts', 'providers')
     optional_fns = ['provider_discover_modules', 'provider_module_graph',
-                    'provider_generate_slice_file', 'provider_verify_artifacts']
+                    'provider_generate_slice_file', 'provider_verify_artifacts',
+                    'provider_slice_flags']
     for provider_name in sorted(os.listdir(providers_dir)):
         provider_sh = os.path.join(providers_dir, provider_name, 'provider.sh')
         if not os.path.isfile(provider_sh):
@@ -8101,6 +8102,171 @@ def _():
         if aid is not None and aid.text == 'maven-enforcer-plugin':
             dep_blocks = plugin.findall('m:dependencies', ns)
             assert len(dep_blocks) == 0, 'enforcer plugin in pluginManagement still has <dependencies> (should be in run-enforcer profile)'
+
+
+# ── npm/pnpm provider slice tests ────────────────────────────────────
+
+def _make_pnpm_workspace(tmpdir, packages):
+    """Create a minimal pnpm workspace fixture.
+
+    packages: list of dicts with {name, deps: [name, ...]}
+    """
+    ws_dir = os.path.join(tmpdir, 'myrepo')
+    os.makedirs(ws_dir)
+    for pkg in packages:
+        pkg_dir = os.path.join(ws_dir, 'packages', pkg['name'])
+        os.makedirs(pkg_dir)
+        pkg_json = {'name': f'@test/{pkg["name"]}', 'version': '1.0.0'}
+        ws_deps = {f'@test/{d}': 'workspace:*' for d in pkg.get('deps', [])}
+        if ws_deps:
+            pkg_json['dependencies'] = ws_deps
+        with open(os.path.join(pkg_dir, 'package.json'), 'w') as f:
+            json.dump(pkg_json, f)
+    with open(os.path.join(ws_dir, 'pnpm-workspace.yaml'), 'w') as f:
+        f.write('packages:\n  - "packages/*"\n')
+    return ws_dir
+
+
+@test('provider-npm: provider_discover_modules lists pnpm workspace packages')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ws_dir = _make_pnpm_workspace(tmpdir, [
+            {'name': 'core'},
+            {'name': 'utils', 'deps': ['core']},
+            {'name': 'app', 'deps': ['core', 'utils']},
+        ])
+        result = subprocess.run(
+            ['python3',
+             os.path.join(REPO_ROOT, 'scripts', 'providers', 'npm', 'discover_modules.py'),
+             ws_dir],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'discover_modules failed: {result.stderr}'
+        modules = [m for m in result.stdout.strip().split('\n') if m]
+        assert len(modules) == 3, f'expected 3 packages, got {len(modules)}: {modules}'
+        rel_names = {os.path.basename(m) for m in modules}
+        assert rel_names == {'core', 'utils', 'app'}, f'unexpected modules: {rel_names}'
+
+
+@test('provider-npm: provider_module_graph returns workspace dep edges')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ws_dir = _make_pnpm_workspace(tmpdir, [
+            {'name': 'core'},
+            {'name': 'utils', 'deps': ['core']},
+            {'name': 'app', 'deps': ['core', 'utils']},
+        ])
+        result = subprocess.run(
+            ['python3',
+             os.path.join(REPO_ROOT, 'scripts', 'providers', 'npm', 'module_graph.py'),
+             ws_dir],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0, f'module_graph failed: {result.stderr}'
+        graph = {}
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = line.split('\t')
+            pkg = os.path.basename(parts[0])
+            deps = {os.path.basename(d) for d in parts[1].split(',') if d} if len(parts) > 1 else set()
+            graph[pkg] = deps
+        assert graph.get('core', set()) == set(), f'core should have no deps: {graph.get("core")}'
+        assert 'core' in graph.get('utils', set()), f'utils should depend on core: {graph.get("utils")}'
+        assert graph.get('app', set()) == {'core', 'utils'}, f'app deps wrong: {graph.get("app")}'
+
+
+@test('provider-npm: provider_module_graph ignores external deps')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ws_dir = _make_pnpm_workspace(tmpdir, [{'name': 'core'}])
+        core_json_path = os.path.join(ws_dir, 'packages', 'core', 'package.json')
+        with open(core_json_path) as f:
+            core_pkg = json.load(f)
+        core_pkg['dependencies'] = {**core_pkg.get('dependencies', {}), 'react': '^18.0.0'}
+        with open(core_json_path, 'w') as f:
+            json.dump(core_pkg, f)
+        result = subprocess.run(
+            ['python3',
+             os.path.join(REPO_ROOT, 'scripts', 'providers', 'npm', 'module_graph.py'),
+             ws_dir],
+            capture_output=True, text=True
+        )
+        assert result.returncode == 0
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            deps_str = line.split('\t')[1] if '\t' in line else ''
+            assert 'react' not in deps_str, f'external dep react must not appear: {deps_str}'
+
+
+@test('provider-npm: provider_slice_flags produces pnpm filter flags')
+def _():
+    result = subprocess.run(
+        ['bash', '-c',
+         f'source {REPO_ROOT}/scripts/providers/npm/provider.sh && '
+         'provider_slice_flags "packages/core,packages/utils"'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'provider_slice_flags failed: {result.stderr}'
+    output = result.stdout.strip()
+    assert '--filter' in output, f'expected --filter flags: {output}'
+    assert './packages/core' in output, f'expected core filter: {output}'
+    assert './packages/utils' in output, f'expected utils filter: {output}'
+    assert '-pl' not in output, f'npm must not use Maven -pl: {output}'
+    assert '-am' not in output, f'npm must not use Maven -am: {output}'
+
+
+@test('provider-maven: provider_slice_flags produces -pl -am flags')
+def _():
+    result = subprocess.run(
+        ['bash', '-c',
+         f'source {REPO_ROOT}/scripts/providers/maven/provider.sh && '
+         'provider_slice_flags "api,core"'],
+        capture_output=True, text=True
+    )
+    assert result.returncode == 0, f'provider_slice_flags failed: {result.stderr}'
+    output = result.stdout.strip()
+    assert '-pl' in output, f'Maven must use -pl: {output}'
+    assert '-am' in output, f'Maven must use -am: {output}'
+    assert 'api' in output and 'core' in output, f'modules missing: {output}'
+
+
+@test('generate-slices: per-level provider field routes to npm provider')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        # generate-slices derives repo_root as dirname(dirname(pipeline_path)).
+        # Pipeline at <root>/docs/pipeline.yaml → repo_root = <root>
+        # Repos must be at <root>/<repo_name>.
+        docs_dir = os.path.join(tmpdir, 'docs')
+        os.makedirs(docs_dir)
+        ws_dir = _make_pnpm_workspace(tmpdir, [
+            {'name': 'core'},
+            {'name': 'utils', 'deps': ['core']},
+            {'name': 'app', 'deps': ['utils']},
+            {'name': 'cli', 'deps': ['core']},
+        ])
+        ws_name = os.path.basename(ws_dir)
+        pipeline_data = {'levels': [{
+            'id': 'L1', 'repos': [ws_name], 'slices': 2, 'provider': 'npm',
+        }]}
+        pipeline_path = os.path.join(docs_dir, 'pipeline.yaml')
+        config_path = os.path.join(tmpdir, 'overunity.yaml')
+        with open(pipeline_path, 'w') as f:
+            yaml.dump(pipeline_data, f)
+        with open(config_path, 'w') as f:
+            yaml.dump({'org': 'test', 'build': {}}, f)
+        result = subprocess.run(
+            ['python3', os.path.join(REPO_ROOT, 'scripts', 'generate-slices.py'),
+             '--level', 'L1', '--pipeline', pipeline_path,
+             '--config', config_path, '--output', tmpdir, '--dry-run'],
+            capture_output=True, text=True, cwd=tmpdir
+        )
+        assert result.returncode == 0, f'generate-slices failed: {result.stderr}\n{result.stdout}'
+        assert 'L1' in result.stdout, f'L1 missing: {result.stdout}'
+        # Confirms npm provider routed correctly (discovered pnpm workspace packages)
+        assert 'modules' in result.stdout, f'module count missing: {result.stdout}'
+        assert '4 modules' in result.stdout, f'expected 4 pnpm packages: {result.stdout}'
 
 
 if failures:

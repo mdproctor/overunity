@@ -648,6 +648,14 @@ print(f'''<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 "
 }
 
+provider_slice_flags() {
+  # Maven slice mode: include the slice modules plus their ancestors (-am).
+  # -am is needed because provider_module_graph tracks Java-level deps but
+  # misses plugin <dependencies> which Maven must compile before the plugin runs.
+  local modules="$1"
+  echo "-pl $modules -am"
+}
+
 provider_verify_artifacts() {
   local repo="$1" cache_path="$2" artifact_group="$3"
   local group_id="${artifact_group//\//.}"
