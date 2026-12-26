@@ -587,7 +587,12 @@ def collect_leaf_deps(leaf_pom, leaf_rel):
             # Direct <dependencies> (NOT inside <dependencyManagement>).
             # 'm:dependencies/m:dependency' is a direct-child search — it does NOT
             # descend into '<dependencyManagement><dependencies><dependency>'.
-            for dep in root.findall('m:dependencies/m:dependency', ns):
+            # Direct <dependencies> AND profile <dependencies> — both create build-time
+            # ordering constraints. Profile deps declare parallel-build ordering and
+            # must be included even though profiles are conditional.
+            dep_elements = list(root.findall('m:dependencies/m:dependency', ns))
+            dep_elements += list(root.findall('m:profiles/m:profile/m:dependencies/m:dependency', ns))
+            for dep in dep_elements:
                 g = dep.find('m:groupId', ns)
                 a = dep.find('m:artifactId', ns)
                 if g is not None and a is not None and _matches(g.text):

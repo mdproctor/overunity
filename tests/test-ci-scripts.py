@@ -2768,6 +2768,78 @@ def _():
                 f'{provider_name}: missing {fn}'
 
 
+@test('provider-maven: provider_module_graph detects deps inside profile blocks')
+def _():
+    """Profile-scoped <dependencies> create real build-time ordering constraints.
+    KIE uses this to declare parallel-build ordering ('used implicitly by Maven
+    parallel builds') — if the topology tool misses these deps, affected modules
+    appear independent and fail when their dep is not yet in ~/.m2.
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo_dir = os.path.join(tmpdir, 'myrepo')
+        os.makedirs(repo_dir)
+        # Root aggregator POM
+        with open(os.path.join(repo_dir, 'pom.xml'), 'w') as f:
+            f.write('''<?xml version="1.0"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.example</groupId>
+  <artifactId>example-myrepo</artifactId>
+  <version>0.4-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <modules><module>ext</module><module>consumer</module></modules>
+</project>''')
+        # ext: the base module (independent)
+        os.makedirs(os.path.join(repo_dir, 'ext'))
+        with open(os.path.join(repo_dir, 'ext', 'pom.xml'), 'w') as f:
+            f.write('''<?xml version="1.0"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>io.example</groupId><artifactId>example-myrepo</artifactId><version>0.4-SNAPSHOT</version></parent>
+  <artifactId>example-myrepo-ext</artifactId>
+</project>''')
+        # consumer: has ext as a dep inside a <profile> block
+        os.makedirs(os.path.join(repo_dir, 'consumer'))
+        with open(os.path.join(repo_dir, 'consumer', 'pom.xml'), 'w') as f:
+            f.write('''<?xml version="1.0"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>io.example</groupId><artifactId>example-myrepo</artifactId><version>0.4-SNAPSHOT</version></parent>
+  <artifactId>example-myrepo-consumer</artifactId>
+  <profiles>
+    <profile>
+      <id>parallel-ordering</id>
+      <dependencies>
+        <!-- used implicitly by Maven parallel builds -->
+        <dependency>
+          <groupId>io.example</groupId>
+          <artifactId>example-myrepo-ext</artifactId>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
+</project>''')
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source scripts/providers/maven/provider.sh && '
+             f'provider_module_graph "{repo_dir}" "io.example"'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        graph = {}
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = line.split('\t')
+            mod = parts[0]
+            deps = set(parts[1].split(',')) if len(parts) > 1 and parts[1] else set()
+            graph[mod] = deps
+        assert 'ext' in graph.get('consumer', set()), (
+            f'consumer must depend on ext (declared in profile deps), '
+            f'got {graph.get("consumer")} — without this edge consumer appears '
+            f'level-0 and fails in parallel builds when ext is not yet in ~/.m2'
+        )
+
+
 @test('provider-maven: provider_module_graph resolves -deployment artifact to source module')
 def _():
     """Quarkus synthesizes *-deployment JARs from their base extension module.
