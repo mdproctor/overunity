@@ -907,8 +907,14 @@ jobs:
       - name: Generate slice plans
         if: inputs.build_mode != 'dry'
         run: |
-          pip install --user pyyaml 2>&1 | grep -v "already satisfied" || true
           PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
+          # Single-repo mode: the default pipeline is generated in the config job, not here,
+          # and it declares no sliced levels — nothing to plan.
+          if [ ! -f "$PIPELINE" ]; then
+            echo "::notice::No pipeline file ($PIPELINE) — skipping slice plans"
+            exit 0
+          fi
+          pip install --user pyyaml 2>&1 | grep -v "already satisfied" || true
           python3 -c "
           import yaml, sys
           with open('$PIPELINE') as f:
