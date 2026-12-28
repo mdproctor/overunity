@@ -368,10 +368,24 @@ if [ "$TEST_ONLY" != "true" ]; then
       done
     done
   done
-  # Sweep for artifacts with irregular names missed by prefix matching.
-  # Uses ARTIFACT_SWEEP (may be broader than ARTIFACT_PATH) to capture multi-group
-  # projects (e.g. org/kie + org/jbpm + org/drools when artifact-sweep-path: org).
-  if [ -f /tmp/m2-snapshot.txt ] && [ -d "$ARTIFACT_SWEEP" ]; then
+  # Collect all files from ARTIFACT_PATH unconditionally.
+  # artifact-group is excluded from the warm cache, so ARTIFACT_PATH starts empty
+  # on each runner. Everything there after the build was installed this run.
+  # This correctly captures artifacts with reproducible build timestamps
+  # (project.build.outputTimestamp sets archive entry times, not filesystem mtime,
+  # but some Maven plugins may set mtime too — unconditional sweep avoids this).
+  if [ -d "$ARTIFACT_PATH" ]; then
+    find "$ARTIFACT_PATH" -type f 2>/dev/null | while IFS= read -r f; do
+      rel="${f#$ARTIFACT_PATH/}"
+      dest="/tmp/m2-upload/$rel"
+      [ -f "$dest" ] && continue
+      mkdir -p "$(dirname "$dest")"
+      cp "$f" "$dest"
+    done
+  fi
+  # Sweep ARTIFACT_SWEEP for multi-group projects (e.g. org/jbpm, org/drools
+  # alongside org/kie). These may overlap with warm cache so use timestamp check.
+  if [ -f /tmp/m2-snapshot.txt ] && [ -d "$ARTIFACT_SWEEP" ] && [ "$ARTIFACT_SWEEP" != "$ARTIFACT_PATH" ]; then
     find "$ARTIFACT_SWEEP" -type f -newer /tmp/m2-snapshot.txt 2>/dev/null | while IFS= read -r f; do
       rel="${f#$ARTIFACT_SWEEP/}"
       dest="/tmp/m2-upload/$rel"

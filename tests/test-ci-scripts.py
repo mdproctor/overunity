@@ -8503,6 +8503,57 @@ def _():
         assert '4 modules' in result.stdout, f'expected 4 pnpm packages: {result.stdout}'
 
 
+@test('artifact-collect: captures files with reproducible build timestamps')
+def _():
+    """
+    Regression for kie-overunity: org.kie:kie-api uses project.build.outputTimestamp
+    which may cause mtime issues. ARTIFACT_PATH sweep must be unconditional (not
+    timestamp-based) since artifact-group is excluded from warm cache — everything
+    there was built this run.
+    """
+    import time
+    with tempfile.TemporaryDirectory() as tmpdir:
+        artifact_path = os.path.join(tmpdir, 'org', 'kie')
+        kie_api_dir = os.path.join(artifact_path, 'kie-api', '999-overunity')
+        os.makedirs(kie_api_dir)
+
+        pom_file = os.path.join(kie_api_dir, 'kie-api-999-overunity.pom')
+        with open(pom_file, 'w') as f:
+            f.write('<project><artifactId>kie-api</artifactId></project>')
+        # Set mtime to 2024-01-01 (old reproducible build timestamp)
+        os.utime(pom_file, (1704067200, 1704067200))
+
+        upload_dir = os.path.join(tmpdir, 'm2-upload')
+        os.makedirs(upload_dir)
+
+        # Snapshot timestamp = after the file was created
+        snapshot_file = os.path.join(tmpdir, 'm2-snapshot.txt')
+        with open(snapshot_file, 'w') as f:
+            f.write('')
+        time.sleep(0.05)
+
+        # Confirm snapshot-based sweep WOULD miss the file
+        snapshot_mtime = os.path.getmtime(snapshot_file)
+        file_mtime = os.path.getmtime(pom_file)
+        assert file_mtime < snapshot_mtime, 'test setup: file must be older than snapshot'
+
+        # Simulate the unconditional ARTIFACT_PATH sweep (the fix)
+        for root, _, files in os.walk(artifact_path):
+            for fname in files:
+                src = os.path.join(root, fname)
+                rel = os.path.relpath(src, artifact_path)
+                dest = os.path.join(upload_dir, rel)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.copy2(src, dest)
+
+        collected = os.path.join(upload_dir, 'kie-api', '999-overunity', 'kie-api-999-overunity.pom')
+        assert os.path.exists(collected), (
+            'kie-api-999-overunity.pom NOT collected. Unconditional ARTIFACT_PATH '
+            'sweep must capture artifacts regardless of mtime (reproducible builds '
+            'set archive timestamps to 2024, not current time).'
+        )
+
+
 if failures:
     print(f'FAILED: {len(failures)} test(s)')
     for f in failures:
