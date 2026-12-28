@@ -257,6 +257,8 @@ jobs:
         with:
           name: slice-plan
           path: build/
+          run-id: ${{ inputs.source_run_id || github.run_id }}
+          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Write artifact-install config
         if: inputs.build_mode != 'dry'
         env:
