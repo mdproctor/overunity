@@ -376,7 +376,7 @@ if [ "$TEST_ONLY" != "true" ]; then
   # but some Maven plugins may set mtime too — unconditional sweep avoids this).
   if [ -d "$ARTIFACT_PATH" ]; then
     find "$ARTIFACT_PATH" -type f 2>/dev/null | while IFS= read -r f; do
-      rel="${f#$ARTIFACT_PATH/}"
+      rel="${f#$ARTIFACT_SWEEP/}"  # strip from ARTIFACT_SWEEP so merge to ARTIFACT_SWEEP works
       dest="/tmp/m2-upload/$rel"
       [ -f "$dest" ] && continue
       mkdir -p "$(dirname "$dest")"

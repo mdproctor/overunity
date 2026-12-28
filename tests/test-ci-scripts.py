@@ -8537,16 +8537,23 @@ def _():
         file_mtime = os.path.getmtime(pom_file)
         assert file_mtime < snapshot_mtime, 'test setup: file must be older than snapshot'
 
+        # artifact_sweep = parent of artifact_path (e.g. org/ vs org/kie/)
+        artifact_sweep = os.path.dirname(artifact_path)
+
         # Simulate the unconditional ARTIFACT_PATH sweep (the fix)
+        # IMPORTANT: strip from artifact_sweep (not artifact_path) so the merge
+        # step (cp -r m2-id/* ~/.m2/repository/org/) produces the right path.
         for root, _, files in os.walk(artifact_path):
             for fname in files:
                 src = os.path.join(root, fname)
-                rel = os.path.relpath(src, artifact_path)
+                rel = os.path.relpath(src, artifact_sweep)  # relative to sweep, not path
                 dest = os.path.join(upload_dir, rel)
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 shutil.copy2(src, dest)
 
-        collected = os.path.join(upload_dir, 'kie-api', '999-overunity', 'kie-api-999-overunity.pom')
+        # After merge (cp -r m2-id/* ~/.m2/repository/org/), result is:
+        # ~/.m2/repository/org/kie/kie-api/999-overunity/...
+        collected = os.path.join(upload_dir, 'kie', 'kie-api', '999-overunity', 'kie-api-999-overunity.pom')
         assert os.path.exists(collected), (
             'kie-api-999-overunity.pom NOT collected. Unconditional ARTIFACT_PATH '
             'sweep must capture artifacts regardless of mtime (reproducible builds '
