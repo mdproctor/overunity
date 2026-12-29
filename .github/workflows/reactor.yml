@@ -146,8 +146,8 @@ on:
         default: ''
 
 concurrency:
-  group: overunity-${{ github.repository }}-${{ inputs.build_mode }}
-  cancel-in-progress: ${{ inputs.if_running == 'cancel_existing' }}
+  group: overunity-${{ github.repository }}-${{ inputs.build_mode }}-${{ inputs.resume_from != '' && 'resume' || github.sha }}
+  cancel-in-progress: ${{ inputs.resume_from == '' && inputs.if_running == 'cancel_existing' }}
 
 permissions:
   contents: write
