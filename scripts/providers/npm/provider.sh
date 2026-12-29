@@ -199,13 +199,14 @@ provider_generate_slice_file() {
 
 provider_slice_flags() {
   # Convert comma-separated package paths to pnpm --filter flags.
-  # Maven uses "-pl mod1,mod2 -am"; pnpm uses "--filter ./pkg1 --filter ./pkg2".
+  # --workspace-concurrency=1 enforces topological order within the slice:
+  # without it pnpm may start a package before its dependency's dist/ exists.
   local modules="$1"
   local filters=""
   filters=$(echo "$modules" | tr ',' '\n' | while IFS= read -r pkg; do
     [ -n "$pkg" ] && printf ' --filter "./%s"' "$pkg"
   done)
-  echo "$filters"
+  echo "--workspace-concurrency=1$filters"
 }
 
 provider_verify_artifacts() { return 0; }
