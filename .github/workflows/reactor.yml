@@ -1574,7 +1574,7 @@ jobs:
             git push
           }
       - name: Restore snapshot cache baseline
-        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
+        if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
         uses: actions/cache/restore@v5
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
@@ -1582,7 +1582,7 @@ jobs:
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Count baseline artifacts
-        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
+        if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
         id: baseline
         run: |
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
@@ -1591,7 +1591,7 @@ jobs:
           COUNT=$(find "$ARTIFACT_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')
           echo "artifact_count=$COUNT" >> "$GITHUB_OUTPUT"
       - name: Download all build artifacts for cache
-        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
+        if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
         uses: actions/download-artifact@v4
         with:
           pattern: "m2-*"
@@ -1599,7 +1599,7 @@ jobs:
           merge-multiple: true
         continue-on-error: true
       - name: Count merged artifacts
-        if: always() && inputs.build_mode != 'test' && steps.levels.outputs.succeeded != '0'
+        if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
         id: artifacts
         run: |
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
@@ -1637,7 +1637,7 @@ jobs:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ steps.map-key.outputs.hash || github.sha }}
       - name: Upload project snapshot artifact for individual repos
-        if: always() && steps.levels.outputs.succeeded != '0'
+        if: always() && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
