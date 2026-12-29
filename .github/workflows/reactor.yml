@@ -1071,7 +1071,9 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level4:
-    needs: [read-config, config, prepare, level2]
+    # L4 must wait for L3: agency depends on casehub-coordination-api built by engine at L3.
+    # Do NOT revert to level2 — L4 jobs can't compile without L3 artifacts.
+    needs: [read-config, config, prepare, level3]
     if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && (needs.level3.result == 'success' || inputs.resume_from == 'L4')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
