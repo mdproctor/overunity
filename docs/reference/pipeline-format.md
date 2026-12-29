@@ -38,7 +38,7 @@ stack, repos build sequentially.
 | `repos` | list | no | — | Single-repo list when using `slices`. Mutually exclusive with multi-repo `stacks`. |
 | `slices` | integer | no | — | Split a single large repo's modules across N parallel runners. See [Module Slices](#module-slices). |
 | `provider` | string | no | global | Override the build provider for this level only (e.g. `pnpm` when global is `maven`). Enables mixed-provider pipelines. |
-| `depends-on` | list | no | previous level | Explicit level dependencies (e.g. `[L0]`). Used when levels are non-sequential or to skip intermediate levels. |
+| `depends-on` | list | no | previous level | Explicit level dependencies (e.g. `[L2]`). Controls both execution order AND parallelism: levels with the same declared parent run concurrently. Setting L4 `depends-on: [L2]` makes L4 and L3 run in parallel — a significant wall-clock saving when L4 does not need L3's outputs. |
 | `resume` | boolean | no | false | Allow resuming from this level |
 | `timeout` | integer | no | 30 | Build timeout in minutes |
 | `level-flags` | string | no | — | Build flags for this level only, **replacing** the global `build.flags` from `overunity.yaml`. Use when a level intentionally needs different flags (e.g. a compile-only level and an augmentation level). `extra-args` still appends to whichever flags are active. |
@@ -48,6 +48,42 @@ stack, repos build sequentially.
 | `build-cmd` | map | no | — | Per-repo custom build command. Overrides the provider's default. Runs via `bash -c` so `&&` and shell syntax work. |
 | `test-cmd` | map | no | — | Per-repo custom test command. Overrides the provider's default. Same `bash -c` execution. |
 | `artifact-install` | list | no | — | Copy L0 Maven artifacts from `~/.m2/repository` to custom target paths before the build runs. Each entry has `filter` (path under `~/.m2/repository`) and `target` (destination path). |
+
+## Concurrent Level Execution
+
+Two levels run concurrently when they share the same declared parent in `depends-on`. The classic pattern is making two independent processing stages (e.g. Quarkus augmentation and Assembly) fan out from the same compile level:
+
+```yaml
+levels:
+  - id: L1
+    stacks: [...]         # Maven compile
+
+  - id: L2
+    depends-on: [L1]      # pnpm build — concurrent with L3
+    repos: [kie-tools]
+    slices: 4
+    provider: pnpm
+
+  - id: L3
+    depends-on: [L2]      # Quarkus augmentation — starts when L2 finishes
+    stacks: [...]
+
+  - id: L4
+    depends-on: [L2]      # Assembly — concurrent with L3 (both need L2, not each other)
+    stacks: [...]
+
+  - id: L5
+    depends-on: [L3, L4]  # Waits for BOTH L3 and L4 to complete
+    stacks: [...]
+```
+
+overunity detects the `depends-on: [L2]` for L4 at the start of each run and routes it to the concurrent execution slot automatically. No reactor.yml changes needed.
+
+**When to use this:** When two levels both depend on the previous level's artifacts but not on each other's. If L4 Assembly re-runs augmentation from `~/.m2` rather than consuming L3's `target/` outputs, it qualifies.
+
+**How to verify safety:** Run the levels concurrently and check that both succeed. If L4 fails with "artifact not found" errors pointing to L3 outputs, it needs the sequential dependency.
+
+---
 
 ## Stack Types
 

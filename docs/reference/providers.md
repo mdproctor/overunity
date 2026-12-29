@@ -181,6 +181,7 @@ Features:
 - **Recursive fallback** — when workspace root has no `build` script, uses `pnpm -C dir run --recursive build`
 - **pnpm version** — installed via `npm install -g pnpm --foreground-scripts` (not corepack, which enforces strict version and blocks self-management); installed before submodules are checked out using the provider rather than relying on `packageManager` field detection
 - Uses `pnpm -C dir` and `turbo --cwd dir` flags (never `cd dir && cmd`) to avoid shell word-splitting when the command is passed as a string
+- **Slice flags:** `provider_slice_flags` outputs `--workspace-concurrency=1 --filter ./pkg1 --filter ./pkg2`. The `--workspace-concurrency=1` is required to enforce topological build order within a slice — without it pnpm may start packages before their dependency's `dist/` exists, causing cascading 'Cannot find module' errors.
 
 ```yaml
 # Mixed-provider pipeline: Maven L0, pnpm L1
@@ -282,6 +283,26 @@ functions (`provider_healing_rules`, `provider_parse_stats`,
 `provider_generate_slice_file`, `provider_verify_artifacts`) add
 declarative self-healing rules, build log parsing, test slicing,
 and artifact verification.
+
+**Optional: health check plugin**
+
+Providers can contribute a `healthcheck.py` alongside `provider.sh`. It is auto-discovered by `scripts/check-reactor-impact.py` when analysing reactor.yml changes and runs alongside all other registered checks.
+
+```python
+# scripts/providers/myprovider/healthcheck.py
+from hc_types import CheckResult
+
+def check(ctx):
+    # ctx.before_yml / ctx.after_yml: parsed reactor.yml snapshots
+    # ctx.pipeline: parsed pipeline.yaml (if --pipeline was given)
+    # ctx.timing: list of {level, duration_s, run_id} from recent runs
+    if ctx.before_yml is None:
+        return CheckResult(name='myprovider', status='ok', summary='new file — skipping')
+    # ... your checks ...
+    return CheckResult(name='myprovider', status='ok', summary='no issues')
+```
+
+See [reference/health-checks.md](health-checks.md) for the full interface.
 
 Example — a Bazel provider:
 

@@ -322,12 +322,12 @@ default project key for cache naming.
 | `provider` | string | `maven` | Build provider: `maven`, `npm`, `gradle`, `rust`, `dotnet`, `custom` |
 | `java-version` | string | `22` | Java version for maven/gradle providers |
 | `node-version` | string | `22` | Node.js version for npm provider |
-| `base-modules` | list | `[]` | Directories to install before level builds |
+| `base-modules` | list | `[]` | Directories to install before level builds. **For submodule repos:** `base-modules` lists paths relative to the workspace root. If your BOM POMs live inside a Git submodule, use `extra-warm-commands` with submodule init instead — `provider_install_base` does not cross submodule boundaries. |
 | `artifact-group` | string | `""` | Artifact group path for cache scoping and slice dependency analysis. Maven/Gradle: groupId with slashes (`org.kie` → `org/kie`). **Required** for correct `slices:` analysis — omitting it causes all modules to appear independent. |
 | `cache-path` | string | (provider default) | Override build cache path. Defaults: maven→`~/.m2/repository`, npm→`node_modules`, gradle→`~/.gradle/caches`, rust→`~/.cargo/registry`, dotnet→`~/.nuget/packages` |
 | `extra-cache-path` | string | `""` | Additional directory to cache (e.g. native libraries) |
 | `extra-cache-key` | string | `""` | Cache key prefix for the extra cache path |
-| `extra-warm-commands` | list | `[]` | Additional commands to run during warm-cache (project-specific plugin resolution) |
+| `extra-warm-commands` | list | `[]` | Additional commands to run during warm-cache (project-specific plugin resolution). **Fail-fast:** commands fail immediately on error — if a command is optional, append `|| true` explicitly. **Submodule pattern:** when base modules live inside a Git submodule, init it first: `"git submodule update --init myrepo 2>&1 \| tail -1 && mvn -f myrepo/pom.xml -am -pl bom/core-bom install -DskipTests -ntp -q"`. Without the submodule init, `mvn -f myrepo/pom.xml` fails with "No such file". |
 | `pre-build-commands` | list | `[]` | Commands to run in each level build job before the main build step. Use for tool installation (e.g. `helm-docs`, `helm`, custom CLIs) that build scripts require. Commands must not contain `\|` or `\|\|` — overunity uses `\|` as a list delimiter. Use `&&` for chaining and `if/then/fi` for conditional logic. |
 | `warm-maven-poms` | list | `[]` | Additional POM files to run `dependency:go-offline` + `clean` against during warm-cache. Use for hybrid pnpm+Maven builds where pnpm packages invoke Maven internally (e.g. a package that runs `mvn deploy` during install). Maven plugin JARs for those POMs are pre-downloaded so level jobs run offline. |
 | `warm-playwright` | boolean | `false` | When true, warm-cache installs Playwright browsers (Chromium) before level jobs start. Requires `extra-cache-path: ~/.cache/ms-playwright` and `extra-cache-key` to persist across level jobs. Eliminates browser download during L2. |
