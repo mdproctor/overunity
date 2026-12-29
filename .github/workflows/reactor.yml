@@ -361,13 +361,16 @@ jobs:
           MIRROR_PRIME_PATHS: ${{ needs.read-config.outputs.mirror-prime }}
       - name: L0 — restore from cache source
         id: l0-restore
-        if: steps.cache-restore.outputs.cache-hit != 'true' && needs.read-config.outputs.cache-source != ''
+        # Always run when cache-source is configured — the dependency cache strips
+        # project artifacts before saving, so a cache HIT still lacks casehub SNAPSHOTs.
+        # Without this, individual repos with cache hits can't resolve casehub-parent.
+        if: needs.read-config.outputs.cache-source != ''
         continue-on-error: true
         run: |
           CACHE_SOURCE="${{ needs.read-config.outputs.cache-source }}"
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
           CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
-          echo "Cache miss — restoring from $CACHE_SOURCE..."
+          echo "Restoring project artifacts from $CACHE_SOURCE..."
           RUN_ID=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || echo "")
           if [ -z "$RUN_ID" ]; then
             echo "::notice::No successful run found in $CACHE_SOURCE — falling back to Maven Central"
