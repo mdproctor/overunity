@@ -371,7 +371,10 @@ jobs:
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
           CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
           echo "Restoring project artifacts from $CACHE_SOURCE..."
-          RUN_ID=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || echo "")
+          # Use --status completed (not success): Finalize always runs and re-uploads
+          # the warm cache with pipeline-built artifacts, even when test jobs fail.
+          # Using --status success falls back to stale builds when tests are red.
+          RUN_ID=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status completed --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || echo "")
           if [ -z "$RUN_ID" ]; then
             echo "::notice::No successful run found in $CACHE_SOURCE — falling back to Maven Central"
             echo "restored=false" >> "$GITHUB_OUTPUT"
