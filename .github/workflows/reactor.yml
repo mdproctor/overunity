@@ -167,6 +167,7 @@ jobs:
     outputs:
       build-provider: ${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}
       build-flags: ${{ steps.config.outputs.OVERUNITY_BUILD_FLAGS }}
+      test-flags: ${{ steps.config.outputs.OVERUNITY_TEST_FLAGS }}
       maven-version: ${{ steps.config.outputs.OVERUNITY_MAVEN_VERSION }}
       java-version: ${{ steps.config.outputs.OVERUNITY_JAVA_VERSION }}
       node-version: ${{ steps.config.outputs.OVERUNITY_NODE_VERSION }}
@@ -768,7 +769,7 @@ jobs:
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
-          echo "test-flags=" >> "$GITHUB_OUTPUT"
+          echo "test-flags=${{ needs.read-config.outputs.test-flags }}" >> "$GITHUB_OUTPUT"
 
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
