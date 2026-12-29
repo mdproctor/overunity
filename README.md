@@ -36,7 +36,7 @@ for the two-file manual setup and per-language examples.
 - **Health score** -- composite CI health metric from pass rate, healing success, time stability, flakiness
 - **Maven mirror** -- Cloudflare Worker caching proxy eliminates Maven Central 429 rate-limit errors
 - **PR annotations** -- build results posted as PR comments with historical comparison
-- **Seven extension points** -- providers, dashboard, publish, events, storage, counter, cache -- all drop-in folders with documented interfaces
+- **Eight extension points** -- providers, dashboard, publish, events, storage, counter, cache, health checks -- all drop-in folders with documented interfaces
 
 ## Status
 
@@ -61,6 +61,7 @@ across 100+ builds with 65+ regression tests.
 - [Events](docs/reference/events.md) — event system, filters, OTel attributes
 - [Self-Healing](docs/reference/self-healing.md) — healing rules and telemetry
 - [Cache Policy](docs/reference/cache-policy.md) — caching across CI, mirror, and local layers
+- [Health Checks](docs/reference/health-checks.md) — reactor.yml impact analysis, writing check plugins
 - [Architecture](docs/reference/architecture.md) — system design and extension points
 
 ## License
