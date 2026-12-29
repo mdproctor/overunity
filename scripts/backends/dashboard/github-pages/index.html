@@ -115,6 +115,7 @@ function render_pipeline(phases) {
 
 function render(data) {
   // Fall back to most recent history entry when no build is currently running
+  const isLive = !!data.current;
   const cur = data.current || (data.history && data.history[0]) || {};
   const phases = cur.phases || [];
   const conclusion = cur.conclusion || (cur.started && !cur.ended ? 'in_progress' : 'unknown');
@@ -138,7 +139,7 @@ function render(data) {
 
   document.getElementById('root').innerHTML = `
     <div class="info-note">
-      This dashboard shows a snapshot pushed at build completion. It does not update live.
+      ${isLive ? 'Live build in progress.' : '<span style="color:var(--muted)">Showing last completed build.</span>'}
       ${run_url ? `<a href="${run_url}" target="_blank">View run →</a>` : ''}
     </div>
 
