@@ -235,6 +235,8 @@ jobs:
         with:
           pattern: "m2-*"
           path: /tmp/m2-artifacts
+          run-id: ${{ inputs.source_run_id || github.run_id }}
+          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Merge artifacts into cache
         if: inputs.build_mode != 'dry'
         run: |
