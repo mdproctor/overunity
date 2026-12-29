@@ -253,6 +253,17 @@ jobs:
             cp -r "$dir"* "$M2_PATH/" 2>/dev/null || true
           done
           rm -rf /tmp/m2-artifacts
+          # Create maven-metadata-local.xml for SNAPSHOT versioned directories.
+          # cp -r copies .pom/.jar files but NOT this metadata file, which mvn install
+          # creates automatically. Without it, Maven's BOM import resolution
+          # (<scope>import</scope>) fails for SNAPSHOT versions with "absent" even
+          # when the .pom file IS physically present. Release versions need no metadata.
+          TIMESTAMP=$(date -u +%Y%m%d%H%M%S)
+          find "$M2_PATH" -type d -name '*-SNAPSHOT' 2>/dev/null | while IFS= read -r snap_dir; do
+            meta="$snap_dir/maven-metadata-local.xml"
+            [ -f "$meta" ] && continue
+            printf '<?xml version="1.0" encoding="UTF-8"?>\n<metadata>\n  <versioning>\n    <snapshot>\n      <localCopy>true</localCopy>\n    </snapshot>\n    <lastUpdated>%s</lastUpdated>\n  </versioning>\n</metadata>\n' "$TIMESTAMP" > "$meta"
+          done
       - name: Download slice plan
         if: inputs.build_mode != 'dry' && matrix.slice_label != ''
         uses: actions/download-artifact@v4
