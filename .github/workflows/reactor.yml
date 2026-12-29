@@ -1066,7 +1066,7 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level4:
-    needs: [read-config, config, prepare, level3]
+    needs: [read-config, config, prepare, level2]
     if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && (needs.level3.result == 'success' || inputs.resume_from == 'L4')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
@@ -1576,7 +1576,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ steps.map-key.outputs.hash || github.sha }}
       - name: Re-upload warm cache with pipeline-built artifacts
         continue-on-error: true
         run: |

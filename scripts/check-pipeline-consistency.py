@@ -317,7 +317,63 @@ def check_new_validations(levels, overunity_config, errors, warnings, infos, rep
             f"  Fix: remove 'slices' from all but one level."
         )
 
-    # --- Check 9: slices > 26 exhausts single-letter labels (a–z) ---
+    # --- Check 9: build-cmd with mvn but no -T flag (sequential Maven = slow) ---
+    for level in levels:
+        for repo, cmd in (level.get('build_cmd', {}) or {}).items():
+            if 'mvn' in cmd and '-T' not in cmd and 'help:evaluate' not in cmd:
+                warnings.append(
+                    f"Level {level['id']} build-cmd for '{repo}' runs mvn without -T (sequential build).\n"
+                    f"  Sequential Maven on a large reactor is 2-4x slower than parallel.\n"
+                    f"  Add -T 1C to use one thread per CPU core:\n"
+                    f"    build-cmd:\n"
+                    f"      {repo}: mvn ... -T 1C ... install\n"
+                    f"  Safe when all required JARs from previous levels are in ~/.m2."
+                )
+
+    # --- Check 10: extra-warm-commands with mvn -f submodule without submodule init ---
+    extra_warm = overunity_config.get('build', {}).get('extra-warm-commands', [])
+    for cmd in extra_warm:
+        # Check for mvn -f pointing at a path with a directory separator (submodule pattern)
+        if 'mvn' in cmd and '-f ' in cmd:
+            import re
+            m = re.search(r'-f\s+(\S+/pom\.xml)', cmd)
+            if m:
+                pom_path = m.group(1)
+                parts = pom_path.split('/')
+                if len(parts) > 1:  # submodule path like incubator-kie/pom.xml
+                    submodule = parts[0]
+                    if 'submodule' not in cmd and 'git' not in cmd.split('&&')[0]:
+                        warnings.append(
+                            f"extra-warm-commands runs 'mvn -f {pom_path}' without initializing "
+                            f"the '{submodule}' submodule first.\n"
+                            f"  The warm-cache job may not have '{submodule}' checked out at this stage,\n"
+                            f"  causing the mvn command to silently fail (eval '...' || true).\n"
+                            f"  Fix: prefix with submodule init:\n"
+                            f"    - \"git submodule update --init {submodule} 2>&1 | tail -1 && mvn ...\""
+                        )
+
+    # --- Check 11: base-modules paths without repo prefix in multi-repo setup ---
+    base_modules = overunity_config.get('build', {}).get('base-modules', [])
+    all_repos = set()
+    for lv in levels:
+        all_repos.update(lv.get('repos', []))
+    if len(all_repos) > 1 and base_modules:
+        for mod in base_modules:
+            # If mod doesn't start with any known repo name, it's a bare path
+            has_repo_prefix = any(mod.startswith(repo + '/') for repo in all_repos)
+            if not has_repo_prefix and '/' in mod:
+                # It's a subpath but without a repo prefix — likely from wrong directory
+                first_segment = mod.split('/')[0]
+                warnings.append(
+                    f"base-modules entry '{mod}' doesn't start with a known repo name.\n"
+                    f"  Known repos: {sorted(all_repos)}\n"
+                    f"  provider_install_base runs from the main repo root; paths without a repo\n"
+                    f"  prefix won't resolve when Maven source is in a submodule.\n"
+                    f"  Fix: prefix with the repo containing this module, e.g.:\n"
+                    f"    - <repo-name>/{mod}"
+                )
+
+    # --- Check 13: slices > 26 exhausts single-letter labels (a–z) ---
     for level in levels:
         n = level.get('slices') or 0
         if n > 26:

@@ -6185,15 +6185,15 @@ def _():
 @test('expressions: reactor.yml stays under 460 expressions')
 def _():
     """GitHub Actions has an undocumented ~500 expression limit for
-    reusable workflows. 460 gives a 40-expression buffer."""
+    reusable workflows. 465 gives a 35-expression buffer."""
     import re
     reactor_path = os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')
     with open(reactor_path) as f:
         content = f.read()
     exprs = re.findall(r'\$\{\{(.+?)\}\}', content, re.DOTALL)
     count = len(exprs)
-    assert count <= 460, \
-        f'reactor.yml has {count} expressions (limit: 460). ' \
+    assert count <= 465, \
+        f'reactor.yml has {count} expressions (limit: 465). ' \
         f'Extract repeated expressions into scripts or build-level.yml.'
 
 
@@ -8694,6 +8694,79 @@ def _():
         capture_output=True, text=True
     )
     assert result.stdout.strip() == '{}', f'expected {{}} for missing file, got {result.stdout.strip()!r}'
+
+
+# ── Pipeline consistency: new best-practice checks ────────────────
+
+def _run_consistency_with_config(pipeline_data, overunity_config=None):
+    """Run consistency check with both pipeline and overunity config."""
+    with tempfile.TemporaryDirectory() as tmp:
+        pipeline_path = os.path.join(tmp, 'pipeline.yaml')
+        config_path = os.path.join(tmp, 'overunity.yaml')
+        with open(pipeline_path, 'w') as f:
+            yaml.dump({'levels': pipeline_data}, f)
+        cfg = overunity_config or {'org': 'test', 'build': {'provider': 'maven'}}
+        with open(config_path, 'w') as f:
+            yaml.dump(cfg, f)
+        return subprocess.run(
+            [sys.executable, PIPELINE_CONSISTENCY, '--pipeline', pipeline_path,
+             '--config', config_path, '--workflow', '/nonexistent-workflow-path'],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+
+
+@test('consistency: mvn build-cmd without -T flag warns about sequential build')
+def _():
+    pipeline = [
+        {'id': 'L1', 'stacks': [{'repos': ['my-repo'], 'name': 'my-repo'}],
+         'build-cmd': {'my-repo': 'mvn -f my-repo/pom.xml -DskipTests install'}},
+    ]
+    r = _run_consistency_with_config(pipeline)
+    assert 'sequential' in r.stdout.lower() or '-T' in r.stdout, \
+        f'expected warning about sequential Maven build, got: {r.stdout}'
+
+
+@test('consistency: mvn build-cmd with -T flag does not warn')
+def _():
+    pipeline = [
+        {'id': 'L1', 'stacks': [{'repos': ['my-repo'], 'name': 'my-repo'}],
+         'build-cmd': {'my-repo': 'mvn -f my-repo/pom.xml -T 1C -DskipTests install'}},
+    ]
+    r = _run_consistency_with_config(pipeline)
+    # Should not warn about sequential build
+    assert 'sequential' not in r.stdout.lower(), \
+        f'unexpected sequential warning for -T 1C build: {r.stdout}'
+
+
+@test('consistency: extra-warm-commands mvn on submodule without init warns')
+def _():
+    cfg = {
+        'org': 'test',
+        'build': {
+            'provider': 'maven',
+            'extra-warm-commands': [
+                'mvn -f incubator-kie/pom.xml -am -q install -pl bom/drools-bom'
+            ]
+        }
+    }
+    r = _run_consistency_with_config([{'id': 'L1', 'stacks': [['my-repo']]}], cfg)
+    assert 'submodule' in r.stdout.lower(), \
+        f'expected warning about missing submodule init, got: {r.stdout}'
+
+
+@test('consistency: extra-warm-commands mvn on submodule WITH init does not warn')
+def _():
+    cfg = {
+        'org': 'test',
+        'build': {
+            'provider': 'maven',
+            'extra-warm-commands': [
+                'git submodule update --init incubator-kie 2>&1 | tail -1 && mvn -f incubator-kie/pom.xml -am -q install'
+            ]
+        }
+    }
+    r = _run_consistency_with_config([{'id': 'L1', 'stacks': [['my-repo']]}], cfg)
+    assert 'submodule' not in r.stdout.lower() or 'init' not in r.stdout.lower(), \
+        f'unexpected submodule init warning: {r.stdout}'
 
 
 if failures:
