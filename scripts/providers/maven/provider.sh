@@ -166,22 +166,32 @@ provider_artifact_extensions() {
 provider_check_base_cached() {
   local cache_path="$1"
   local artifact_group="$2"
-  local artifact_path="$cache_path${artifact_group:+/$artifact_group}"
+
+  if [ -z "$artifact_group" ]; then
+    echo "::warning::artifact-group not set — skipping BOM artifact verification"
+    return 0
+  fi
+
+  local artifact_path="$cache_path/$artifact_group"
 
   if [ ! -d "$artifact_path" ]; then
-    echo "::error::Base module artifacts missing: $artifact_path does not exist"
+    echo "::error::Base module artifacts missing: $artifact_path does not exist — check base-modules config"
     return 1
   fi
 
-  local first_pom
-  first_pom=$(find "$artifact_path" -name '*.pom' -type f 2>/dev/null | head -1)
-  if [ -z "$first_pom" ]; then
-    echo "::error::Base module artifacts missing: no POM files found in $artifact_path"
-    return 1
-  fi
-
-  echo "::notice::Base module artifacts verified in cache: $artifact_path"
-  return 0
+  python3 -c "
+import os, sys
+path = sys.argv[1]
+for root, dirs, files in os.walk(path):
+    poms = [f for f in files if f.endswith('.pom')]
+    jars = [f for f in files if f.endswith('.jar')]
+    if poms and not jars:
+        rel = os.path.relpath(root, path)
+        print('::notice::BOM/parent POM artifacts verified in cache: ' + rel)
+        sys.exit(0)
+print('::error::No BOM/parent POM artifacts found in ' + path + ' — ensure base-modules includes BOM/parent POMs')
+sys.exit(1)
+" "$artifact_path"
 }
 
 provider_clear_resolution_cache() {

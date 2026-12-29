@@ -8,6 +8,8 @@ Runs in CI as part of the infrastructure tests job.
 
 import json
 import os
+import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -8559,6 +8561,68 @@ def _():
             'sweep must capture artifacts regardless of mtime (reproducible builds '
             'set archive timestamps to 2024, not current time).'
         )
+
+
+# ── provider_check_base_cached tests ─────────────────────────────
+
+PROVIDER_SH = os.path.join(REPO_ROOT, 'scripts', 'providers', 'maven', 'provider.sh')
+
+
+def run_check_base_cached(tmp_dir, artifact_group):
+    script = f'source {PROVIDER_SH}; provider_check_base_cached "{tmp_dir}" "{artifact_group}"; echo "EXIT:$?"'
+    result = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    m = re.search(r'EXIT:(\d+)', output)
+    exit_code = int(m.group(1)) if m else -1
+    return exit_code, output
+
+
+@test('provider_check_base_cached: pom-only dir exits 0 with notice')
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        bom_dir = os.path.join(tmp, 'org', 'kie', 'kie-parent', '1.0')
+        os.makedirs(bom_dir)
+        pathlib.Path(os.path.join(bom_dir, 'kie-parent-1.0.pom')).touch()
+        code, out = run_check_base_cached(tmp, 'org/kie')
+        assert code == 0, f'expected exit 0, got {code}\n{out}'
+        assert '::notice::' in out, f'expected ::notice:: annotation\n{out}'
+
+
+@test('provider_check_base_cached: JAR+POM dir exits 1 with error')
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        jar_dir = os.path.join(tmp, 'org', 'kie', 'engine', '1.0')
+        os.makedirs(jar_dir)
+        pathlib.Path(os.path.join(jar_dir, 'engine-1.0.pom')).touch()
+        pathlib.Path(os.path.join(jar_dir, 'engine-1.0.jar')).touch()
+        code, out = run_check_base_cached(tmp, 'org/kie')
+        assert code == 1, f'expected exit 1, got {code}\n{out}'
+        assert '::error::' in out, f'expected ::error:: annotation\n{out}'
+
+
+@test('provider_check_base_cached: missing cache dir exits 1 with error')
+def _():
+    code, out = run_check_base_cached('/nonexistent/path', 'org/kie')
+    assert code == 1, f'expected exit 1, got {code}\n{out}'
+    assert '::error::' in out, f'expected ::error:: annotation\n{out}'
+
+
+@test('provider_check_base_cached: empty artifact_group exits 0 with warning')
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_check_base_cached(tmp, '')
+        assert code == 0, f'expected exit 0, got {code}\n{out}'
+        assert '::warning::' in out, f'expected ::warning:: annotation\n{out}'
+
+
+@test('provider_check_base_cached: pom-only outside artifact group exits 1')
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        other_dir = os.path.join(tmp, 'org', 'spring', 'parent', '5.0')
+        os.makedirs(other_dir)
+        pathlib.Path(os.path.join(other_dir, 'parent-5.0.pom')).touch()
+        code, out = run_check_base_cached(tmp, 'org/kie')
+        assert code == 1, f'expected exit 1, got {code}\n{out}'
 
 
 if failures:
