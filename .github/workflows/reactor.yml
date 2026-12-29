@@ -423,21 +423,18 @@ jobs:
           done
           wait
           # Run extra warm commands (project-specific plugin resolution etc.)
-          # NOTE: failures are logged but do not fail the warm-cache job (|| true).
-          # Stderr is NOT suppressed — silent failures here cascade into hard-to-debug
-          # L1 self-heal retries and L2 Maven resolution errors hours later.
+          # Failures exit immediately — a failed warm command means downstream levels
+          # will fail too (e.g. BOM POMs not installed → L1 self-heal retry → L2 Maven
+          # resolution errors). Failing here gives a clear error at the right place.
+          # If a command is genuinely optional, suffix it with || true in the config.
           EXTRA_WARM="${OVERUNITY_EXTRA_WARM_COMMANDS:-}"
           if [ -n "$EXTRA_WARM" ]; then
             echo "Running extra warm commands..."
             echo "$EXTRA_WARM" | tr '|' '\n' | while read -r cmd; do
               [ -z "$cmd" ] && continue
               echo "  → $cmd"
-              if eval "$cmd"; then
-                echo "  ✓ succeeded"
-              else
-                echo "::warning::extra-warm-commands failed (exit $?): $cmd"
-                echo "  ✗ failed — warm-cache continues but downstream builds may be affected"
-              fi
+              eval "$cmd"
+              echo "  ✓ succeeded"
             done
           fi
           # Warm Maven plugin JARs for additional POMs (hybrid pnpm+Maven builds).
