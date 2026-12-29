@@ -186,6 +186,20 @@ def build_matrix(level, repo_name=''):
             if level_provider:
                 entry['level_provider'] = level_provider
             includes.append(entry)
+        for extra_stack in level.get('extra-stacks', []):
+            repos = extra_stack['repos']
+            repos_str = ' '.join(repos)
+            name = extra_stack.get('name', ', '.join(repos))
+            entry = {'name': name, 'repos': repos_str}
+            merged_build_cmds = extra_stack.get('build-cmd', {})
+            if merged_build_cmds:
+                entry['build_cmd_overrides'] = json.dumps(merged_build_cmds)
+            if extra_stack.get('artifact-install'):
+                entry['artifact_install'] = json.dumps(extra_stack['artifact-install'])
+            effective_provider = extra_stack.get('provider', '') or level_provider
+            if effective_provider:
+                entry['level_provider'] = effective_provider
+            includes.append(entry)
         return {'include': includes}
 
     build_file_overrides = level.get('build-file', {})
