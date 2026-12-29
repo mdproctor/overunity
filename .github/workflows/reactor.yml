@@ -567,12 +567,12 @@ jobs:
           MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
           MIRROR_SEED_PATHS: ${{ needs.read-config.outputs.mirror-seed }}
       - name: Delete stale cache on dep change
-        if: always() && steps.cache-restore.outputs.cache-hit == 'true' && steps.download.outputs.delta != '' && steps.download.outputs.delta > 10240
+        if: always() && steps.cache-restore.outputs.cache-hit == 'true' && ((steps.download.outputs.delta != '' && steps.download.outputs.delta > 10240) || steps.l0-restore.outputs.restored == 'true')
         run: gh cache delete "deps-$RUNNER_OS-${{ needs.read-config.outputs.project-key }}-latest" --repo "$GITHUB_REPOSITORY" || true
         env:
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Save dependency cache
-        if: always() && (steps.cache-restore.outputs.cache-hit != 'true' || (steps.download.outputs.delta != '' && steps.download.outputs.delta > 10240))
+        if: always() && (steps.cache-restore.outputs.cache-hit != 'true' || (steps.download.outputs.delta != '' && steps.download.outputs.delta > 10240) || steps.l0-restore.outputs.restored == 'true')
         uses: actions/cache/save@v5
         with:
           path: ${{ steps.provider.outputs.cache_path }}
