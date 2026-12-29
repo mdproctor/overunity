@@ -89,6 +89,11 @@ pipeline: docs/pipeline.yaml
 > or shared parent POMs, add them to `base-modules`. Without this, parallel builds can hit a
 > POM initialization race causing mysterious "Could not resolve" failures at startup.
 > See the [configuration reference](reference/configuration.md#maven-bom-and-the-initialization-race).
+>
+> If your BOMs live inside a **Git submodule**, use `extra-warm-commands` instead — it lets you
+> init the submodule and run `mvn install` before the parallel build starts, in a single
+> warm-cache step. `extra-warm-commands` failures surface immediately (the warm-cache job fails),
+> so there is no silent degradation. Any command that is optional should end with `|| true`.
 
 ```yaml
 # With dashboard and storage
@@ -148,6 +153,14 @@ python3 scripts/check-consumer.py --consumer .github/workflows/ci.yml
 This catches permission mismatches and unknown inputs that GitHub
 reports as opaque startup failures.
 
+**Analysing reactor.yml changes:**
+
+```bash
+python3 scripts/check-reactor-impact.py --base=HEAD~1
+```
+
+Runs all registered health checks comparing the previous `reactor.yml` to the current one. Reports structural changes (level dependencies, concurrency, timeouts) and estimates their wall-clock impact. Use `--repo=<org/name> --runs=5` to fetch real timing data from recent GitHub Actions runs.
+
 ---
 
 ## Add more features
@@ -171,3 +184,4 @@ reports as opaque startup failures.
 | Architecture | [reference/architecture.md](reference/architecture.md) |
 | Cache policy | [reference/cache-policy.md](reference/cache-policy.md) |
 | Event system | [reference/events.md](reference/events.md) |
+| Health checks & impact analysis | [reference/health-checks.md](reference/health-checks.md) |
