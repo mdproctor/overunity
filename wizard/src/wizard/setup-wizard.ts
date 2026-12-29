@@ -41,6 +41,7 @@ export class SetupWizard extends LitElement {
   @state() private repos: RepoEntry[] = [];
   @state() private scannedRepos: ScannedRepo[] = [];
   @state() private scanning = false;
+  @state() private bomCandidates: string[] = [];
   @state() private depEdges: DepEdge[] = [];
   @state() private workspace: Workspace = createWorkspace('Default');
   @state() private manifest: ExtensionManifest | null = null;
@@ -122,6 +123,7 @@ export class SetupWizard extends LitElement {
       const scanner = new OrgScanner(this.client);
       this.scannedRepos = await scanner.scanOrg(this.orgName);
       this.depEdges = await scanner.scanDependencies(this.scannedRepos.filter(r => r.selected));
+      this.bomCandidates = await scanner.detectBomModules(this.scannedRepos);
     } catch (err) {
       this.scannedRepos = [];
     }
@@ -138,6 +140,14 @@ export class SetupWizard extends LitElement {
     this.topology = { ...this.topology, repos: this.repos, org: this.orgName, name: this.orgName };
     const levels = autoSuggest(this.repos, this.depEdges);
     this.topology = { ...this.topology, levels };
+    if (this.bomCandidates.length > 0) {
+      const existing: string[] = (this.topology.buildConfig['base-modules'] as string[] | undefined) ?? [];
+      const merged = [...new Set([...existing, ...this.bomCandidates])];
+      this.topology = {
+        ...this.topology,
+        buildConfig: { ...this.topology.buildConfig, 'base-modules': merged },
+      };
+    }
   }
 
   private parseRepos() {
@@ -331,14 +341,21 @@ export class SetupWizard extends LitElement {
   private renderConfigSubStep(runtime: string) {
     switch (this.configSubStep) {
       case 'build':
-        return html`<build-config-editor
-          .config=${this.topology.buildConfig}
-          .providerSchema=${this.manifest?.providers.composedSchema ?? {}}
-          .baseSchema=${this.manifest?.providers.baseSchema ?? {}}
-          @config-changed=${(e: CustomEvent) => {
-            this.topology = { ...this.topology, buildConfig: e.detail };
-          }}
-        ></build-config-editor>`;
+        return html`
+          ${this.bomCandidates.length > 0 ? html`
+            <div class="hint" style="color: var(--yellow, #d29922); margin-bottom: 8px;">
+              ${this.bomCandidates.length} BOM/parent module(s) detected and added to base-modules.
+              Review the list below before continuing.
+            </div>
+          ` : nothing}
+          <build-config-editor
+            .config=${this.topology.buildConfig}
+            .providerSchema=${this.manifest?.providers.composedSchema ?? {}}
+            .baseSchema=${this.manifest?.providers.baseSchema ?? {}}
+            @config-changed=${(e: CustomEvent) => {
+              this.topology = { ...this.topology, buildConfig: e.detail };
+            }}
+          ></build-config-editor>`;
 
       case 'dashboard':
       case 'publish':
