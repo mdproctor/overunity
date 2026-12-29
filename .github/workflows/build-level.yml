@@ -331,6 +331,9 @@ jobs:
             echo ">> $cmd"
             eval "$cmd"
           done
+      - name: Start build timer
+        id: build-timer
+        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -350,3 +353,22 @@ jobs:
         if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
         uses: actions/upload-artifact@v4
         with: { name: "m2-${{ inputs.level }}-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
+      - name: Check performance baseline
+        if: always() && steps.build-timer.outputs.start != ''
+        run: |
+          BASELINES=$(python3 -c "import json,sys; c=json.loads(sys.argv[1]); print(c.get('OVERUNITY_PERF_BASELINES','{}'))" '${{ inputs.config_json }}' 2>/dev/null || echo '{}')
+          BASELINE=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get('${{ inputs.level }}', 0))" "$BASELINES" 2>/dev/null || echo "0")
+          if [ "$BASELINE" -eq 0 ] 2>/dev/null; then
+            echo "::notice::${{ inputs.level }} perf gate: no baseline configured, skipping"
+            exit 0
+          fi
+          END=$(date +%s)
+          START="${{ steps.build-timer.outputs.start }}"
+          ELAPSED_MIN=$(( (END - START) / 60 ))
+          THRESHOLD=$(python3 -c "print(int(int('$BASELINE') * 1.2))")
+          if [ "$ELAPSED_MIN" -gt "$THRESHOLD" ]; then
+            echo "::error::${{ inputs.level }} performance regression: ${ELAPSED_MIN}m elapsed, baseline ${BASELINE}m (20%% threshold ${THRESHOLD}m). Update perf-baseline.yaml to accept the new baseline."
+            exit 1
+          else
+            echo "::notice::${{ inputs.level }} performance OK: ${ELAPSED_MIN}m elapsed (baseline ${BASELINE}m, threshold ${THRESHOLD}m)"
+          fi

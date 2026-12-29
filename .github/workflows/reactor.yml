@@ -250,7 +250,6 @@ jobs:
             dotnet) echo "pattern=**/*.csproj" >> "$GITHUB_OUTPUT" ;;
             *) echo "pattern=**/*.xml" >> "$GITHUB_OUTPUT" ;;
           esac
-
   # Gate: abort this run if another is already in progress (default)
   gate:
     name: "Concurrency gate"

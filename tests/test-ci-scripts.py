@@ -8632,6 +8632,70 @@ def _():
         assert '::error::' in out, f'expected ::error:: annotation\n{out}'
 
 
+# ── Performance baseline tests ────────────────────────────────────
+
+PERF_BASELINE_SCRIPT = os.path.join(REPO_ROOT, 'scripts', 'read-perf-baseline.py')
+
+def run_perf_baseline(config_content, args):
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = os.path.join(tmp, 'perf-baseline.yaml')
+        with open(cfg, 'w') as f:
+            f.write(config_content)
+        result = subprocess.run(
+            [sys.executable, PERF_BASELINE_SCRIPT, '--config', cfg] + args,
+            capture_output=True, text=True
+        )
+        return result.stdout.strip(), result.returncode
+
+
+@test('perf-baseline: single level lookup returns accepted minutes')
+def _():
+    out, code = run_perf_baseline('L1:\n  accepted: 35\n  justification: "pnpm slices"\n', ['--level', 'L1'])
+    assert code == 0
+    assert out == '35', f'expected 35, got {out!r}'
+
+
+@test('perf-baseline: simple integer format returns minutes')
+def _():
+    out, code = run_perf_baseline('L1: 20\nL2: 30\n', ['--level', 'L2'])
+    assert code == 0
+    assert out == '30', f'expected 30, got {out!r}'
+
+
+@test('perf-baseline: missing level returns 0')
+def _():
+    out, code = run_perf_baseline('L1: 20\n', ['--level', 'L9'])
+    assert code == 0
+    assert out == '0', f'expected 0 for absent level, got {out!r}'
+
+
+@test('perf-baseline: --all returns JSON map')
+def _():
+    out, code = run_perf_baseline('L1: 20\nL2:\n  accepted: 35\n', ['--all'])
+    assert code == 0
+    data = json.loads(out)
+    assert data.get('L1') == 20
+    assert data.get('L2') == 35
+
+
+@test('perf-baseline: absent file returns 0 for single level')
+def _():
+    result = subprocess.run(
+        [sys.executable, PERF_BASELINE_SCRIPT, '--config', '/nonexistent/perf-baseline.yaml', '--level', 'L1'],
+        capture_output=True, text=True
+    )
+    assert result.stdout.strip() == '0', f'expected 0 for missing file, got {result.stdout.strip()!r}'
+
+
+@test('perf-baseline: absent file returns empty JSON for --all')
+def _():
+    result = subprocess.run(
+        [sys.executable, PERF_BASELINE_SCRIPT, '--config', '/nonexistent/perf-baseline.yaml', '--all'],
+        capture_output=True, text=True
+    )
+    assert result.stdout.strip() == '{}', f'expected {{}} for missing file, got {result.stdout.strip()!r}'
+
+
 if failures:
     print(f'FAILED: {len(failures)} test(s)')
     for f in failures:

@@ -185,6 +185,27 @@ def main():
     raw = load_config(args.config)
     config = resolve_config(raw)
 
+    # Read perf-baseline.yaml from the same directory as overunity.yaml (opt-in).
+    config_dir = os.path.dirname(os.path.abspath(args.config))
+    perf_baseline_path = os.path.join(config_dir, 'perf-baseline.yaml')
+    if os.path.exists(perf_baseline_path):
+        try:
+            import yaml
+            with open(perf_baseline_path) as f:
+                pb = yaml.safe_load(f) or {}
+            # Normalize: each entry can be int or {accepted: int, ...}
+            baselines = {}
+            for level, entry in pb.items():
+                if isinstance(entry, (int, float)):
+                    baselines[level] = int(entry)
+                elif isinstance(entry, dict):
+                    baselines[level] = int(entry.get('accepted', 0))
+            config['OVERUNITY_PERF_BASELINES'] = json.dumps(baselines)
+        except Exception:
+            config['OVERUNITY_PERF_BASELINES'] = '{}'
+    else:
+        config['OVERUNITY_PERF_BASELINES'] = '{}'
+
     if args.get:
         key = args.get
         if not key.startswith('OVERUNITY_'):
