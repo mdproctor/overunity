@@ -13,15 +13,27 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS_DIR = os.path.join(REPO_ROOT, 'docs')
 OUTPUT = os.path.join(REPO_ROOT, 'website', 'docs', 'index.html')
 
+# Explicit slug overrides for files whose basename would collide
+SLUG_OVERRIDES = {
+    'guides/self-healing.md': 'self-healing-guide',
+}
+
+# (label, path) tuples — label None means no section header above it
 DOC_ORDER = [
-    'getting-started.md',
-    'configuration.md',
-    'pipeline-format.md',
-    'providers.md',
-    'backends.md',
-    'events.md',
-    'self-healing.md',
-    'architecture.md',
+    (None,        'getting-started.md'),
+    ('Guides',    'guides/add-dashboard.md'),
+    (None,        'guides/add-storage.md'),
+    (None,        'guides/multi-repo.md'),
+    (None,        'guides/self-healing.md'),
+    ('Reference', 'reference/configuration.md'),
+    (None,        'reference/pipeline-format.md'),
+    (None,        'reference/providers.md'),
+    (None,        'reference/backends.md'),
+    (None,        'reference/events.md'),
+    (None,        'reference/self-healing.md'),
+    (None,        'reference/health-checks.md'),
+    (None,        'reference/cache-policy.md'),
+    (None,        'reference/architecture.md'),
 ]
 
 
@@ -170,10 +182,15 @@ def parse_markdown(md_text, file_slug):
 def build_sidebar(all_headings):
     out = []
     out.append('<aside class="docs-sidebar">\n  <nav>\n    <ul>\n')
-    for file_slug, headings in all_headings:
+    in_section = False
+    for section_label, file_slug, headings in all_headings:
+        if section_label:
+            out.append(f'      <li class="section-label">{html.escape(section_label)}</li>\n')
+            in_section = True
         for level, text, slug in headings:
             if level == 1:
-                out.append(f'      <li><a href="#{slug}">{html.escape(text)}</a></li>\n')
+                li_class = ' class="nav-child"' if in_section else ''
+                out.append(f'      <li{li_class}><a href="#{slug}">{html.escape(text)}</a></li>\n')
     out.append('    </ul>\n  </nav>\n</aside>\n')
     return ''.join(out)
 
@@ -182,17 +199,23 @@ def main():
     all_content = []
     all_headings = []
 
-    for filename in DOC_ORDER:
+    pending_label = None
+    for entry in DOC_ORDER:
+        section_label, filename = entry
         filepath = os.path.join(DOCS_DIR, filename)
         if not os.path.exists(filepath):
             print(f'  skip {filename} (not found)')
             continue
         with open(filepath, 'r') as f:
             md = f.read()
-        file_slug = slugify(filename[:-3])
+        # Use the base filename for the slug, with overrides for collision cases
+        file_slug = SLUG_OVERRIDES.get(filename, slugify(os.path.basename(filename)[:-3]))
         content, headings = parse_markdown(md, file_slug)
         all_content.append(content)
-        all_headings.append((file_slug, headings))
+        # Carry the section label only on the first file of each section
+        effective_label = section_label if section_label else pending_label
+        all_headings.append((section_label, file_slug, headings))
+        pending_label = None
         print(f'  {filename} → {len(headings)} headings')
 
     sidebar = build_sidebar(all_headings)
