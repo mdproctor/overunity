@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
 import { OrgScanner, type ScannedRepo, parseGradleDeps } from './org-scanner.js';
 import type { GitHubClient, GitHubRepo } from './github-client.js';
@@ -145,7 +146,6 @@ describe('parseGradleDeps', () => {
   });
 });
 
-// @vitest-environment jsdom
 describe('detectBomModules', () => {
   const NS = 'xmlns="http://maven.apache.org/POM/4.0.0"';
 

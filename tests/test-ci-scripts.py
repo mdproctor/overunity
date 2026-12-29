@@ -8618,11 +8618,18 @@ def _():
 @test('provider_check_base_cached: pom-only outside artifact group exits 1')
 def _():
     with tempfile.TemporaryDirectory() as tmp:
-        other_dir = os.path.join(tmp, 'org', 'spring', 'parent', '5.0')
-        os.makedirs(other_dir)
-        pathlib.Path(os.path.join(other_dir, 'parent-5.0.pom')).touch()
+        # org/kie exists but only has jar+pom artifacts (no pom-only dirs)
+        kie_dir = os.path.join(tmp, 'org', 'kie', 'engine', '1.0')
+        os.makedirs(kie_dir)
+        pathlib.Path(os.path.join(kie_dir, 'engine-1.0.pom')).touch()
+        pathlib.Path(os.path.join(kie_dir, 'engine-1.0.jar')).touch()
+        # pom-only artifact lives outside org/kie — must not influence the check
+        spring_dir = os.path.join(tmp, 'org', 'spring', 'parent', '5.0')
+        os.makedirs(spring_dir)
+        pathlib.Path(os.path.join(spring_dir, 'parent-5.0.pom')).touch()
         code, out = run_check_base_cached(tmp, 'org/kie')
         assert code == 1, f'expected exit 1, got {code}\n{out}'
+        assert '::error::' in out, f'expected ::error:: annotation\n{out}'
 
 
 if failures:
