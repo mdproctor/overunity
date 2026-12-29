@@ -508,6 +508,14 @@ section h2 .accent { color: var(--accent); }
   max-width: 820px;
 }
 
+/* Prevent fixed nav from hiding anchor targets */
+.docs-content h1,
+.docs-content h2,
+.docs-content h3,
+.docs-content h4 {
+  scroll-margin-top: 76px;
+}
+
 .docs-content h1 {
   font-family: var(--font-mono);
   font-size: 2rem;

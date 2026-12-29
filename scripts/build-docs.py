@@ -197,18 +197,18 @@ def load_docs(doc_list, other_page):
 
 
 def build_sidebar(docs, current_file, other_file):
-    """Build sidebar with section labels and nav items."""
-    out = ['<aside class="docs-sidebar">\n  <nav>\n    <ul>\n']
+    """Build sidebar matching style.css structure."""
+    out = ['<aside class="docs-sidebar">\n<nav>\n<ul>\n']
     in_section = False
     for section_label, file_slug, headings, _ in docs:
         if section_label:
-            out.append(f'      <li class="section-label">{html.escape(section_label)}</li>\n')
+            out.append(f'<li class="section-label">{html.escape(section_label)}</li>\n')
             in_section = True
         for level, text, slug in headings:
             if level == 1:
                 li_class = ' class="nav-child"' if in_section else ''
-                out.append(f'      <li{li_class}><a href="#{slug}">{html.escape(text)}</a></li>\n')
-    out.append('    </ul>\n  </nav>\n</aside>\n')
+                out.append(f'<li{li_class}><a href="#{slug}">{html.escape(text)}</a></li>\n')
+    out.append('</ul>\n</nav>\n</aside>\n')
     return ''.join(out)
 
 
@@ -231,96 +231,6 @@ PAGE_TEMPLATE = '''<!DOCTYPE html>
   <title>{title} — Overunity</title>
   <meta name="description" content="{description}">
   <link rel="stylesheet" href="../style.css">
-  <style>
-    /* docs layout — shared sidebar + scrollable content */
-    .docs-layout {{
-      display: flex;
-      min-height: calc(100vh - 60px);
-      margin-top: 60px;
-    }}
-    .docs-sidebar {{
-      width: 240px;
-      flex-shrink: 0;
-      position: sticky;
-      top: 60px;
-      height: calc(100vh - 60px);
-      overflow-y: auto;
-      border-right: 1px solid var(--border);
-      padding: 1.5rem 0;
-    }}
-    .docs-sidebar ul {{ list-style: none; padding: 0; margin: 0; }}
-    .docs-sidebar li {{ margin: 0; }}
-    .docs-sidebar a {{
-      display: block;
-      padding: 0.35rem 1.5rem;
-      color: var(--text-secondary);
-      font-size: 0.875rem;
-      border-left: 2px solid transparent;
-      transition: all 0.15s;
-    }}
-    .docs-sidebar a:hover, .docs-sidebar a.active {{
-      color: var(--accent);
-      border-left-color: var(--accent);
-      background: rgba(240,136,62,0.06);
-    }}
-    .docs-sidebar .section-label {{
-      padding: 1rem 1.5rem 0.4rem;
-      font-size: 0.7rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--text-secondary);
-    }}
-    .docs-sidebar .nav-child a {{ padding-left: 1.5rem; }}
-    .docs-content {{
-      flex: 1;
-      min-width: 0;
-      padding: 2rem 3rem;
-      max-width: 860px;
-    }}
-    .docs-content h1 {{
-      font-size: 2rem;
-      margin-bottom: 1rem;
-      padding-bottom: 0.75rem;
-      border-bottom: 1px solid var(--border);
-    }}
-    .docs-content h2 {{ font-size: 1.4rem; margin: 2rem 0 0.75rem; }}
-    .docs-content h3 {{ font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }}
-    .docs-content h4 {{ font-size: 0.95rem; margin: 1.25rem 0 0.4rem; color: var(--text-secondary); }}
-    .docs-content p {{ margin-bottom: 1rem; }}
-    .docs-content ul, .docs-content ol {{ margin: 0.5rem 0 1rem 1.5rem; }}
-    .docs-content li {{ margin-bottom: 0.3rem; }}
-    .docs-content table {{
-      border-collapse: collapse;
-      width: 100%;
-      margin: 1rem 0;
-      font-size: 0.875rem;
-    }}
-    .docs-content th, .docs-content td {{
-      text-align: left;
-      padding: 0.5rem 0.75rem;
-      border: 1px solid var(--border);
-    }}
-    .docs-content th {{
-      background: var(--surface);
-      font-weight: 600;
-    }}
-    .docs-content tr:nth-child(even) {{ background: rgba(255,255,255,0.02); }}
-    @media (max-width: 768px) {{
-      .docs-sidebar {{
-        position: fixed;
-        left: -260px;
-        top: 60px;
-        height: calc(100vh - 60px);
-        background: var(--surface);
-        z-index: 100;
-        transition: left 0.25s;
-        width: 240px;
-      }}
-      .docs-sidebar.open {{ left: 0; box-shadow: 4px 0 20px rgba(0,0,0,0.5); }}
-      .docs-content {{ padding: 1.5rem 1.25rem; }}
-    }}
-  </style>
 </head>
 <body>
 
