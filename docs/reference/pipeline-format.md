@@ -182,7 +182,9 @@ automatically from `generate-slices.py --dry-run` output.
 
 **When to use:** Projects with SNAPSHOT BOM imports between modules, Maven
 plugin dependencies on project-internal JARs, or multiple Maven groups
-(e.g. `org.kie` + `org.jbpm` + `org.drools`).
+(e.g. `org.kie` + `org.jbpm` + `org.drools`). If your BOM POMs are listed
+in `base-modules`, the SNAPSHOT BOM initialization race doesn't occur — no
+workarounds (`-fae`, aggregator XML) are needed.
 
 ### Strategy B: Automatic `slices: N` (simpler projects)
 

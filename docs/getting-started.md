@@ -85,6 +85,11 @@ build:
 pipeline: docs/pipeline.yaml
 ```
 
+> **Maven BOM note:** If your project uses BOM POMs (`<dependencyManagement><scope>import</scope>`)
+> or shared parent POMs, add them to `base-modules`. Without this, parallel builds can hit a
+> POM initialization race causing mysterious "Could not resolve" failures at startup.
+> See the [configuration reference](reference/configuration.md#maven-bom-and-the-initialization-race).
+
 ```yaml
 # With dashboard and storage
 org: myorg

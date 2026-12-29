@@ -81,6 +81,37 @@ The full field-by-field reference follows.
 
 ---
 
+## Maven BOM and the initialization race
+
+Maven parallel builds (`-T 1C`) read all reactor POMs concurrently at startup. If module B
+imports BOM A via `<dependencyManagement><scope>import</scope>`, and A is also in the reactor,
+B can fail to resolve A's POM because A isn't installed to `~/.m2` yet. This causes "Could not
+find artifact" or "Could not resolve" errors at the very start of the build — before any code
+compiles.
+
+**`base-modules` fixes this.** Modules listed in `base-modules` are built sequentially in the
+warm-cache job, before any parallel level starts. By the time `-T 1C` builds begin, all BOM and
+parent POM artifacts are already in `~/.m2`.
+
+**When to use it:** Add a module to `base-modules` if it matches either of these:
+- It has `<packaging>pom</packaging>` and a `<dependencyManagement>` section (a BOM)
+- It has `<packaging>pom</packaging>` and is referenced as `<parent>` by other modules
+
+**Example** for a project with several BOMs and a shared parent:
+
+```yaml
+base-modules:
+  - bom/core-bom          # <dependencyManagement> with internal BOM imports
+  - bom/platform-bom      # imported by all service modules
+  - build-parent          # <parent> for all Maven modules, no <dependencyManagement>
+```
+
+If the race is not fixed, symptoms include `-fae` being needed, self-heal retries on startup
+failures, and downstream level jobs failing with "artifact does not exist" on modules that
+should have been built by an earlier level.
+
+---
+
 ## Complete Example
 
 ```yaml
@@ -100,11 +131,22 @@ build:
   java-version: '22'       # maven, gradle
   node-version: '22'       # npm
 
-  # Base modules — installed before any level builds.
-  # These are your shared parent POMs, platform libraries, or root packages.
+  # Base modules — built sequentially in the warm-cache job BEFORE any parallel level
+  # builds start. All base module artifacts land in ~/.m2 before the first -T 1C run.
+  #
+  # Maven BOM rule: Any module with <packaging>pom</packaging> that other modules import
+  # via <dependencyManagement><scope>import</scope> or reference as <parent> MUST be
+  # listed here.
+  #
+  # Why: Maven reads all reactor POMs concurrently during parallel init. If BOM A is
+  # imported by BOM B, B can fail to resolve A's POM because A isn't in ~/.m2 yet.
+  # base-modules eliminates this race entirely — no -fae, no self-heal retries needed.
+  #
+  # Symptom when missing: "Could not find artifact", "Could not resolve" on startup,
+  # or downstream levels missing artifacts from modules that should have been built.
   base-modules:
-    - parent
-    - platform
+    - bom/core-bom      # pom-packaging BOMs with <dependencyManagement>
+    - platform-parent   # <parent> POMs used across modules
 
   # Artifact group path — required for slice dependency analysis in multi-repo pipelines.
   # Maven/Gradle: matches your groupId with dots replaced by slashes (io.myorg → io/myorg,
