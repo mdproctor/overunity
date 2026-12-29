@@ -390,28 +390,34 @@ jobs:
             echo "restored=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Download project-snapshot: project artifacts only (scoped to artifact-group), NOT the full warm cache.
-          # Third-party deps come from the dependency cache (actions/cache). Project artifacts
-          # come from this separate artifact — clean separation, no strip/unstrip dance.
+          # Two artifacts, two purposes, no collision:
+          #   ${project-key}-snapshot: ALL casehub JARs (from full pipeline Finalize)
+          #   ${project-key}-bom: parent POM only (from snapshot topology, HEAD)
+          # Download both and merge — BOM from HEAD overwrites pipeline's stale parent POM.
           ARTIFACT_GROUP="${{ needs.read-config.outputs.artifact-group }}"
           ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-          SNAPSHOT_NAME="${{ needs.read-config.outputs.project-key }}-snapshot"
-          gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name "$SNAPSHOT_NAME" --dir "$ARTIFACT_PATH" 2>/dev/null || {
-            # Fallback: try the full warm-cache artifact (older pipeline without project-snapshot)
-            gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name warm-cache --dir /tmp/warm-cache-download 2>/dev/null || {
-              echo "::notice::No snapshot or warm cache found in $CACHE_SOURCE run $RUN_ID"
-              echo "restored=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            }
-            if [ -f /tmp/warm-cache-download/warm-cache.tar.zst ]; then
-              mkdir -p "$CACHE_PATH"
-              tar -I zstd -xf /tmp/warm-cache-download/warm-cache.tar.zst -C "$CACHE_PATH"
-              echo "::notice::Restored full warm cache from $CACHE_SOURCE (run $RUN_ID, legacy)"
-            fi
-            rm -rf /tmp/warm-cache-download
-          }
-          echo "::notice::Restored project artifacts from $CACHE_SOURCE (run $RUN_ID)"
-          echo "restored=true" >> "$GITHUB_OUTPUT"
+          PROJECT_KEY="${{ needs.read-config.outputs.project-key }}"
+          RESTORED=false
+          # 1. Snapshot: all casehub JARs from last full pipeline
+          SNAPSHOT_RUN=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status completed --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion != "cancelled")] | .[0].databaseId' 2>/dev/null || echo "")
+          if [ -n "$SNAPSHOT_RUN" ]; then
+            gh run download "$SNAPSHOT_RUN" --repo "$CACHE_SOURCE" --name "${PROJECT_KEY}-snapshot" --dir "$ARTIFACT_PATH" 2>/dev/null && {
+              echo "::notice::Restored snapshot JARs from $CACHE_SOURCE (run $SNAPSHOT_RUN)"
+              RESTORED=true
+            } || echo "::notice::No ${PROJECT_KEY}-snapshot in run $SNAPSHOT_RUN"
+          fi
+          # 2. BOM: parent POM from HEAD (overwrites pipeline's parent POM)
+          BOM_RUN=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status completed --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion != "cancelled")] | .[0].databaseId' 2>/dev/null || echo "")
+          if [ -n "$BOM_RUN" ]; then
+            gh run download "$BOM_RUN" --repo "$CACHE_SOURCE" --name "${PROJECT_KEY}-bom" --dir "$ARTIFACT_PATH" 2>/dev/null && {
+              echo "::notice::Restored BOM from $CACHE_SOURCE (run $BOM_RUN)"
+              RESTORED=true
+            } || echo "::notice::No ${PROJECT_KEY}-bom in run $BOM_RUN"
+          fi
+          if [ "$RESTORED" = false ]; then
+            echo "::notice::No snapshot or BOM found in $CACHE_SOURCE"
+          fi
+          echo "restored=$RESTORED" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Verify and complete dependencies
@@ -1637,11 +1643,22 @@ jobs:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ steps.map-key.outputs.hash || github.sha }}
       - name: Upload project snapshot artifact for individual repos
-        if: always() && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
+        if: always() && steps.levels.outputs.succeeded != '0'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ${{ needs.read-config.outputs.project-key }}-snapshot
+          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
+          retention-days: 30
+          if-no-files-found: ignore
+          compression-level: 1
+          overwrite: true
+      - name: Upload BOM artifact for individual repos
+        if: always() && needs.prepare.result == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.read-config.outputs.project-key }}-bom
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           retention-days: 30
           if-no-files-found: ignore
