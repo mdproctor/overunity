@@ -27,11 +27,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install MkDocs
+        run: pip install mkdocs-material
       - name: Build docs
-        run: python3 scripts/build-docs.py
+        run: mkdocs build
+      - name: Merge landing page into site
+        run: |
+          cp website/index.html site/index.html
+          cp website/style.css site/style.css
+          cp website/dashboard.html site/dashboard.html
+          cp website/logo.svg site/logo.svg
+          cp website/logo-nav.svg site/logo-nav.svg
+          cp -r website/screenshots site/screenshots
       - uses: actions/configure-pages@v4
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: website
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v4
