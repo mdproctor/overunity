@@ -1522,7 +1522,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
-          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ github.sha }}
+          key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ steps.map-key.outputs.hash || github.sha }}
           restore-keys: |
             ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-
       - name: Count baseline artifacts
