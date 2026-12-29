@@ -371,35 +371,30 @@ jobs:
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
           CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
           echo "Restoring project artifacts from $CACHE_SOURCE..."
-          # Use --status completed (not success): Finalize always runs and uploads
-          # casehub-snapshot, even when test jobs fail.
+          # Use --status completed (not success): Finalize always runs and re-uploads
+          # the warm cache with pipeline-built artifacts, even when test jobs fail.
+          # Using --status success falls back to stale builds when tests are red.
           RUN_ID=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status completed --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || echo "")
           if [ -z "$RUN_ID" ]; then
-            echo "::notice::No completed run found in $CACHE_SOURCE — falling back to Maven Central"
+            echo "::notice::No successful run found in $CACHE_SOURCE — falling back to Maven Central"
             echo "restored=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Download casehub-snapshot: project artifacts only (io/casehub/), NOT the full warm cache.
-          # Third-party deps come from the dependency cache (actions/cache). Project artifacts
-          # come from this separate artifact — clean separation, no strip/unstrip dance.
-          ARTIFACT_GROUP="${{ needs.read-config.outputs.artifact-group }}"
-          ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-          gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name casehub-snapshot --dir "$ARTIFACT_PATH" 2>/dev/null || {
-            # Fallback: try the full warm-cache artifact (older pipeline without casehub-snapshot)
-            gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name warm-cache --dir /tmp/warm-cache-download 2>/dev/null || {
-              echo "::notice::No snapshot or warm cache found in $CACHE_SOURCE run $RUN_ID"
-              echo "restored=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            }
-            if [ -f /tmp/warm-cache-download/warm-cache.tar.zst ]; then
-              mkdir -p "$CACHE_PATH"
-              tar -I zstd -xf /tmp/warm-cache-download/warm-cache.tar.zst -C "$CACHE_PATH"
-              echo "::notice::Restored full warm cache from $CACHE_SOURCE (run $RUN_ID, legacy)"
-            fi
-            rm -rf /tmp/warm-cache-download
+          gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name warm-cache --dir /tmp/warm-cache-download 2>/dev/null || {
+            echo "::notice::Warm cache artifact not found in $CACHE_SOURCE run $RUN_ID — falling back"
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+            exit 0
           }
-          echo "::notice::Restored project artifacts from $CACHE_SOURCE (run $RUN_ID)"
-          echo "restored=true" >> "$GITHUB_OUTPUT"
+          if [ -f /tmp/warm-cache-download/warm-cache.tar.zst ]; then
+            mkdir -p "$CACHE_PATH"
+            tar -I zstd -xf /tmp/warm-cache-download/warm-cache.tar.zst -C "$CACHE_PATH"
+            echo "::notice::Restored warm cache from $CACHE_SOURCE (run $RUN_ID)"
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Warm cache archive not found in download"
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+          fi
+          rm -rf /tmp/warm-cache-download
         env:
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Verify and complete dependencies
@@ -1628,17 +1623,15 @@ jobs:
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ steps.map-key.outputs.hash || github.sha }}
-      - name: Upload casehub snapshot artifact for individual repos
-        if: always() && steps.levels.outputs.succeeded != '0'
+      - name: Re-upload warm cache with pipeline-built artifacts
         continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: casehub-snapshot
-          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
-          retention-days: 30
-          if-no-files-found: ignore
-          compression-level: 1
-          overwrite: true
+        run: |
+          CACHE_PATH="${OVERUNITY_CACHE_PATH/#\~/$HOME}"
+          [ -d "$CACHE_PATH" ] && tar -I zstd -cf /tmp/warm-cache.tar.zst -C "$CACHE_PATH" . && echo "::notice::Full warm cache: $(du -h /tmp/warm-cache.tar.zst | cut -f1)" || true
+        timeout-minutes: 5
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with: { name: warm-cache, path: /tmp/warm-cache.tar.zst, retention-days: 30, if-no-files-found: ignore, overwrite: true }
       - name: Publish artifacts
         if: steps.result.outputs.build_ok == 'true' && inputs.build_mode != 'test' && needs.read-config.outputs.publish-target != 'none' && needs.read-config.outputs.publish-target != ''
         env:
