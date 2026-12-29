@@ -550,11 +550,18 @@ def main():
         raw_deps = level.get('depends-on', [])
         depends_on_map[key] = [d.lower() for d in raw_deps] if raw_deps else None
 
+    # l4-depends-on: drives reactor.yml's level4-concurrent vs level4-sequential slot.
+    # "l2" → L4 runs in parallel with L3 (both fan out from L2).
+    # "l3" → L4 runs sequentially after L3 (default; safe for all consumers).
+    l4_deps = depends_on_map.get('l4') or []
+    l4_depends_on = 'l2' if l4_deps and 'l3' not in l4_deps else 'l3'
+
     outputs = {
         'matrices': json.dumps(matrices),
         'timeouts': json.dumps(timeouts),
         'test_matrices': json.dumps(test_matrices),
         'depends_on': json.dumps(depends_on_map),
+        'l4_depends_on': l4_depends_on,
     }
 
     if args.preview:

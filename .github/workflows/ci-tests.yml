@@ -20,6 +20,12 @@ jobs:
         shell: bash
       - run: echo "$PWD" >> "$GITHUB_PATH"
       - run: python3 tests/test-ci-scripts.py
+      - name: Reactor impact check
+        run: |
+          # Only run when reactor.yml changed in this push (skip on first commit)
+          git diff HEAD~1 --name-only 2>/dev/null | grep -q "reactor.yml" || exit 0
+          # Warnings are expected on intentional changes — only errors fail CI.
+          python3 scripts/check-reactor-impact.py --base=HEAD~1
       - run: python3 tests/tck/test_storage.py
       - run: python3 tests/tck/test_dashboard.py
       - run: python3 tests/tck/test_events.py

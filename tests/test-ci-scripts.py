@@ -480,9 +480,13 @@ if os.path.exists(WORKFLOW_PATH):
             [sys.executable, COMPUTE_MATRICES, '--pipeline', PIPELINE_PATH],
             capture_output=True, text=True, timeout=10)
         assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+        # l4_depends_on is a plain string, not JSON — skip it in the JSON validation loop
+        non_json_keys = {'l4_depends_on'}
         lines = result.stdout.strip().split('\n')
         for line in lines:
             key, value = line.split('=', 1)
+            if key in non_json_keys:
+                continue
             parsed = json.loads(value)
             assert isinstance(parsed, dict), f'{key} is not a dict'
 
@@ -511,6 +515,73 @@ if os.path.exists(WORKFLOW_PATH):
             for entry in matrix.get('include', []):
                 assert 'name' in entry, f'{level_key} entry missing name: {entry}'
                 assert 'repos' in entry, f'{level_key} entry missing repos: {entry}'
+
+    @test('compute-matrices: outputs l4_depends_on')
+    def _():
+        result = subprocess.run(
+            [sys.executable, COMPUTE_MATRICES, '--pipeline', PIPELINE_PATH],
+            capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+        lines = {k: v for k, v in (l.split('=', 1) for l in result.stdout.strip().split('\n') if '=' in l)}
+        assert 'l4_depends_on' in lines, 'compute-matrices must output l4_depends_on'
+        assert lines['l4_depends_on'] in ('l2', 'l3'), \
+            f'l4_depends_on must be "l2" or "l3", got: {lines["l4_depends_on"]!r}'
+
+    @test('compute-matrices: l4_depends_on=l3 when pipeline declares depends-on: [L3]')
+    def _():
+        pipeline = {'levels': [
+            {'id': 'L1', 'stacks': [['.repo']]},
+            {'id': 'L2', 'depends-on': ['L1'], 'stacks': [['.repo']]},
+            {'id': 'L3', 'depends-on': ['L2'], 'stacks': [['.repo']]},
+            {'id': 'L4', 'depends-on': ['L3'], 'stacks': [['.repo']]},
+        ]}
+        import tempfile, yaml as _yaml
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+            _yaml.dump(pipeline, f)
+            tmp = f.name
+        result = subprocess.run(
+            [sys.executable, COMPUTE_MATRICES, '--pipeline', tmp],
+            capture_output=True, text=True, timeout=10)
+        lines = {k: v for k, v in (l.split('=', 1) for l in result.stdout.strip().split('\n') if '=' in l)}
+        assert lines.get('l4_depends_on') == 'l3', \
+            f'Expected l3 for depends-on:[L3], got: {lines.get("l4_depends_on")!r}'
+
+    @test('compute-matrices: l4_depends_on=l2 when pipeline declares depends-on: [L2]')
+    def _():
+        pipeline = {'levels': [
+            {'id': 'L1', 'stacks': [['.repo']]},
+            {'id': 'L2', 'depends-on': ['L1'], 'stacks': [['.repo']]},
+            {'id': 'L3', 'depends-on': ['L2'], 'stacks': [['.repo']]},
+            {'id': 'L4', 'depends-on': ['L2'], 'stacks': [['.repo']]},
+        ]}
+        import tempfile, yaml as _yaml
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+            _yaml.dump(pipeline, f)
+            tmp = f.name
+        result = subprocess.run(
+            [sys.executable, COMPUTE_MATRICES, '--pipeline', tmp],
+            capture_output=True, text=True, timeout=10)
+        lines = {k: v for k, v in (l.split('=', 1) for l in result.stdout.strip().split('\n') if '=' in l)}
+        assert lines.get('l4_depends_on') == 'l2', \
+            f'Expected l2 for depends-on:[L2], got: {lines.get("l4_depends_on")!r}'
+
+    @test('compute-matrices: l4_depends_on=l3 when pipeline has no L4 level')
+    def _():
+        pipeline = {'levels': [
+            {'id': 'L1', 'stacks': [['.repo']]},
+            {'id': 'L2', 'depends-on': ['L1'], 'stacks': [['.repo']]},
+            {'id': 'L3', 'depends-on': ['L2'], 'stacks': [['.repo']]},
+        ]}
+        import tempfile, yaml as _yaml
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+            _yaml.dump(pipeline, f)
+            tmp = f.name
+        result = subprocess.run(
+            [sys.executable, COMPUTE_MATRICES, '--pipeline', tmp],
+            capture_output=True, text=True, timeout=10)
+        lines = {k: v for k, v in (l.split('=', 1) for l in result.stdout.strip().split('\n') if '=' in l)}
+        assert lines.get('l4_depends_on') == 'l3', \
+            f'Expected l3 (safe default) when no L4, got: {lines.get("l4_depends_on")!r}'
 
 
 # ── Category 7: Warm cache completeness ───────────────────────────
@@ -900,21 +971,30 @@ if os.path.exists(WORKFLOW_PATH):
     @test('workflow: level dependency chain is correct')
     def _():
         """Each level should depend on the appropriate predecessor level(s) and config.
-        level4 depends on level2 (not level3) to enable augmentation ∥ pnpm parallelism.
-        level5 depends on level3 AND level4 (assembly needs augmented JARs + pnpm complete).
+        level4-concurrent fans out from level2 (parallel with level3).
+        level4-sequential fans out from level3 (sequential, for consumers that need it).
+        level5 waits for both level4 slots and level3.
         """
         jobs = workflow.get('jobs', {})
-        # Maps job → required predecessor (must appear in needs:)
-        expected_deps = {
-            'level1': 'prepare',
-            'level2': 'level1',
-            'level3': 'level2',
-            'level4': 'level2',   # parallel with level3 — depends on level2 not level3
-            'level5': 'level3',   # assembly depends on augmentation (level3)
-            'level6': 'level5',
-            'level7': 'level6',
-        }
-        for job_name, prev in expected_deps.items():
+        # Monolithic level4 must not exist — it's been replaced by the two slots
+        assert 'level4' not in jobs, \
+            'Monolithic level4 job found — should be level4-concurrent and level4-sequential'
+        # level4-concurrent must depend on level2 (concurrent with level3)
+        c_needs = jobs.get('level4-concurrent', {}).get('needs', [])
+        assert 'level2' in c_needs, f'level4-concurrent should depend on level2, needs: {c_needs}'
+        assert 'level3' not in c_needs, \
+            f'level4-concurrent must NOT depend on level3 (would serialize it), needs: {c_needs}'
+        # level4-sequential must depend on level3
+        s_needs = jobs.get('level4-sequential', {}).get('needs', [])
+        assert 'level3' in s_needs, f'level4-sequential should depend on level3, needs: {s_needs}'
+        # level5 must wait for both slots and level3
+        l5_needs = jobs.get('level5', {}).get('needs', [])
+        for dep in ('level3', 'level4-concurrent', 'level4-sequential'):
+            assert dep in l5_needs, f'level5 should depend on {dep}, needs: {l5_needs}'
+        # Simple sequential chain for other levels
+        simple_deps = {'level1': 'prepare', 'level2': 'level1', 'level3': 'level2',
+                       'level6': 'level5', 'level7': 'level6'}
+        for job_name, prev in simple_deps.items():
             job = jobs.get(job_name, {})
             needs = job.get('needs', [])
             assert prev in needs, f'{job_name} should depend on {prev}, needs: {needs}'
@@ -977,15 +1057,25 @@ if os.path.exists(WORKFLOW_PATH):
     def _():
         fin = workflow['jobs']['finalize']
         needs = fin.get('needs', [])
-        for i in range(1, 8):
-            assert f'level{i}' in needs, f'finalize should depend on level{i}'
+        # level4 is split into two slots — both must be in finalize
+        for dep in ('level1', 'level2', 'level3', 'level4-concurrent', 'level4-sequential',
+                    'level5', 'level6', 'level7'):
+            assert dep in needs, f'finalize should depend on {dep}'
 
     @test('workflow: level count matches pipeline.yaml (L0 is prepare)')
     def _():
         """L0 (platform) is built in the prepare job, not a level* job.
-        So workflow level jobs = pipeline levels - 1."""
+        level4 is split into level4-concurrent and level4-sequential — count both as one logical level.
+        So (workflow level jobs - 1) == pipeline levels - 1."""
         pipeline_levels = len(pipeline['levels'])
-        workflow_levels = sum(1 for name in workflow['jobs'] if name.startswith('level'))
+        jobs = workflow['jobs']
+        # Count distinct logical levels: level1..7 plus level4 split counts as 1
+        logical = set()
+        for name in jobs:
+            if name.startswith('level'):
+                # Map both level4 slots to 'level4'
+                logical.add('level4' if name.startswith('level4-') else name)
+        workflow_levels = len(logical)
         assert workflow_levels == pipeline_levels - 1, \
             f'workflow has {workflow_levels} level jobs but pipeline.yaml has {pipeline_levels} levels (L0 is prepare)'
 
@@ -6182,18 +6272,20 @@ def _():
 
 # ── Expression count regression tests ────────────────────────────
 
-@test('expressions: reactor.yml stays under 460 expressions')
+@test('expressions: reactor.yml stays under 495 expressions')
 def _():
     """GitHub Actions has an undocumented ~500 expression limit for
-    reusable workflows. 465 gives a 35-expression buffer."""
+    reusable workflows. Current count is ~478, limit 495 gives a 17-expression
+    buffer. level4 split added ~13 expressions (two slots vs one). Reduce if
+    expressions grow beyond 490."""
     import re
     reactor_path = os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')
     with open(reactor_path) as f:
         content = f.read()
     exprs = re.findall(r'\$\{\{(.+?)\}\}', content, re.DOTALL)
     count = len(exprs)
-    assert count <= 465, \
-        f'reactor.yml has {count} expressions (limit: 465). ' \
+    assert count <= 495, \
+        f'reactor.yml has {count} expressions (limit: 495). ' \
         f'Extract repeated expressions into scripts or build-level.yml.'
 
 
@@ -7158,11 +7250,14 @@ def _():
 @test('reactor.yml: build-level.yml receives runs_on and self_hosted')
 def _():
     jobs = workflow.get('jobs', {})
-    for n in range(1, 8):
-        job = jobs.get(f'level{n}', {})
+    # level4 is split into two slots; check both and levels 1-3, 5-7
+    level_jobs = [f'level{n}' for n in range(1, 8) if n != 4]
+    level_jobs += ['level4-concurrent', 'level4-sequential']
+    for job_name in level_jobs:
+        job = jobs.get(job_name, {})
         with_block = job.get('with', {})
-        assert 'runs_on' in with_block, f'level{n} missing runs_on'
-        assert 'self_hosted' in with_block, f'level{n} missing self_hosted'
+        assert 'runs_on' in with_block, f'{job_name} missing runs_on'
+        assert 'self_hosted' in with_block, f'{job_name} missing self_hosted'
 
 @test('reactor.yml: test_timing input exists for workflow_call and workflow_dispatch')
 def _():
@@ -7214,7 +7309,14 @@ def _():
         job_name = f'test-level{n}'
         assert job_name in jobs, f'{job_name} not in reactor.yml jobs'
         needs = jobs[job_name].get('needs', [])
-        assert f'level{n}' in needs, f'{job_name} must depend on level{n}'
+        if n == 4:
+            # level4 is split — test-level4 must depend on both slots
+            assert 'level4-concurrent' in needs, \
+                f'{job_name} must depend on level4-concurrent, needs: {needs}'
+            assert 'level4-sequential' in needs, \
+                f'{job_name} must depend on level4-sequential, needs: {needs}'
+        else:
+            assert f'level{n}' in needs, f'{job_name} must depend on level{n}'
         if n > 1:
             assert f'test-level{n-1}' not in needs, \
                 f'{job_name} must NOT depend on test-level{n-1} — tests run independently'
