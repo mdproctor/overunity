@@ -362,8 +362,8 @@ jobs:
       - name: L0 — restore from cache source
         id: l0-restore
         # Always run when cache-source is configured — the dependency cache strips
-        # project artifacts before saving, so a cache HIT still lacks casehub SNAPSHOTs.
-        # Without this, individual repos with cache hits can't resolve casehub-parent.
+        # project artifacts before saving, so a cache HIT still lacks project SNAPSHOTs.
+        # Without this, individual repos with cache hits can't resolve project artifacts.
         if: needs.read-config.outputs.cache-source != ''
         continue-on-error: true
         run: |
@@ -379,13 +379,14 @@ jobs:
             echo "restored=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Download casehub-snapshot: project artifacts only (io/casehub/), NOT the full warm cache.
+          # Download project-snapshot: project artifacts only (scoped to artifact-group), NOT the full warm cache.
           # Third-party deps come from the dependency cache (actions/cache). Project artifacts
           # come from this separate artifact — clean separation, no strip/unstrip dance.
           ARTIFACT_GROUP="${{ needs.read-config.outputs.artifact-group }}"
           ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-          gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name casehub-snapshot --dir "$ARTIFACT_PATH" 2>/dev/null || {
-            # Fallback: try the full warm-cache artifact (older pipeline without casehub-snapshot)
+          SNAPSHOT_NAME="${{ needs.read-config.outputs.project-key }}-snapshot"
+          gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name "$SNAPSHOT_NAME" --dir "$ARTIFACT_PATH" 2>/dev/null || {
+            # Fallback: try the full warm-cache artifact (older pipeline without project-snapshot)
             gh run download "$RUN_ID" --repo "$CACHE_SOURCE" --name warm-cache --dir /tmp/warm-cache-download 2>/dev/null || {
               echo "::notice::No snapshot or warm cache found in $CACHE_SOURCE run $RUN_ID"
               echo "restored=false" >> "$GITHUB_OUTPUT"
@@ -632,7 +633,7 @@ jobs:
       timeouts: ${{ steps.matrices.outputs.timeouts }}
       test-matrices: ${{ steps.matrices.outputs.test_matrices }}
       depends-on: ${{ steps.matrices.outputs.depends_on }}
-      l4-depends-on: ${{ steps.matrices.outputs.l4_depends_on }}
+      per-level-dep: ${{ steps.matrices.outputs.per_level_dep }}
       test-timing: ${{ steps.test-timing.outputs.effective }}
       single-repo: ${{ steps.single-repo-check.outputs.single_repo || 'false' }}
     steps:
@@ -1082,38 +1083,21 @@ jobs:
       GH_PAT: ${{ secrets.GH_PAT }}
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
-  # level4 runs in one of two slots depending on what pipeline.yaml declares for L4's depends-on.
-  # compute-matrices.py outputs l4-depends-on: "l2" (concurrent with L3) or "l3" (sequential after L3).
-  # Exactly one slot runs; the other is skipped immediately. level5 accepts either outcome.
+  # Levels 4-7: each lists ALL prior levels in needs so GitHub Actions can gate on the
+  # declared dependency. The if: condition checks only the pipeline.yaml-declared dep
+  # (from per-level-dep output). Skipped levels (empty matrices) resolve in <1s.
 
-  level4-concurrent:
-    # Runs when pipeline.yaml declares L4 depends-on: [L2] — L3 and L4 fan out in parallel from L2.
-    needs: [read-config, config, prepare, level2]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && needs.config.outputs.l4-depends-on == 'l2' && (needs.level2.result == 'success' || inputs.resume_from == 'L4')
-    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
-    with:
-      level: L4
-      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.matrices).l4) }}
-      timeout: ${{ fromJSON(needs.config.outputs.timeouts).l4 }}
-      config_json: ${{ toJSON(needs.read-config.outputs) }}
-      build_mode: ${{ inputs.build_mode }}
-      build_args: ${{ inputs.build_args }}
-      resume_from: ${{ inputs.resume_from }}
-      source_run_id: ${{ inputs.source_run_id || '' }}
-      source_repository: ${{ inputs.source_repository || '' }}
-      build_flags: ${{ needs.config.outputs.build-flags }}
-      single_repo: ${{ needs.config.outputs.single-repo }}
-      runs_on: ${{ needs.read-config.outputs.runs-on }}
-      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
-    secrets:
-      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
-      GH_PAT: ${{ secrets.GH_PAT }}
-      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
-
-  level4-sequential:
-    # Runs when pipeline.yaml declares L4 depends-on: [L3] (default) — L4 waits for L3 to complete.
-    needs: [read-config, config, prepare, level3]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && needs.config.outputs.l4-depends-on != 'l2' && (needs.level3.result == 'success' || inputs.resume_from == 'L4')
+  level4:
+    needs: [read-config, config, prepare, level1, level2, level3]
+    if: >-
+      always() && !cancelled()
+      && fromJSON(needs.config.outputs.matrices).l4 != null
+      && (
+        inputs.resume_from == 'L4' ||
+        fromJSON(needs.config.outputs.per-level-dep).l4 == 'l3' && needs.level3.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l4 == 'l2' && needs.level2.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l4 == 'l1' && needs.level1.result == 'success'
+      )
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L4
@@ -1135,15 +1119,17 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level5:
-    # Waits for both L4 slots — exactly one runs, the other is skipped.
-    # L5 starts as soon as whichever slot ran completes.
-    needs: [read-config, config, prepare, level3, level4-concurrent, level4-sequential]
+    needs: [read-config, config, prepare, level1, level2, level3, level4]
     if: >-
       always() && !cancelled()
       && fromJSON(needs.config.outputs.matrices).l5 != null
-      && (needs.level3.result == 'success' || inputs.resume_from == 'L5')
-      && (needs.level4-concurrent.result == 'success' || needs.level4-concurrent.result == 'skipped')
-      && (needs.level4-sequential.result == 'success' || needs.level4-sequential.result == 'skipped')
+      && (
+        inputs.resume_from == 'L5' ||
+        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l4' && needs.level4.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l3' && needs.level3.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l2' && needs.level2.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l1' && needs.level1.result == 'success'
+      )
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L5
@@ -1165,8 +1151,18 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level6:
-    needs: [read-config, config, prepare, level5]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l6 != null && (needs.level5.result == 'success' || inputs.resume_from == 'L6')
+    needs: [read-config, config, prepare, level1, level2, level3, level4, level5]
+    if: >-
+      always() && !cancelled()
+      && fromJSON(needs.config.outputs.matrices).l6 != null
+      && (
+        inputs.resume_from == 'L6' ||
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l5' && needs.level5.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l4' && needs.level4.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l3' && needs.level3.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l2' && needs.level2.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l1' && needs.level1.result == 'success'
+      )
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L6
@@ -1188,8 +1184,19 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level7:
-    needs: [read-config, config, prepare, level6]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l7 != null && needs.level6.result == 'success'
+    needs: [read-config, config, prepare, level1, level2, level3, level4, level5, level6]
+    if: >-
+      always() && !cancelled()
+      && fromJSON(needs.config.outputs.matrices).l7 != null
+      && (
+        inputs.resume_from == 'L7' ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l6' && needs.level6.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l5' && needs.level5.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l4' && needs.level4.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l3' && needs.level3.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l2' && needs.level2.result == 'success' ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l1' && needs.level1.result == 'success'
+      )
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L7
@@ -1297,10 +1304,10 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   test-level4:
-    needs: [read-config, config, level4-concurrent, level4-sequential]
+    needs: [read-config, config, level4]
     if: >-
       always() && !cancelled()
-      && (needs.level4-concurrent.result == 'success' || needs.level4-sequential.result == 'success')
+      && needs.level4.result == 'success'
       && needs.config.outputs.test-timing == 'per-level'
       && fromJSON(needs.config.outputs.test-matrices).t_l4 != null
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
@@ -1380,7 +1387,7 @@ jobs:
   # Finalize — dashboard + pointer advance
   finalize:
     name: "Finalize"
-    needs: [read-config, config, prepare, level1, level2, level3, level4-concurrent, level4-sequential, level5, level6, level7, test-level1, test-level2, test-level3, test-level4, test-level5, test-level6]
+    needs: [read-config, config, prepare, level1, level2, level3, level4, level5, level6, level7, test-level1, test-level2, test-level3, test-level4, test-level5, test-level6]
     if: always()
     runs-on: ubuntu-latest
     env:
@@ -1406,7 +1413,7 @@ jobs:
       L1_RESULT: ${{ needs.level1.result }}
       L2_RESULT: ${{ needs.level2.result }}
       L3_RESULT: ${{ needs.level3.result }}
-      L4_RESULT: ${{ needs.level4-concurrent.result == 'success' && 'success' || needs.level4-sequential.result }}
+      L4_RESULT: ${{ needs.level4.result }}
       L5_RESULT: ${{ needs.level5.result }}
       L6_RESULT: ${{ needs.level6.result }}
       L7_RESULT: ${{ needs.level7.result }}
@@ -1628,12 +1635,12 @@ jobs:
         with:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ steps.map-key.outputs.hash || github.sha }}
-      - name: Upload casehub snapshot artifact for individual repos
+      - name: Upload project snapshot artifact for individual repos
         if: always() && steps.levels.outputs.succeeded != '0'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: casehub-snapshot
+          name: ${{ needs.read-config.outputs.project-key }}-snapshot
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           retention-days: 30
           if-no-files-found: ignore

@@ -550,18 +550,27 @@ def main():
         raw_deps = level.get('depends-on', [])
         depends_on_map[key] = [d.lower() for d in raw_deps] if raw_deps else None
 
-    # l4-depends-on: drives reactor.yml's level4-concurrent vs level4-sequential slot.
-    # "l2" → L4 runs in parallel with L3 (both fan out from L2).
-    # "l3" → L4 runs sequentially after L3 (default; safe for all consumers).
-    l4_deps = depends_on_map.get('l4') or []
-    l4_depends_on = 'l2' if l4_deps and 'l3' not in l4_deps else 'l3'
+    # Per-level depends-on outputs: each is the single key a level waits for.
+    # Default is the immediately preceding level (sequential chain).
+    # reactor.yml uses these to gate each level job on the right predecessor.
+    level_keys = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7']
+    per_level_dep = {}
+    for i, key in enumerate(level_keys):
+        declared = depends_on_map.get(key)
+        if declared:
+            # Use the last declared dependency (rightmost in the depends-on list)
+            per_level_dep[key] = declared[-1]
+        elif i == 0:
+            per_level_dep[key] = None  # l1 has no predecessor
+        else:
+            per_level_dep[key] = level_keys[i - 1]  # default: previous level
 
     outputs = {
         'matrices': json.dumps(matrices),
         'timeouts': json.dumps(timeouts),
         'test_matrices': json.dumps(test_matrices),
         'depends_on': json.dumps(depends_on_map),
-        'l4_depends_on': l4_depends_on,
+        'per_level_dep': json.dumps(per_level_dep),
     }
 
     if args.preview:
