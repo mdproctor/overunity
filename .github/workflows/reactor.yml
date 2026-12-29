@@ -478,7 +478,7 @@ jobs:
       #    Maven never retries — a past failure is permanent. Stripping forces
       #    fresh resolution on next cache miss.
       - name: Strip project artifacts and repo tracking from cache
-        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true' && steps.l0-restore.outputs.restored != 'true'
         run: |
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           ARTIFACT_PATH=$(provider_artifact_paths)
