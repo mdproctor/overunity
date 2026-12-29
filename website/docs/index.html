@@ -2107,6 +2107,66 @@ io.myorg.platform. → platform</code></pre>
 <p>Then define the remedy function in the same file with signature <code>my_remedy_fn logfile cache_path artifact_group</code>.</p>
 <p><strong>Provider-specific rules:</strong> Implement <code>provider_healing_rules()</code> in your provider&#x27;s <code>provider.sh</code>. Return tab-separated rule lines on stdout. See <code>scripts/providers/INTERFACE.md</code> for the contract.</p>
 
+<h1 id="health-checks">Health Checks</h1>
+<p>overunity's health check system analyses the impact of <code>reactor.yml</code> changes before they land. Run it locally before pushing a reactor.yml change, or let CI run it automatically on every push.</p>
+
+<h2 id="running-the-checker">Running the checker</h2>
+<pre><code># Compare HEAD against previous commit
+python3 scripts/check-reactor-impact.py --base=HEAD~1
+
+# With real timing data from recent GitHub runs
+python3 scripts/check-reactor-impact.py --base=HEAD~1 --repo=myorg/myrepo --runs=5
+
+# Fail CI on warnings as well as errors
+python3 scripts/check-reactor-impact.py --base=HEAD~1 --fail-on-warn</code></pre>
+
+<h2 id="health-check-output">Output</h2>
+<pre><code>overunity impact check
+─────────────────────────────────────────────
+✓  concurrency-change     no level parallelism changes
+⚠  level-dependency-order level4 changed: needs level2 → level3
+   Impact: +18m to critical path (avg L3=18m over 3 runs)
+✓  timeout-budget         all timeouts within 20% of recent p95
+✓  dependency-mismatch    pipeline.yaml and reactor.yml agree
+
+1 warning(s)</code></pre>
+<p>Exit codes: <code>0</code> all ok · <code>1</code> warnings (only with <code>--fail-on-warn</code>) · <code>2</code> errors</p>
+
+<h2 id="built-in-checks">Built-in Checks</h2>
+<table>
+  <tr><th>Check</th><th>Detects</th><th>Severity</th></tr>
+  <tr><td><code>level-dependency-order</code></td><td>Changes to which level a job waits for; estimates timing impact</td><td>warn</td></tr>
+  <tr><td><code>concurrency-change</code></td><td>Levels going concurrent → sequential or vice versa</td><td>warn / ok</td></tr>
+  <tr><td><code>timeout-budget</code></td><td>Timeouts tightened below recent p95 run times</td><td>warn / error</td></tr>
+  <tr><td><code>dependency-mismatch</code></td><td><code>reactor.yml</code> <code>needs:</code> diverges from <code>pipeline.yaml</code> <code>depends-on</code></td><td>error</td></tr>
+  <tr><td><code>maven</code></td><td>Maven builds without <code>-T</code> flag; submodule <code>extra-warm-commands</code> patterns</td><td>warn</td></tr>
+  <tr><td><code>pnpm</code></td><td>L2 slice timing variance (&gt;30%) suggesting rebalancing</td><td>warn</td></tr>
+</table>
+
+<h2 id="writing-a-health-check">Writing a Health Check</h2>
+<p>Drop a <code>healthcheck.py</code> into any of these locations — it's auto-discovered, no registration needed:</p>
+<pre><code>scripts/checks/&lt;name&gt;/healthcheck.py
+scripts/providers/&lt;name&gt;/healthcheck.py
+scripts/backends/&lt;category&gt;/&lt;name&gt;/healthcheck.py</code></pre>
+<p>Each file exports one function:</p>
+<pre><code>from hc_types import CheckResult   # orchestrator injects this on sys.path
+
+def check(ctx):
+    # ctx.before_yml / ctx.after_yml  — parsed reactor.yml (dict | None)
+    # ctx.pipeline                    — parsed pipeline.yaml (dict | None)
+    # ctx.timing                      — [{level, duration_s, run_id}, ...]
+    # ctx.repo                        — "org/name" (str | None)
+    if ctx.before_yml is None:
+        return CheckResult(name='my-check', status='ok', summary='new file')
+    # ... your logic ...
+    return CheckResult(name='my-check', status='warn',
+                       summary='something changed',
+                       detail='Longer explanation.',
+                       impact='+5m to critical path')</code></pre>
+
+<h2 id="ci-integration-health">CI Integration</h2>
+<p><code>ci-tests.yml</code> runs the impact checker automatically on every push that touches <code>reactor.yml</code>. Warnings are informational — only errors fail CI. Run with <code>--fail-on-warn</code> in local pre-push hooks to gate on warnings too.</p>
+
 <h1 id="architecture">Architecture</h1>
 <p>Overunity is a build-tool-agnostic CI orchestration engine for multi-repo projects. It runs on GitHub Actions and is consumed as a reusable workflow.</p>
 <h2 id="layers">Layers</h2>
@@ -2143,13 +2203,17 @@ io.myorg.platform. → platform</code></pre>
                               │
                          level2 (waits for level1)
                               │
-                         level3
-                              │
-                           ...
-                              │
-                         level7
+                    ┌─────────┴─────────┐
+                    ▼                   ▼
+              level3              level4-concurrent   ← pipeline declares L4 depends-on: [L2]
+                    │                   │
+              level4-sequential         │             ← default: L4 depends-on: [L3]
+                    └─────────┬─────────┘
+                              ▼
+                         level5..level7
                               │
                          finalize</code></pre>
+<p><strong>level4 routing:</strong> <code>pipeline.yaml</code>'s <code>depends-on</code> for L4 controls which slot runs. <code>depends-on: [L3]</code> (default) is sequential; <code>depends-on: [L2]</code> makes L3 and L4 run concurrently — a 10–15 min wall-clock saving when L4 doesn't need L3's outputs.</p>
 <h3 id="job-descriptions">Job Descriptions</h3>
 <table>
   <tr><th>Job</th><th>Purpose</th></tr>
@@ -2202,7 +2266,7 @@ build:
 pipeline: pipeline.yaml</code></pre>
 <p>The pipeline.yaml file defines the build topology — which repos exist, their dependencies, and how to parallelize them.</p>
 <h2 id="extension-points">Extension Points</h2>
-<p>All seven extension points follow the same pattern:</p>
+<p>All eight extension points follow the same pattern:</p>
 <ol>
   <li>Each implementation lives in its own folder</li>
   <li>The folder contains a <code>backend.sh</code> (or <code>provider.sh</code>) exporting</li>
@@ -2214,14 +2278,19 @@ pipeline: pipeline.yaml</code></pre>
   <li>The orchestration layer sources the right implementation based on</li>
 </ol>
 <p><code>overunity.yaml</code></p>
-<pre><code>scripts/providers/&lt;name&gt;/provider.sh          # source&#x27;d by build-level.sh
-scripts/backends/dashboard/&lt;name&gt;/backend.sh  # source&#x27;d by update-progress.sh
-scripts/backends/publish/&lt;name&gt;/backend.sh    # source&#x27;d by publish-packages.sh
-scripts/backends/events/&lt;name&gt;/backend.sh     # source&#x27;d by watch-events.sh + update-progress.sh
-scripts/backends/storage/&lt;name&gt;/backend.sh    # source&#x27;d by finalize (reactor.yml)
-scripts/backends/counter/&lt;name&gt;/backend.sh    # source&#x27;d by finalize (reactor.yml)
-scripts/backends/cache/&lt;name&gt;/backend.sh      # source&#x27;d by configure-maven-settings.py</code></pre>
-<p>See <a href="#providers">providers.md</a> and <a href="#backends">backends.md</a> for the full interface specifications.</p>
+<pre><code>scripts/providers/&lt;name&gt;/provider.sh               # source'd by build-level.sh
+scripts/backends/dashboard/&lt;name&gt;/backend.sh       # source'd by update-progress.sh
+scripts/backends/publish/&lt;name&gt;/backend.sh         # source'd by publish-packages.sh
+scripts/backends/events/&lt;name&gt;/backend.sh          # source'd by watch-events.sh + update-progress.sh
+scripts/backends/storage/&lt;name&gt;/backend.sh         # source'd by finalize (reactor.yml)
+scripts/backends/counter/&lt;name&gt;/backend.sh         # source'd by finalize (reactor.yml)
+scripts/backends/cache/&lt;name&gt;/backend.sh           # source'd by configure-maven-settings.py
+
+# Health check plugins (Python, auto-discovered — no registration needed)
+scripts/checks/&lt;name&gt;/healthcheck.py               # standalone checks
+scripts/providers/&lt;name&gt;/healthcheck.py            # provider-specific checks
+scripts/backends/&lt;category&gt;/&lt;name&gt;/healthcheck.py  # backend-specific checks</code></pre>
+<p>See <a href="#providers">providers.md</a>, <a href="#backends">backends.md</a>, and <a href="#health-checks">health-checks.md</a> for the full interface specifications.</p>
 <h2 id="cloudflare-kv-architecture">Cloudflare KV Architecture</h2>
 <p>The Cloudflare dashboard backend uses two KV keys:</p>
 <ul>
