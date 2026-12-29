@@ -1066,11 +1066,8 @@ jobs:
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
   level4:
-    # Depends on level2 (not level3) so it can run in PARALLEL with level3 (augmentation).
-    # Pipeline declares: l4 depends-on [l2]. l3 (augmentation) and l4 (pnpm) both depend
-    # on l2 (compile chains) and run simultaneously. l5 (assembly) waits for l3 (needs augmented JARs).
-    needs: [read-config, config, prepare, level2]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && (needs.level2.result == 'success' || inputs.resume_from == 'L4')
+    needs: [read-config, config, prepare, level3]
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l4 != null && (needs.level3.result == 'success' || inputs.resume_from == 'L4')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L4
