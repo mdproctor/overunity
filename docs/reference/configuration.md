@@ -22,6 +22,7 @@ Everything else is optional — add it when you need it.
 | Feature | What to add |
 |---------|-------------|
 | Multi-repo pipeline | `pipeline: docs/pipeline.yaml   # convention: pipeline lives under docs/` + a `pipeline.yaml` file |
+| Multiple build topologies | `topologies:` section with named entries — each can override `pipeline:` and `base-modules:` |
 | Live dashboard | `dashboard:` section with `backend`, `url`, `token-secret` |
 | Build history & analytics | `storage:` section with `backend: turso` |
 | Event notifications | `events:` section with backend and subscribers |
@@ -350,6 +351,54 @@ The setup wizard generates this file at `docs/pipeline.yaml` and sets
 `pipeline: docs/pipeline.yaml` accordingly. Manual setups may use any path.
 See [pipeline-format.md](pipeline-format.md).
 
+### `topologies`
+
+**Type:** map
+**Default:** (none)
+
+Named topology definitions. Each entry can override `pipeline:` and `base-modules:` for a specific build scenario. Dispatch a named topology with the `topology` input:
+
+```bash
+gh workflow run ci.yml -f topology=snapshot
+```
+
+```yaml
+topologies:
+  reactor:
+    pipeline: docs/pipeline.yaml
+    description: "Full reactor build — all repos, compile + test"
+
+  snapshot:
+    pipeline: docs/snapshot.yaml     # or inline levels: []
+    base-modules: [parent]           # override: only build parent BOM
+    description: "BOM refresh — parent only, for individual repo CI"
+```
+
+Each topology entry supports:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `pipeline` | string | Path to this topology's pipeline file. Defaults to global `pipeline:` if omitted. |
+| `base-modules` | list | Override `build.base-modules` for this topology only. |
+| `description` | string | Human-readable label (informational only). |
+
+**Backward compatible:** omitting `topologies:` or the `topology` input uses the global `pipeline:` as before.
+
+**Snapshot topology pattern:** A topology with an empty `levels: []` pipeline runs only Prepare + Finalize — useful for updating the BOM cache without a full build:
+
+```yaml
+# docs/snapshot.yaml
+levels: []   # no level builds — just Prepare (builds base-modules) + Finalize
+```
+
+```yaml
+# overunity.yaml
+topologies:
+  snapshot:
+    pipeline: docs/snapshot.yaml
+    base-modules: [parent]
+```
+
 ### `runners`
 
 Runner infrastructure configuration. All settings are optional — defaults
@@ -662,6 +711,7 @@ or triggering it manually (`workflow_dispatch`):
 | `if_running` | choice | `abort` | `abort` = cancel this run if one is in progress, `cancel_existing` = stop existing |
 | `retry_count` | number | `0` | Auto-retry counter (internal — do not set manually) |
 | `pr_number` | string | `""` | PR number for annotations (auto-detected from PR triggers, manual override for push) |
+| `topology` | string | `""` | Named topology from `topologies:` in overunity.yaml. Empty = default pipeline. Example: `gh workflow run ci.yml -f topology=snapshot` |
 
 ## OTel Semantic Conventions
 

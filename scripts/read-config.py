@@ -173,10 +173,40 @@ def _resolve_runs_on(runners):
     return size_map.get(size, 'ubuntu-latest')
 
 
+def apply_topology(raw, topology_name):
+    """Merge a named topology's overrides into raw config before resolving.
+
+    A topology entry can override:
+      pipeline:      path to a different pipeline.yaml
+      base-modules:  override the global build.base-modules list
+
+    Unknown keys in a topology entry are silently ignored — they may be
+    parameters or documentation fields.
+    """
+    if not topology_name:
+        return raw
+    topologies = raw.get('topologies', {})
+    if topology_name not in topologies:
+        print(f'ERROR: topology {topology_name!r} not found in overunity.yaml topologies: '
+              f'{list(topologies.keys())}', file=sys.stderr)
+        sys.exit(1)
+    entry = topologies[topology_name] or {}
+    merged = dict(raw)
+    if 'pipeline' in entry:
+        merged['pipeline'] = entry['pipeline']
+    if 'base-modules' in entry:
+        merged.setdefault('build', {})
+        merged['build'] = dict(merged.get('build', {}))
+        merged['build']['base-modules'] = entry['base-modules']
+    return merged
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--config', default='overunity.yaml',
                         help='Path to overunity.yaml')
+    parser.add_argument('--topology', default='',
+                        help='Named topology to use (from overunity.yaml topologies:)')
     parser.add_argument('--json', action='store_true',
                         help='Output as JSON instead of shell variables')
     parser.add_argument('--get', default=None,
@@ -184,7 +214,9 @@ def main():
     args = parser.parse_args()
 
     raw = load_config(args.config)
+    raw = apply_topology(raw, args.topology)
     config = resolve_config(raw)
+    config['OVERUNITY_TOPOLOGY'] = args.topology or ''
 
     # Read perf-baseline.yaml from the same directory as overunity.yaml (opt-in).
     config_dir = os.path.dirname(os.path.abspath(args.config))

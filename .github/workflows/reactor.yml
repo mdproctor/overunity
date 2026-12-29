@@ -55,6 +55,10 @@ on:
         description: "PR number for annotations (auto-detected from PR triggers, manual override for push triggers)"
         type: string
         default: ''
+      topology:
+        description: "Named topology to run (from overunity.yaml topologies:). Empty = default pipeline."
+        type: string
+        default: ''
     secrets:
       DASHBOARD_TOKEN:
         required: false
@@ -144,6 +148,10 @@ on:
         description: "PR number for annotations (manual override)"
         type: string
         default: ''
+      topology:
+        description: "Named topology (from overunity.yaml topologies:). Empty = default pipeline."
+        type: string
+        default: ''
 
 concurrency:
   group: overunity-${{ github.repository }}-${{ inputs.build_mode }}-${{ inputs.resume_from != '' && 'resume' || github.sha }}
@@ -175,6 +183,7 @@ jobs:
       artifact-group: ${{ steps.config.outputs.OVERUNITY_ARTIFACT_GROUP }}
       artifact-sweep-path: ${{ steps.config.outputs.OVERUNITY_ARTIFACT_SWEEP_PATH }}
       pipeline-path: ${{ steps.config.outputs.OVERUNITY_PIPELINE }}
+      topology: ${{ steps.config.outputs.OVERUNITY_TOPOLOGY }}
       dashboard-url: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_URL }}
       dashboard-backend: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_BACKEND }}
       dashboard-repo: ${{ steps.config.outputs.OVERUNITY_DASHBOARD_REPO }}
@@ -234,8 +243,10 @@ jobs:
           CONFIG="${{ inputs.config_path || 'overunity.yaml' }}"
           echo "::notice::Looking for config at: $CONFIG"
           ls -la "$CONFIG" 2>&1 || echo "::error::Config file not found: $CONFIG"
-          python3 .overunity/scripts/read-config.py --config "$CONFIG" >> "$GITHUB_OUTPUT"
-          echo "project_key=$(python3 .overunity/scripts/read-config.py --config "$CONFIG" --get ORG)" >> "$GITHUB_OUTPUT"
+          TOPOLOGY="${{ inputs.topology }}"
+          TOPOLOGY_ARG="${TOPOLOGY:+--topology=$TOPOLOGY}"
+          python3 .overunity/scripts/read-config.py --config "$CONFIG" $TOPOLOGY_ARG >> "$GITHUB_OUTPUT"
+          echo "project_key=$(python3 .overunity/scripts/read-config.py --config "$CONFIG" $TOPOLOGY_ARG --get ORG)" >> "$GITHUB_OUTPUT"
       - name: Validate required config
         run: |
           if [ -z "${{ steps.config.outputs.OVERUNITY_CACHE_PATH }}" ]; then
