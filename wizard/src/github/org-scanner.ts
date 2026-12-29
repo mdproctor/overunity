@@ -1,5 +1,6 @@
 import type { GitHubClient } from './github-client.js';
 import { parseMavenDeps, parseNpmDeps, type DepEdge } from '../topology/auto-suggest.js';
+import { getRootModulePaths, isBomOrParentModule } from '../topology/pom-utils.js';
 
 export interface ScannedRepo {
   name: string;
@@ -59,6 +60,32 @@ export class OrgScanner {
       edges.push(...repoEdges);
     }
     return edges;
+  }
+
+  async detectBomModules(repos: ScannedRepo[]): Promise<string[]> {
+    const BOM_MODULE_CAP = 50;
+    const allCandidates: string[] = [];
+    for (const repo of repos.filter(r => r.selected && r.provider === 'maven')) {
+      try {
+        const [owner] = repo.fullName.split('/');
+        const rootPom = await this.client.getFileContent(owner, repo.name, 'pom.xml');
+        if (!rootPom) continue;
+        const modulePaths = getRootModulePaths(rootPom).slice(0, BOM_MODULE_CAP);
+        for (const modPath of modulePaths) {
+          try {
+            const modPom = await this.client.getFileContent(owner, repo.name, `${modPath}/pom.xml`);
+            if (modPom && isBomOrParentModule(modPom)) {
+              allCandidates.push(`${repo.name}/${modPath}`);
+            }
+          } catch {
+            // skip individual module fetch failures
+          }
+        }
+      } catch {
+        // skip entire repo on error — do not abort detection for other repos
+      }
+    }
+    return allCandidates;
   }
 
   private async scanRepoDeps(owner: string, repo: string, provider: string, knownRepos: Set<string>): Promise<DepEdge[]> {

@@ -144,3 +144,72 @@ describe('parseGradleDeps', () => {
     expect(edges).toHaveLength(2);
   });
 });
+
+// @vitest-environment jsdom
+describe('detectBomModules', () => {
+  const NS = 'xmlns="http://maven.apache.org/POM/4.0.0"';
+
+  function bomPom(artifactId: string): string {
+    return `<project ${NS}><packaging>pom</packaging><artifactId>${artifactId}</artifactId><dependencyManagement><dependencies/></dependencyManagement></project>`;
+  }
+  function rootPom(modules: string[]): string {
+    const mods = modules.map(m => `<module>${m}</module>`).join('');
+    return `<project ${NS}><packaging>pom</packaging><modules>${mods}</modules></project>`;
+  }
+  function scannedRepo(name: string, provider = 'maven', selected = true): ScannedRepo {
+    return { name, fullName: `myorg/${name}`, provider, selected, language: 'Java' };
+  }
+
+  it('returns repo-prefixed paths for detected BOM modules', async () => {
+    const getFileContent = vi.fn().mockImplementation((_o: string, _r: string, path: string) => {
+      if (path === 'pom.xml') return Promise.resolve(rootPom(['bom/core-bom', 'engine']));
+      if (path === 'bom/core-bom/pom.xml') return Promise.resolve(bomPom('core-bom'));
+      if (path === 'engine/pom.xml') return Promise.resolve(`<project ${NS}><packaging>jar</packaging></project>`);
+      return Promise.resolve(null);
+    });
+    const scanner = new OrgScanner(mockClient({ getFileContent }));
+    const result = await scanner.detectBomModules([scannedRepo('myrepo')]);
+    expect(result).toEqual(['myrepo/bom/core-bom']);
+  });
+
+  it('produces zero API calls for non-maven repos', async () => {
+    const getFileContent = vi.fn().mockResolvedValue(null);
+    const scanner = new OrgScanner(mockClient({ getFileContent }));
+    await scanner.detectBomModules([scannedRepo('myrepo', 'npm')]);
+    expect(getFileContent).not.toHaveBeenCalled();
+  });
+
+  it('produces zero API calls for non-selected repos', async () => {
+    const getFileContent = vi.fn().mockResolvedValue(null);
+    const scanner = new OrgScanner(mockClient({ getFileContent }));
+    await scanner.detectBomModules([scannedRepo('myrepo', 'maven', false)]);
+    expect(getFileContent).not.toHaveBeenCalled();
+  });
+
+  it('fetches exactly 50 module pom.xml files when root POM has 51 modules', async () => {
+    const modules = Array.from({ length: 51 }, (_, i) => `mod${i}`);
+    const getFileContent = vi.fn().mockImplementation((_o: string, _r: string, path: string) => {
+      if (path === 'pom.xml') return Promise.resolve(rootPom(modules));
+      return Promise.resolve(`<project ${NS}><packaging>jar</packaging></project>`);
+    });
+    const scanner = new OrgScanner(mockClient({ getFileContent }));
+    await scanner.detectBomModules([scannedRepo('myrepo')]);
+    // 1 root pom.xml + 50 module pom.xml calls (cap applied, not 51)
+    expect(getFileContent).toHaveBeenCalledTimes(51);
+  });
+
+  it('continues scanning remaining repos when one repo throws', async () => {
+    const getFileContent = vi.fn().mockImplementation((_o: string, repo: string, path: string) => {
+      if (repo === 'broken' && path === 'pom.xml') return Promise.reject(new Error('rate limit'));
+      if (path === 'pom.xml') return Promise.resolve(rootPom(['bom/core-bom']));
+      if (path === 'bom/core-bom/pom.xml') return Promise.resolve(bomPom('core-bom'));
+      return Promise.resolve(null);
+    });
+    const scanner = new OrgScanner(mockClient({ getFileContent }));
+    const result = await scanner.detectBomModules([
+      scannedRepo('broken'),
+      scannedRepo('healthy'),
+    ]);
+    expect(result).toEqual(['healthy/bom/core-bom']);
+  });
+});
