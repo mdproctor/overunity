@@ -32,7 +32,8 @@ projects. It runs on GitHub Actions and is consumed as a reusable workflow.
 
 Each extension point is a folder with a documented interface. Adding a
 new provider or backend: create a folder, implement shell functions, set
-it in `overunity.yaml`.
+it in `overunity.yaml`. Health check plugins (`healthcheck.py`) are
+auto-discovered — no config needed.
 
 ## Build Flow
 
@@ -48,7 +49,16 @@ read-config ──→ gate ──→ warm-cache ──→ config ──→ prepa
                               │
                          level2 (waits for level1)
                               │
-                         level3
+                    ┌─────────┴─────────┐
+                    ▼                   ▼
+              level3              level4-concurrent   ← run in parallel when pipeline
+              (default)           (opt-in)              declares L4 depends-on: [L2]
+                    │                   │
+              level4-sequential         │             ← sequential fallback (default)
+              (waits for level3)        │
+                    └─────────┬─────────┘
+                              ▼
+                         level5 (waits for whichever level4 slot ran)
                               │
                            ...
                               │
@@ -56,6 +66,8 @@ read-config ──→ gate ──→ warm-cache ──→ config ──→ prepa
                               │
                          finalize
 ```
+
+**level4 slot routing:** `pipeline.yaml`'s `depends-on` field for L4 controls which slot fires. `depends-on: [L3]` (default) uses `level4-sequential`; `depends-on: [L2]` uses `level4-concurrent`. Exactly one slot runs per build — the other is skipped immediately. This design makes the concurrent/sequential choice a consumer config rather than a reactor.yml concern.
 
 ### Job Descriptions
 
@@ -207,10 +219,16 @@ scripts/backends/events/<name>/backend.sh     # source'd by watch-events.sh + up
 scripts/backends/storage/<name>/backend.sh    # source'd by finalize (reactor.yml)
 scripts/backends/counter/<name>/backend.sh    # source'd by finalize (reactor.yml)
 scripts/backends/cache/<name>/backend.sh      # source'd by configure-maven-settings.py
+
+# Optional: health check plugins (Python, auto-discovered)
+scripts/checks/<name>/healthcheck.py          # standalone checks
+scripts/providers/<name>/healthcheck.py       # provider-specific checks
+scripts/backends/<category>/<name>/healthcheck.py  # backend-specific checks
 ```
 
-See [providers.md](providers.md) and [backends.md](backends.md) for the
-full interface specifications.
+Health check plugins are discovered and run by `scripts/check-reactor-impact.py` when analysing reactor.yml changes. Drop a `healthcheck.py` in any of the above locations and it runs automatically — no registration required.
+
+See [providers.md](providers.md), [backends.md](backends.md), and [health-checks.md](health-checks.md) for the full interface specifications.
 
 ## Cloudflare KV Architecture
 
