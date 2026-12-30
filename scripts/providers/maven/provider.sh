@@ -729,6 +729,14 @@ provider_slice_flags() {
   echo "-pl $modules -am"
 }
 
+provider_test_slice_flags() {
+  # Test-only slice mode: no -am needed. All JARs are pre-installed in ~/.m2
+  # from the augment+assemble artifact. -am would re-run tests for ancestor
+  # modules, defeating the purpose of slicing.
+  local modules="$1"
+  echo "-pl $modules"
+}
+
 provider_verify_artifacts() {
   local repo="$1" cache_path="$2" artifact_group="$3"
   local group_id="${artifact_group//\//.}"

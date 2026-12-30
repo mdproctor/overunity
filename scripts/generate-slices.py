@@ -170,6 +170,33 @@ def estimate_build_time(module_dir):
     return 3.0 if has_quarkus_test else 1.0
 
 
+def assign_test_modules(modules, n_slices, repo_dir):
+    """Flat bin-pack by estimated test time for test-only levels.
+
+    For test slices: all JARs are pre-built in ~/.m2 (from augment+assemble).
+    Module tests are independent — no -am, no connected components, no base.
+    Pure load-balancing by estimated test time.
+
+    Only includes modules that have test sources (src/test/ exists).
+    Modules without tests are skipped — there is nothing to run.
+    """
+    test_modules = [m for m in modules
+                    if os.path.isdir(os.path.join(repo_dir, m, 'src', 'test'))]
+
+    times = [(m, estimate_build_time(os.path.join(repo_dir, m))) for m in test_modules]
+    times.sort(key=lambda x: x[1], reverse=True)
+
+    slices = [[] for _ in range(n_slices)]
+    slice_times = [0.0] * n_slices
+
+    for mod, t in times:
+        lightest = min(range(n_slices), key=lambda i: slice_times[i])
+        slices[lightest].append(mod)
+        slice_times[lightest] += t
+
+    return set(), slices, slice_times
+
+
 def assign_modules(modules, dependents, deps_of, n_slices, repo_dir, pins=None):
     """Assign modules to base + N slices with balanced distribution.
 
@@ -373,11 +400,21 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
         print(f'  SKIP {level_id}: no modules discovered in {repo_dir}')
         return None
 
-    dependents, deps_of = build_dependency_graph(repo_dir, modules, group_id, provider=level_provider)
+    mode = level.get('mode', '')
+    deps_of = {}
 
-    pins = level.get('slice-pins', {})
-    base_modules, slices, slice_times = assign_modules(
-        modules, dependents, deps_of, n_slices, repo_dir, pins=pins)
+    if mode == 'test':
+        # Test mode: flat bin-pack by estimated test time, no dependency graph needed.
+        # All JARs are pre-built; each module's tests run independently.
+        base_modules, slices, slice_times = assign_test_modules(modules, n_slices, repo_dir)
+        total_testable = sum(len(s) for s in slices)
+        print(f'\n  {level_id} ({repo_name}): {len(modules)} modules → '
+              f'{total_testable} with tests → {n_slices} test slices [mode: test]')
+    else:
+        dependents, deps_of = build_dependency_graph(repo_dir, modules, group_id, provider=level_provider)
+        pins = level.get('slice-pins', {})
+        base_modules, slices, slice_times = assign_modules(
+            modules, dependents, deps_of, n_slices, repo_dir, pins=pins)
 
     result = {
         'level': level_id,
@@ -390,11 +427,12 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
 
     total_slice_time = sum(slice_times)
     mean_time = total_slice_time / n_slices if n_slices > 0 else 0
-    base_time = sum(estimate_build_time(os.path.join(repo_dir, m)) for m in base_modules)
-
-    pins_str = f', {len(pins)} pinned' if pins else ''
-    print(f'\n  {level_id} ({repo_name}): {len(modules)} modules → '
-          f'base({len(base_modules)}, est {base_time:.0f} min) + {n_slices} slices{pins_str}')
+    if mode != 'test':
+        base_time = sum(estimate_build_time(os.path.join(repo_dir, m)) for m in base_modules)
+        pins = level.get('slice-pins', {})
+        pins_str = f', {len(pins)} pinned' if pins else ''
+        print(f'\n  {level_id} ({repo_name}): {len(modules)} modules → '
+              f'base({len(base_modules)}, est {base_time:.0f} min) + {n_slices} slices{pins_str}')
 
     for i, slice_mods in enumerate(slices):
         label = SLICE_LABELS[i]
@@ -407,6 +445,11 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
                   f'— consider increasing slice count')
 
     if dry_run:
+        return result
+
+    if mode == 'test':
+        # Test mode: slice-assignments.json is sufficient; build-level.sh uses
+        # provider_test_slice_flags(-pl without -am) rather than aggregator XMLs.
         return result
 
     slice_dir = os.path.join(output_dir, f'{repo_name}-slices')

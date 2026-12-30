@@ -233,7 +233,11 @@ print('')
     exit 0
   fi
   SLICE_COUNT=$(echo "$SLICE_MODULES" | tr ',' '\n' | wc -l)
-  SLICE_FLAGS=$(provider_slice_flags "$SLICE_MODULES")
+  if [ "$TEST_ONLY" = "true" ] && declare -f provider_test_slice_flags > /dev/null 2>&1; then
+    SLICE_FLAGS=$(provider_test_slice_flags "$SLICE_MODULES")
+  else
+    SLICE_FLAGS=$(provider_slice_flags "$SLICE_MODULES")
+  fi
   echo "::notice::Slice mode: label=$SLICE_LABEL, $SLICE_COUNT modules, flags: $SLICE_FLAGS"
   BUILD_EXTRA="${BUILD_EXTRA:+$BUILD_EXTRA }$SLICE_FLAGS"
 fi

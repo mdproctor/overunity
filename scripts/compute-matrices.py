@@ -186,6 +186,10 @@ def build_matrix(level, repo_name=''):
             if level_provider:
                 entry['level_provider'] = level_provider
             includes.append(entry)
+        test_level = level.get('mode', '') == 'test'
+        if test_level:
+            for entry in includes:
+                entry['test_only'] = 'true'
         for extra_stack in level.get('extra-stacks', []):
             repos = extra_stack['repos']
             repos_str = ' '.join(repos)
@@ -199,6 +203,8 @@ def build_matrix(level, repo_name=''):
             effective_provider = extra_stack.get('provider', '') or level_provider
             if effective_provider:
                 entry['level_provider'] = effective_provider
+            if test_level:
+                entry['test_only'] = 'true'
             includes.append(entry)
         return {'include': includes}
 
@@ -282,6 +288,8 @@ def build_matrix(level, repo_name=''):
 
         if level_flags:
             entry['level_flags'] = level_flags
+        if level.get('mode', '') == 'test':
+            entry['test_only'] = 'true'
         includes.append(entry)
 
     return {'include': includes}
@@ -697,9 +705,15 @@ def main():
                     del matrices[key]  # all entries extracted; level matrix becomes empty
 
         fully_pruned = [key for key in matrices_before_prune if key not in matrices]
-        if fully_pruned:
+        # mode: test levels may be fully pruned into runner-slots by design —
+        # test runners depend on specific prior runners (augment+assemble), not
+        # the entire level. Test failures don't gate downstream levels.
+        test_level_keys = {lvl['id'].lower() for lvl in pipeline.get('levels', [])
+                           if lvl.get('mode') == 'test'}
+        blocking_pruned = [k for k in fully_pruned if k not in test_level_keys]
+        if blocking_pruned:
             raise ValueError(
-                f"Level(s) {', '.join(k.upper() for k in fully_pruned)} fully pruned into "
+                f"Level(s) {', '.join(k.upper() for k in blocking_pruned)} fully pruned into "
                 "runner slots. Each level must have at least one non-DAG stack alongside DAG "
                 "stacks — restructure the pipeline so DAG stacks share a level with real "
                 "non-DAG stacks. See docs/reference/pipeline-format.md for the constraint."
