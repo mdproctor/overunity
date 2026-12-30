@@ -217,6 +217,7 @@ jobs:
       cache-key-pattern: ${{ steps.cache-pattern.outputs.pattern }}
       cascade: ${{ steps.config.outputs.OVERUNITY_CASCADE }}
       propagation: ${{ steps.config.outputs.OVERUNITY_PROPAGATION }}
+      cascade-source: ${{ steps.config.outputs.OVERUNITY_CASCADE_SOURCE }}
       topology-id: ${{ steps.config.outputs.OVERUNITY_TOPOLOGY_ID }}
       build-file: ${{ steps.config.outputs.OVERUNITY_BUILD_FILE }}
       submodule-depth: ${{ steps.config.outputs.OVERUNITY_SUBMODULE_DEPTH }}
@@ -1984,14 +1985,49 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
           CASCADE_JSON: ${{ needs.read-config.outputs.cascade }}
+          PROPAGATION: ${{ needs.read-config.outputs.propagation }}
+          CASCADE_SOURCE: ${{ needs.read-config.outputs.cascade-source }}
         run: |
-          if [ -z "$CASCADE_JSON" ] || [ "$CASCADE_JSON" = "[]" ]; then
-            echo "::notice::No cascade targets configured"
-            exit 0
-          fi
           RUN_ID="$GITHUB_RUN_ID"
           SOURCE_REPO="$GITHUB_REPOSITORY"
-          for target in $(echo "$CASCADE_JSON" | python3 -c "import json,sys; [print(r) for r in json.load(sys.stdin)]"); do
+          TARGETS=""
+          if [ "$PROPAGATION" = "dag" ]; then
+            # Derive cascade targets from pipeline.yaml DAG
+            REPO_NAME=$(basename "$GITHUB_REPOSITORY")
+            ORG_NAME=$(dirname "$GITHUB_REPOSITORY")
+            PIPELINE_PATH=""
+            if [ -n "$CASCADE_SOURCE" ]; then
+              # Fetch pipeline.yaml from the cascade-source repo
+              PIPELINE_PATH="/tmp/cascade-pipeline.yaml"
+              gh api "repos/$CASCADE_SOURCE/contents/docs/pipeline.yaml" \
+                -H "Accept: application/vnd.github.raw+json" > "$PIPELINE_PATH" 2>/dev/null
+              if [ $? -ne 0 ]; then
+                echo "::warning::Failed to fetch pipeline.yaml from $CASCADE_SOURCE — falling back to local"
+                PIPELINE_PATH=""
+              fi
+            fi
+            if [ -z "$PIPELINE_PATH" ] && [ -f docs/pipeline.yaml ]; then
+              PIPELINE_PATH="docs/pipeline.yaml"
+            elif [ -z "$PIPELINE_PATH" ] && [ -f pipeline.yaml ]; then
+              PIPELINE_PATH="pipeline.yaml"
+            fi
+            if [ -n "$PIPELINE_PATH" ]; then
+              TARGETS=$(python3 .overunity/scripts/compute-cascade-graph.py \
+                --pipeline "$PIPELINE_PATH" --repo "$REPO_NAME" --org "$ORG_NAME" 2>/dev/null || echo "[]")
+              echo "::notice::DAG cascade: $REPO_NAME dependents = $TARGETS"
+            else
+              echo "::warning::propagation=dag but no pipeline.yaml found — skipping cascade"
+              exit 0
+            fi
+          else
+            # Eager mode: use hardcoded cascade list
+            TARGETS="$CASCADE_JSON"
+          fi
+          if [ -z "$TARGETS" ] || [ "$TARGETS" = "[]" ]; then
+            echo "::notice::No cascade targets"
+            exit 0
+          fi
+          for target in $(echo "$TARGETS" | python3 -c "import json,sys; [print(r) for r in json.load(sys.stdin)]"); do
             echo "::notice::Cascading to $target (source: $SOURCE_REPO, run: $RUN_ID)"
             gh api "repos/$target/dispatches" \
               -f event_type=cascade \

@@ -149,6 +149,7 @@ def resolve_config(raw):
         'OVERUNITY_HEAL_CONSEC_FAILURES': str(healing.get('consecutive-failures', 3)),
         'OVERUNITY_CASCADE': json.dumps(raw.get('cascade', [])),
         'OVERUNITY_PROPAGATION': raw.get('propagation', 'single'),
+        'OVERUNITY_CASCADE_SOURCE': raw.get('cascade-source', ''),
         'test-timing': build.get('test-timing', 'skip'),
         'OVERUNITY_CACHE_SOURCE': build.get('cache-source', ''),
         'OVERUNITY_CACHE_PROVIDER': runners.get('cache-provider', 'github'),

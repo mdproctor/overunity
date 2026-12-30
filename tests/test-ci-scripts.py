@@ -9376,6 +9376,84 @@ def _():
     assert result.returncode == 0, \
         f'guard must not fire on no-DAG pipeline; exit {result.returncode}: {result.stderr}'
 
+# ── Cascade graph tests ──────────────────────────────────────────
+
+COMPUTE_CASCADE = os.path.join(REPO_ROOT, 'scripts', 'compute-cascade-graph.py')
+
+@test('compute-cascade-graph: script exists')
+def _():
+    assert os.path.exists(COMPUTE_CASCADE), 'scripts/compute-cascade-graph.py not found'
+
+@test('compute-cascade-graph: derives dependents from level ordering')
+def _():
+    import tempfile
+    pipeline = {'levels': [
+        {'id': 'L0', 'stacks': [['platform']]},
+        {'id': 'L1', 'stacks': [['worker', 'connectors'], ['pages']]},
+        {'id': 'L2', 'stacks': [['engine']]},
+    ]}
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(pipeline, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', COMPUTE_CASCADE, '--pipeline', f.name, '--repo', 'platform'],
+            capture_output=True, text=True, timeout=5)
+    deps = json.loads(result.stdout)
+    assert 'worker' in deps, f'worker should be dependent of platform, got {deps}'
+    assert 'connectors' in deps, f'connectors should be dependent of platform, got {deps}'
+    assert 'pages' in deps, f'pages should be dependent of platform, got {deps}'
+    assert 'engine' not in deps, f'engine is L2 (not direct dependent of L0), got {deps}'
+
+@test('compute-cascade-graph: leaf repo has no dependents')
+def _():
+    import tempfile
+    pipeline = {'levels': [
+        {'id': 'L0', 'stacks': [['platform']]},
+        {'id': 'L1', 'stacks': [['app']]},
+    ]}
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(pipeline, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', COMPUTE_CASCADE, '--pipeline', f.name, '--repo', 'app'],
+            capture_output=True, text=True, timeout=5)
+    deps = json.loads(result.stdout)
+    assert deps == [], f'leaf repo should have no dependents, got {deps}'
+
+@test('compute-cascade-graph: org prefix applied')
+def _():
+    import tempfile
+    pipeline = {'levels': [
+        {'id': 'L0', 'stacks': [['platform']]},
+        {'id': 'L1', 'stacks': [['worker']]},
+    ]}
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(pipeline, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', COMPUTE_CASCADE, '--pipeline', f.name, '--repo', 'platform', '--org', 'myorg'],
+            capture_output=True, text=True, timeout=5)
+    deps = json.loads(result.stdout)
+    assert deps == ['myorg/worker'], f'expected org-prefixed target, got {deps}'
+
+@test('compute-cascade-graph: depends-on creates concurrent levels')
+def _():
+    import tempfile
+    pipeline = {'levels': [
+        {'id': 'L0', 'stacks': [['platform']]},
+        {'id': 'L1', 'stacks': [['worker']]},
+        {'id': 'L2', 'depends-on': ['L0'], 'stacks': [['pages']]},
+    ]}
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump(pipeline, f)
+        f.flush()
+        result = subprocess.run(
+            ['python3', COMPUTE_CASCADE, '--pipeline', f.name, '--repo', 'platform'],
+            capture_output=True, text=True, timeout=5)
+    deps = json.loads(result.stdout)
+    assert 'worker' in deps, f'worker (L1) should depend on platform (L0), got {deps}'
+    assert 'pages' in deps, f'pages (L2 depends-on L0) should depend on platform, got {deps}'
+
 
 if failures:
     print(f'FAILED: {len(failures)} test(s)')

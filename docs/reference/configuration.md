@@ -540,6 +540,7 @@ How the reactor handles downstream repos after a successful build.
 |-------|----------|
 | `single` | Build this repo only. No downstream triggers. |
 | `eager` | On success, dispatch `repository_dispatch` to all repos listed in `cascade`. Each downstream downloads this build's artifacts and starts immediately. |
+| `dag` | On success, derive cascade targets from `pipeline.yaml` and dispatch to direct dependents only. No manual `cascade` list needed — targets are computed from the dependency graph. Requires `cascade-source` if the repo doesn't have its own `pipeline.yaml`. |
 
 ### `cascade`
 
@@ -547,8 +548,18 @@ How the reactor handles downstream repos after a successful build.
 **Default:** `[]`
 
 Downstream repos to trigger on successful build. Each entry is an
-`org/repo` reference (e.g. `myorg/platform`). Only used when
-`propagation` is not `single`.
+`org/repo` reference (e.g. `myorg/platform`). Used with `propagation: eager`.
+Not needed with `propagation: dag` (targets are auto-derived).
+
+### `cascade-source`
+
+**Type:** string
+**Default:** `""`
+
+Repository containing the `pipeline.yaml` to derive cascade targets from.
+Format: `org/repo` (e.g. `casehubio/casehub-all`). Used with `propagation: dag`
+when the current repo doesn't have its own `pipeline.yaml`. The reactor
+fetches `docs/pipeline.yaml` from this repo at build time.
 
 Downstream repos must:
 1. Have `repository_dispatch: types: [cascade]` in their workflow trigger
