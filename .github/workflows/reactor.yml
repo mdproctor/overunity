@@ -803,11 +803,59 @@ jobs:
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
           echo "test-flags=${{ needs.read-config.outputs.test-flags }}" >> "$GITHUB_OUTPUT"
 
+  # Cascade gate — verify all upstream parents completed in this cascade wave
+  cascade-gate:
+    name: "Cascade gate"
+    needs: [read-config, config]
+    if: >-
+      needs.read-config.outputs.propagation == 'dag'
+      && github.event_name == 'repository_dispatch'
+      && github.event.client_payload.cascade_started_at != ''
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+    steps:
+      - name: Checkout overunity scripts
+        uses: actions/checkout@v4
+        with:
+          repository: mdproctor/overunity
+          ref: main
+          path: .overunity
+          sparse-checkout: scripts
+      - name: Fetch topology
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+          CASCADE_SOURCE: ${{ needs.read-config.outputs.cascade-source }}
+          CASCADE_PIPELINE_PATH: ${{ needs.read-config.outputs.cascade-pipeline }}
+        run: |
+          if [ -n "$CASCADE_SOURCE" ]; then
+            gh api "repos/$CASCADE_SOURCE/contents/$CASCADE_PIPELINE_PATH" \
+              -H "Accept: application/vnd.github.raw+json" > /tmp/topology.yaml 2>/dev/null || true
+          fi
+      - name: Check parent readiness
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+        run: |
+          REPO_NAME=$(basename "$GITHUB_REPOSITORY")
+          ORG_NAME=$(dirname "$GITHUB_REPOSITORY")
+          if [ -f /tmp/topology.yaml ]; then
+            python3 .overunity/scripts/cascade-gate.py \
+              --pipeline /tmp/topology.yaml \
+              --repo "$REPO_NAME" \
+              --org "$ORG_NAME" \
+              --cascade-started-at "${{ github.event.client_payload.cascade_started_at }}"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No topology found — gate open by default"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
     name: "Prepare + base build"
-    needs: [read-config, gate, warm-cache]
-    if: ${{ always() && !cancelled() && needs.gate.result == 'success' && inputs.resume_from == '' && inputs.build_mode != 'test' }}
+    needs: [read-config, gate, warm-cache, cascade-gate]
+    if: ${{ always() && !cancelled() && needs.gate.result == 'success' && (needs.cascade-gate.result == 'success' || needs.cascade-gate.result == 'skipped') && inputs.resume_from == '' && inputs.build_mode != 'test' }}
     runs-on: ${{ needs.read-config.outputs.runs-on || 'ubuntu-latest' }}
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -2028,12 +2076,23 @@ jobs:
             echo "::notice::No cascade targets"
             exit 0
           fi
+          # Propagate cascade_id from incoming dispatch, or start a new wave
+          CASCADE_ID="${{ github.event.client_payload.cascade_id }}"
+          CASCADE_STARTED="${{ github.event.client_payload.cascade_started_at }}"
+          if [ -z "$CASCADE_ID" ]; then
+            CASCADE_ID="$RUN_ID"
+            CASCADE_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          fi
+          SOURCE_SHA="${{ github.sha }}"
           for target in $(echo "$TARGETS" | python3 -c "import json,sys; [print(r) for r in json.load(sys.stdin)]"); do
-            echo "::notice::Cascading to $target (source: $SOURCE_REPO, run: $RUN_ID)"
+            echo "::notice::Cascading to $target (source: $SOURCE_REPO, run: $RUN_ID, cascade: $CASCADE_ID)"
             gh api "repos/$target/dispatches" \
               -f event_type=cascade \
               -f "client_payload[source_repository]=$SOURCE_REPO" \
               -f "client_payload[source_run_id]=$RUN_ID" \
+              -f "client_payload[source_sha]=$SOURCE_SHA" \
+              -f "client_payload[cascade_id]=$CASCADE_ID" \
+              -f "client_payload[cascade_started_at]=$CASCADE_STARTED" \
               -f "client_payload[build_mode]=full" \
               2>/dev/null && echo "  ✅ $target triggered" || echo "  ⚠️ $target trigger failed (check PAT permissions)"
           done
