@@ -80,6 +80,14 @@ case "$PROVIDER" in
 esac
 export OVERUNITY_BUILD_EXTRA="$BUILD_ARGS"
 export OVERUNITY_TEST_ONLY="${TEST_ONLY:-false}"
+# Build scripts see compile/test, never full. The pipeline-level build_mode=full
+# controls which LEVELS run structurally — build scripts in compile levels should
+# always build, regardless of whether the pipeline also runs test levels.
+if [ "${TEST_ONLY:-false}" = "true" ]; then
+  export OVERUNITY_BUILD_MODE="test"
+else
+  export OVERUNITY_BUILD_MODE="compile"
+fi
 if [ "$BUILD_FILE_OVERRIDES" != "{}" ] && [ "$(echo $REPOS | wc -w)" -eq 1 ]; then
   REPO_KEY=$(echo $REPOS | xargs)
   echo "::notice::Build-file override: JSON=$BUILD_FILE_OVERRIDES REPO_KEY=$REPO_KEY"
