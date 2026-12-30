@@ -262,8 +262,8 @@ def topological_levels(repo_deps):
     return levels
 
 
-def format_pipeline_yaml(levels, repo_map=None):
-    """Format levels as pipeline.yaml content."""
+def format_pipeline_yaml(levels, repo_deps, repo_map=None):
+    """Format levels as pipeline.yaml content, including per-repo dependency edges."""
     lines = ['levels:']
     for i, repos in enumerate(levels):
         lines.append(f'  - id: L{i}')
@@ -273,6 +273,18 @@ def format_pipeline_yaml(levels, repo_map=None):
         for repo in repos:
             display = repo_map.get(repo, repo) if repo_map else repo
             lines.append(f'      - [{display}]')
+    # Per-repo dependency edges for cascade routing
+    lines.append('')
+    lines.append('# Per-repo dependency edges (auto-generated from POM analysis)')
+    lines.append('edges:')
+    for repo in sorted(repo_deps.keys()):
+        display = repo_map.get(repo, repo) if repo_map else repo
+        deps = repo_deps.get(repo, [])
+        mapped_deps = [repo_map.get(d, d) if repo_map else d for d in deps]
+        if mapped_deps:
+            lines.append(f'  {display}: [{", ".join(mapped_deps)}]')
+        else:
+            lines.append(f'  {display}: []')
     return '\n'.join(lines) + '\n'
 
 
@@ -328,7 +340,7 @@ def main():
     levels = topological_levels(repo_deps)
 
     if args.format == 'yaml':
-        output = format_pipeline_yaml(levels, repo_map)
+        output = format_pipeline_yaml(levels, repo_deps, repo_map)
     else:
         output = format_json(levels, repo_deps, repo_map)
 

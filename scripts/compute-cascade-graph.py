@@ -68,25 +68,42 @@ def build_level_deps(pipeline):
 def build_cascade_graph(pipeline):
     """Build repo-to-repo cascade graph from pipeline topology.
 
-    A repo's direct dependents are repos in the immediately downstream
-    levels (following the level dependency chain). Two repos at the same
-    level are NOT dependents of each other.
+    If the topology has per-repo 'edges:' (from generate-topology.py),
+    uses those for precise dependency routing. Otherwise falls back to
+    level-based edges (every L(N-1) repo is a parent of every L(N) repo).
 
     Returns dict: {repo: {"dependents": [...], "parents": [...], "level": "L0"}}
     """
     levels_repos = extract_repos_per_level(pipeline)
-    level_deps = build_level_deps(pipeline)
 
     repo_to_level = {}
     for level_id, repos in levels_repos:
         for repo in repos:
             repo_to_level[repo] = level_id
 
+    edges = pipeline.get('edges', {})
+    if edges:
+        # Per-repo edges from POM analysis — precise routing
+        graph = {}
+        for repo in sorted(repo_to_level.keys()):
+            parents = edges.get(repo, [])
+            if isinstance(parents, dict):
+                parents = parents.get('depends_on', [])
+            dependents = sorted(r for r, deps in edges.items()
+                              if repo in (deps if isinstance(deps, list) else deps.get('depends_on', [])))
+            graph[repo] = {
+                'dependents': dependents,
+                'parents': sorted(parents),
+                'level': repo_to_level.get(repo, ''),
+            }
+        return graph
+
+    # Fallback: level-based edges
+    level_deps = build_level_deps(pipeline)
     level_to_repos = {level_id: repos for level_id, repos in levels_repos}
-    level_ids = [lr[0] for lr in levels_repos]
 
     downstream_levels = {}
-    for level_id in level_ids:
+    for level_id in [lr[0] for lr in levels_repos]:
         downstream_levels[level_id] = set()
         for other_id, parents in level_deps.items():
             if level_id in parents:
