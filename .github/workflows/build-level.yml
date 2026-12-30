@@ -55,6 +55,11 @@ on:
         description: "Skip cache restore/save for persistent runners"
         type: string
         default: 'false'
+      skip:
+        description: 'Skip build work — slot level already completed in prior run. Job runs and exits early so result=success propagates to downstream slots.'
+        type: boolean
+        required: false
+        default: false
     secrets:
       DASHBOARD_TOKEN:
         required: false
@@ -335,7 +340,7 @@ jobs:
             echo "::notice::Installed $(ls "$BIN_CACHE" | wc -l | tr -d ' ') tool binaries to /usr/local/bin"
           fi
       - name: Run pre-build commands
-        if: steps.config.outputs.pre-build-commands != ''
+        if: ${{ steps.config.outputs.pre-build-commands != '' && !inputs.skip }}
         run: |
           echo "${{ steps.config.outputs.pre-build-commands }}" | tr '|' '\n' | while IFS= read -r cmd; do
             [ -z "$cmd" ] && continue
@@ -346,6 +351,7 @@ jobs:
         id: build-timer
         run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Build
+        if: ${{ !inputs.skip }}
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -361,11 +367,11 @@ jobs:
         run: |
           bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.effective-provider.outputs.provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ matrix.level_flags || inputs.build_flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --submodule-depth "${{ steps.config.outputs.submodule-depth || '50' }}" --slice-label "${{ matrix.slice_label || '' }}"
       - name: Upload artifacts
-        if: inputs.build_mode != 'dry' && inputs.build_mode != 'test'
+        if: ${{ inputs.build_mode != 'dry' && inputs.build_mode != 'test' && !inputs.skip }}
         uses: actions/upload-artifact@v4
         with: { name: "m2-${{ inputs.level }}-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
       - name: Check performance baseline
-        if: always() && steps.build-timer.outputs.start != ''
+        if: ${{ always() && steps.build-timer.outputs.start != '' && !inputs.skip }}
         run: |
           BASELINES=$(python3 -c "import json,sys; c=json.loads(sys.argv[1]); print(c.get('OVERUNITY_PERF_BASELINES','{}'))" '${{ inputs.config_json }}' 2>/dev/null || echo '{}')
           BASELINE=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get('${{ inputs.level }}', 0))" "$BASELINES" 2>/dev/null || echo "0")

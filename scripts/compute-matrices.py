@@ -705,6 +705,26 @@ def main():
                 "non-DAG stacks. See docs/reference/pipeline-format.md for the constraint."
             )
 
+    # skip_on_resume: mark slots whose level already completed in the prior run.
+    # Slots with skip_on_resume=True are passed skip=true to build-level.yml,
+    # which exits early with result='success' so downstream slots proceed.
+    level_ids_upper = [lvl['id'].upper() for lvl in pipeline.get('levels', [])]
+    resume_upper = (args.resume_from or '').upper()
+    resume_level_index = (
+        level_ids_upper.index(resume_upper) if resume_upper in level_ids_upper else None
+    )
+    for slot in runner_dag:
+        slot_level_upper = slot['level']  # already upper from build_runner_dag
+        slot_level_index = (
+            level_ids_upper.index(slot_level_upper)
+            if slot_level_upper in level_ids_upper
+            else None
+        )
+        if resume_level_index is not None and slot_level_index is not None:
+            slot['skip_on_resume'] = slot_level_index < resume_level_index
+        else:
+            slot['skip_on_resume'] = False
+
     # Ensure all level keys exist so reactor.yml fromJSON().l1 returns null (not undefined)
     for key in ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7']:
         matrices.setdefault(key, None)

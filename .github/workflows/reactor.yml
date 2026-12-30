@@ -1249,6 +1249,7 @@ jobs:
       build_mode: ${{ inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
+      skip: ${{ fromJSON(needs.config.outputs.runner-dag)[0].skip_on_resume }}
       source_run_id: ${{ inputs.source_run_id || '' }}
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
@@ -1276,6 +1277,7 @@ jobs:
       build_mode: ${{ inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
+      skip: ${{ fromJSON(needs.config.outputs.runner-dag)[1].skip_on_resume }}
       source_run_id: ${{ inputs.source_run_id || '' }}
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
@@ -1304,6 +1306,7 @@ jobs:
       build_mode: ${{ inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
+      skip: ${{ fromJSON(needs.config.outputs.runner-dag)[2].skip_on_resume }}
       source_run_id: ${{ inputs.source_run_id || '' }}
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
@@ -1333,6 +1336,7 @@ jobs:
       build_mode: ${{ inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
+      skip: ${{ fromJSON(needs.config.outputs.runner-dag)[3].skip_on_resume }}
       source_run_id: ${{ inputs.source_run_id || '' }}
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
@@ -1363,6 +1367,7 @@ jobs:
       build_mode: ${{ inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
+      skip: ${{ fromJSON(needs.config.outputs.runner-dag)[4].skip_on_resume }}
       source_run_id: ${{ inputs.source_run_id || '' }}
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
@@ -1394,6 +1399,7 @@ jobs:
       build_mode: ${{ inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
+      skip: ${{ fromJSON(needs.config.outputs.runner-dag)[5].skip_on_resume }}
       source_run_id: ${{ inputs.source_run_id || '' }}
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
@@ -1426,6 +1432,7 @@ jobs:
       build_mode: ${{ inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
+      skip: ${{ fromJSON(needs.config.outputs.runner-dag)[6].skip_on_resume }}
       source_run_id: ${{ inputs.source_run_id || '' }}
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
@@ -1459,6 +1466,7 @@ jobs:
       build_mode: ${{ inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
+      skip: ${{ fromJSON(needs.config.outputs.runner-dag)[7].skip_on_resume }}
       source_run_id: ${{ inputs.source_run_id || '' }}
       source_repository: ${{ inputs.source_repository || '' }}
       build_flags: ${{ needs.config.outputs.build-flags }}
