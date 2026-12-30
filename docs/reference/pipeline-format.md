@@ -48,6 +48,7 @@ stack, repos build sequentially.
 | `build-cmd` | map | no | — | Per-repo custom build command. Overrides the provider's default. Runs via `bash -c` so `&&` and shell syntax work. |
 | `test-cmd` | map | no | — | Per-repo custom test command. Overrides the provider's default. Same `bash -c` execution. |
 | `artifact-install` | list | no | — | Copy L0 Maven artifacts from `~/.m2/repository` to custom target paths before the build runs. Each entry has `filter` (path under `~/.m2/repository`) and `target` (destination path). |
+| `depends-on-runners` | list | no | — | Per-stack runner DAG: list of upstream runner names (stack `name` values) this stack must wait for. Enables sub-level parallelism — a stack can start as soon as specific upstream runners complete, without waiting for the entire prior level. See [Runner DAG](#runner-dag). |
 
 ## Concurrent Level Execution
 
@@ -82,6 +83,45 @@ overunity detects the `depends-on: [L2]` for L4 at the start of each run and rou
 **When to use this:** When two levels both depend on the previous level's artifacts but not on each other's. If L4 Assembly re-runs augmentation from `~/.m2` rather than consuming L3's `target/` outputs, it qualifies.
 
 **How to verify safety:** Run the levels concurrently and check that both succeed. If L4 fails with "artifact not found" errors pointing to L3 outputs, it needs the sequential dependency.
+
+---
+
+## Runner DAG
+
+`depends-on-runners:` enables sub-level parallelism: a stack declares which specific upstream runners it needs, rather than waiting for the entire prior level.
+
+**When to use it:** When some runners in level N+1 only need a subset of level N's runners. Classic KIE example: `maven-augment-assemble` finishes in ~20m while pnpm slices take ~33m. Any downstream Maven work that only needs augment-assemble can start 13 minutes earlier.
+
+```yaml
+levels:
+  - id: L2
+    slices: 4
+    provider: pnpm
+    repos: [incubator-kie-tools]
+    extra-stacks:
+      - name: maven-augment-assemble
+        repos: [incubator-kie]
+        build-cmd:
+          incubator-kie: bash scripts/build-kie-augment-assemble.sh
+        # No depends-on-runners — starts with the full level (at L1 completion)
+
+  - id: L3
+    stacks:
+      - name: maven-tests
+        repos: [incubator-kie]
+        depends-on-runners: [maven-augment-assemble]   # starts at ~20m, not ~33m
+      - name: pnpm-tests
+        repos: [incubator-kie-tools]
+        depends-on-runners: [incubator-kie-tools-slice-b, incubator-kie-tools-slice-c]
+```
+
+**How it works:** Stacks referenced in `depends-on-runners:` and their upstream targets are extracted from the level matrix into pre-declared named runner-slot jobs in reactor.yml. Each slot starts as soon as its declared upstreams complete, using GitHub Actions `needs:` + `if: contains()` to gate on specific upstream slots. All other runners remain in the existing level matrix with unchanged behavior.
+
+**Constraints:**
+- Max 8 runners in a DAG (matches pre-declared runner-slot count in reactor.yml). To expand: add runner-slot-09 through runner-slot-16 in reactor.yml, increase `MAX_RUNNER_DAG_SLOTS` in `compute-matrices.py`, and raise the expression threshold in `test-ci-scripts.py`.
+- Runner names must match the `name:` field of a stack in an earlier level.
+- Cross-level dependencies only (a stack can't depend on runners in its own level).
+- **Extracted runners lose their original level gate.** When a stack is assigned to a runner slot, it starts at `prepare`-completion — not at its original level's gate. This means extracted runners must be self-contained or only need base L0 artifacts. Do not reference stacks that depend on prior-level build output: they will start before that output exists and fail with artifact-not-found errors at runtime. The KIE `maven-augment-assemble` use case is safe because it only needs L0 base artifacts (parent POM, BOM).
 
 ---
 

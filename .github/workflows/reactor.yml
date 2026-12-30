@@ -645,6 +645,7 @@ jobs:
       test-matrices: ${{ steps.matrices.outputs.test_matrices }}
       depends-on: ${{ steps.matrices.outputs.depends_on }}
       per-level-dep: ${{ steps.matrices.outputs.per_level_dep }}
+      runner-dag: ${{ steps.matrices.outputs.runner_dag }}
       test-timing: ${{ steps.test-timing.outputs.effective }}
       single-repo: ${{ steps.single-repo-check.outputs.single_repo || 'false' }}
     steps:
@@ -1228,6 +1229,253 @@ jobs:
       GH_PAT: ${{ secrets.GH_PAT }}
       MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
 
+  # ── Runner DAG slots ───────────────────────────────────────────
+  # Pre-declared named jobs for stacks with depends-on-runners:.
+  # Slots without an assignment (runner_dag[N] == null) are skipped.
+  # Existing level matrix jobs are unchanged for stacks without depends-on-runners:.
+
+  runner-slot-01:
+    needs: [read-config, config, prepare]
+    if: >-
+      always() && !cancelled()
+      && needs.config.result == 'success'
+      && fromJSON(needs.config.outputs.runner-dag)[0] != null
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: ${{ fromJSON(needs.config.outputs.runner-dag)[0].level }}
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[0].matrix) }}
+      timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[0].timeout }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: ${{ inputs.build_mode }}
+      build_args: ${{ inputs.build_args }}
+      resume_from: ${{ inputs.resume_from }}
+      source_run_id: ${{ inputs.source_run_id || '' }}
+      source_repository: ${{ inputs.source_repository || '' }}
+      build_flags: ${{ needs.config.outputs.build-flags }}
+      single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+
+  runner-slot-02:
+    needs: [read-config, config, prepare, runner-slot-01]
+    if: >-
+      always() && !cancelled()
+      && needs.config.result == 'success'
+      && fromJSON(needs.config.outputs.runner-dag)[1] != null
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[1].upstream_slots_str, ',0,') || needs.runner-slot-01.result == 'success')
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: ${{ fromJSON(needs.config.outputs.runner-dag)[1].level }}
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[1].matrix) }}
+      timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[1].timeout }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: ${{ inputs.build_mode }}
+      build_args: ${{ inputs.build_args }}
+      resume_from: ${{ inputs.resume_from }}
+      source_run_id: ${{ inputs.source_run_id || '' }}
+      source_repository: ${{ inputs.source_repository || '' }}
+      build_flags: ${{ needs.config.outputs.build-flags }}
+      single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+
+  runner-slot-03:
+    needs: [read-config, config, prepare, runner-slot-01, runner-slot-02]
+    if: >-
+      always() && !cancelled()
+      && needs.config.result == 'success'
+      && fromJSON(needs.config.outputs.runner-dag)[2] != null
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[2].upstream_slots_str, ',0,') || needs.runner-slot-01.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[2].upstream_slots_str, ',1,') || needs.runner-slot-02.result == 'success')
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: ${{ fromJSON(needs.config.outputs.runner-dag)[2].level }}
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[2].matrix) }}
+      timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[2].timeout }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: ${{ inputs.build_mode }}
+      build_args: ${{ inputs.build_args }}
+      resume_from: ${{ inputs.resume_from }}
+      source_run_id: ${{ inputs.source_run_id || '' }}
+      source_repository: ${{ inputs.source_repository || '' }}
+      build_flags: ${{ needs.config.outputs.build-flags }}
+      single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+
+  runner-slot-04:
+    needs: [read-config, config, prepare, runner-slot-01, runner-slot-02, runner-slot-03]
+    if: >-
+      always() && !cancelled()
+      && needs.config.result == 'success'
+      && fromJSON(needs.config.outputs.runner-dag)[3] != null
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[3].upstream_slots_str, ',0,') || needs.runner-slot-01.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[3].upstream_slots_str, ',1,') || needs.runner-slot-02.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[3].upstream_slots_str, ',2,') || needs.runner-slot-03.result == 'success')
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: ${{ fromJSON(needs.config.outputs.runner-dag)[3].level }}
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[3].matrix) }}
+      timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[3].timeout }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: ${{ inputs.build_mode }}
+      build_args: ${{ inputs.build_args }}
+      resume_from: ${{ inputs.resume_from }}
+      source_run_id: ${{ inputs.source_run_id || '' }}
+      source_repository: ${{ inputs.source_repository || '' }}
+      build_flags: ${{ needs.config.outputs.build-flags }}
+      single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+
+  runner-slot-05:
+    needs: [read-config, config, prepare, runner-slot-01, runner-slot-02, runner-slot-03, runner-slot-04]
+    if: >-
+      always() && !cancelled()
+      && needs.config.result == 'success'
+      && fromJSON(needs.config.outputs.runner-dag)[4] != null
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[4].upstream_slots_str, ',0,') || needs.runner-slot-01.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[4].upstream_slots_str, ',1,') || needs.runner-slot-02.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[4].upstream_slots_str, ',2,') || needs.runner-slot-03.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[4].upstream_slots_str, ',3,') || needs.runner-slot-04.result == 'success')
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: ${{ fromJSON(needs.config.outputs.runner-dag)[4].level }}
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[4].matrix) }}
+      timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[4].timeout }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: ${{ inputs.build_mode }}
+      build_args: ${{ inputs.build_args }}
+      resume_from: ${{ inputs.resume_from }}
+      source_run_id: ${{ inputs.source_run_id || '' }}
+      source_repository: ${{ inputs.source_repository || '' }}
+      build_flags: ${{ needs.config.outputs.build-flags }}
+      single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+
+  runner-slot-06:
+    needs: [read-config, config, prepare, runner-slot-01, runner-slot-02, runner-slot-03, runner-slot-04, runner-slot-05]
+    if: >-
+      always() && !cancelled()
+      && needs.config.result == 'success'
+      && fromJSON(needs.config.outputs.runner-dag)[5] != null
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[5].upstream_slots_str, ',0,') || needs.runner-slot-01.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[5].upstream_slots_str, ',1,') || needs.runner-slot-02.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[5].upstream_slots_str, ',2,') || needs.runner-slot-03.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[5].upstream_slots_str, ',3,') || needs.runner-slot-04.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[5].upstream_slots_str, ',4,') || needs.runner-slot-05.result == 'success')
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: ${{ fromJSON(needs.config.outputs.runner-dag)[5].level }}
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[5].matrix) }}
+      timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[5].timeout }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: ${{ inputs.build_mode }}
+      build_args: ${{ inputs.build_args }}
+      resume_from: ${{ inputs.resume_from }}
+      source_run_id: ${{ inputs.source_run_id || '' }}
+      source_repository: ${{ inputs.source_repository || '' }}
+      build_flags: ${{ needs.config.outputs.build-flags }}
+      single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+
+  runner-slot-07:
+    needs: [read-config, config, prepare, runner-slot-01, runner-slot-02, runner-slot-03, runner-slot-04, runner-slot-05, runner-slot-06]
+    if: >-
+      always() && !cancelled()
+      && needs.config.result == 'success'
+      && fromJSON(needs.config.outputs.runner-dag)[6] != null
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[6].upstream_slots_str, ',0,') || needs.runner-slot-01.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[6].upstream_slots_str, ',1,') || needs.runner-slot-02.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[6].upstream_slots_str, ',2,') || needs.runner-slot-03.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[6].upstream_slots_str, ',3,') || needs.runner-slot-04.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[6].upstream_slots_str, ',4,') || needs.runner-slot-05.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[6].upstream_slots_str, ',5,') || needs.runner-slot-06.result == 'success')
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: ${{ fromJSON(needs.config.outputs.runner-dag)[6].level }}
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[6].matrix) }}
+      timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[6].timeout }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: ${{ inputs.build_mode }}
+      build_args: ${{ inputs.build_args }}
+      resume_from: ${{ inputs.resume_from }}
+      source_run_id: ${{ inputs.source_run_id || '' }}
+      source_repository: ${{ inputs.source_repository || '' }}
+      build_flags: ${{ needs.config.outputs.build-flags }}
+      single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+
+  runner-slot-08:
+    needs: [read-config, config, prepare, runner-slot-01, runner-slot-02, runner-slot-03, runner-slot-04, runner-slot-05, runner-slot-06, runner-slot-07]
+    if: >-
+      always() && !cancelled()
+      && needs.config.result == 'success'
+      && fromJSON(needs.config.outputs.runner-dag)[7] != null
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[7].upstream_slots_str, ',0,') || needs.runner-slot-01.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[7].upstream_slots_str, ',1,') || needs.runner-slot-02.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[7].upstream_slots_str, ',2,') || needs.runner-slot-03.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[7].upstream_slots_str, ',3,') || needs.runner-slot-04.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[7].upstream_slots_str, ',4,') || needs.runner-slot-05.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[7].upstream_slots_str, ',5,') || needs.runner-slot-06.result == 'success')
+      && (!contains(fromJSON(needs.config.outputs.runner-dag)[7].upstream_slots_str, ',6,') || needs.runner-slot-07.result == 'success')
+    uses: mdproctor/overunity/.github/workflows/build-level.yml@main
+    with:
+      level: ${{ fromJSON(needs.config.outputs.runner-dag)[7].level }}
+      matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[7].matrix) }}
+      timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[7].timeout }}
+      config_json: ${{ toJSON(needs.read-config.outputs) }}
+      build_mode: ${{ inputs.build_mode }}
+      build_args: ${{ inputs.build_args }}
+      resume_from: ${{ inputs.resume_from }}
+      source_run_id: ${{ inputs.source_run_id || '' }}
+      source_repository: ${{ inputs.source_repository || '' }}
+      build_flags: ${{ needs.config.outputs.build-flags }}
+      single_repo: ${{ needs.config.outputs.single-repo }}
+      runs_on: ${{ needs.read-config.outputs.runs-on }}
+      self_hosted: ${{ needs.read-config.outputs.self-hosted }}
+    secrets:
+      DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+
+  # Slots 09-16 reserved for future expansion. To add more slots:
+  # 1. Add runner-slot-09 ... runner-slot-16 jobs following the pattern above
+  # 2. Increase MAX_RUNNER_DAG_SLOTS in compute-matrices.py from 8 to the new count
+  # 3. Update the expression threshold in test-ci-scripts.py accordingly
+  # Each additional slot adds ~16 ${{ }} expressions.
+
   # ── Parallel test jobs ─────────────────────────────────────────
   # Each test-levelN depends ONLY on its compile level (needs: [levelN]).
   # This structurally prevents the race condition: GitHub Actions will not
@@ -1398,7 +1646,7 @@ jobs:
   # Finalize — dashboard + pointer advance
   finalize:
     name: "Finalize"
-    needs: [read-config, config, prepare, level1, level2, level3, level4, level5, level6, level7, test-level1, test-level2, test-level3, test-level4, test-level5, test-level6]
+    needs: [read-config, config, prepare, level1, level2, level3, level4, level5, level6, level7, test-level1, test-level2, test-level3, test-level4, test-level5, test-level6, runner-slot-01, runner-slot-02, runner-slot-03, runner-slot-04, runner-slot-05, runner-slot-06, runner-slot-07, runner-slot-08]
     if: always()
     runs-on: ubuntu-latest
     env:
@@ -1434,6 +1682,14 @@ jobs:
       T4_RESULT: ${{ needs.test-level4.result }}
       T5_RESULT: ${{ needs.test-level5.result }}
       T6_RESULT: ${{ needs.test-level6.result }}
+      R01_RESULT: ${{ needs.runner-slot-01.result }}
+      R02_RESULT: ${{ needs.runner-slot-02.result }}
+      R03_RESULT: ${{ needs.runner-slot-03.result }}
+      R04_RESULT: ${{ needs.runner-slot-04.result }}
+      R05_RESULT: ${{ needs.runner-slot-05.result }}
+      R06_RESULT: ${{ needs.runner-slot-06.result }}
+      R07_RESULT: ${{ needs.runner-slot-07.result }}
+      R08_RESULT: ${{ needs.runner-slot-08.result }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -1469,7 +1725,7 @@ jobs:
         run: |
           BUILD_OK=true
           CANCELLED=false
-          for result in "$PREPARE_RESULT" "$L1_RESULT" "$L2_RESULT" "$L3_RESULT" "$L4_RESULT" "$L5_RESULT" "$L6_RESULT" "$L7_RESULT"; do
+          for result in "$PREPARE_RESULT" "$L1_RESULT" "$L2_RESULT" "$L3_RESULT" "$L4_RESULT" "$L5_RESULT" "$L6_RESULT" "$L7_RESULT" "$R01_RESULT" "$R02_RESULT" "$R03_RESULT" "$R04_RESULT" "$R05_RESULT" "$R06_RESULT" "$R07_RESULT" "$R08_RESULT"; do
             if [ "$result" = "failure" ]; then
               BUILD_OK=false
               break
@@ -1478,7 +1734,7 @@ jobs:
               CANCELLED=true
               BUILD_OK=false
             fi
-            # skipped levels (single-repo mode or fewer levels) are not failures
+            # skipped levels and skipped runner slots are not failures
           done
           TEST_OK=true
           for result in "$T1_RESULT" "$T2_RESULT" "$T3_RESULT" "$T4_RESULT" "$T5_RESULT" "$T6_RESULT"; do

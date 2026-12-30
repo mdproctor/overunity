@@ -287,6 +287,107 @@ def build_matrix(level, repo_name=''):
     return {'include': includes}
 
 
+def build_runner_dag(pipeline, matrices, timeouts):
+    """Build runner DAG from depends-on-runners: declarations in pipeline stacks.
+
+    Returns a topologically-sorted list of slot assignments. Only runners
+    involved in depends-on-runners: relationships are assigned slots; all
+    others remain in the existing level matrix.
+
+    Returns empty list when no depends-on-runners: declarations exist.
+    """
+    # Build mapping: runner name -> (level_key, matrix entry, timeout)
+    name_to_info = {}
+    for level_key, matrix in matrices.items():
+        for entry in matrix.get('include', []):
+            name = entry.get('name')
+            if name:
+                name_to_info[name] = {
+                    'level': level_key.upper(),
+                    'timeout': timeouts.get(level_key, 60),
+                    'entry': entry,
+                }
+
+    # Collect depends-on-runners declarations from all stacks and extra-stacks
+    dag_deps = {}  # runner_name -> [upstream_runner_names]
+    for level in pipeline.get('levels', []):
+        for stacks_key in ('stacks', 'extra-stacks'):
+            for stack in level.get(stacks_key, []):
+                if not isinstance(stack, dict):
+                    continue
+                deps = stack.get('depends-on-runners', [])
+                if deps:
+                    name = stack.get('name')
+                    if name:
+                        dag_deps[name] = deps
+
+    if not dag_deps:
+        return []
+
+    # Collect all runner names in the DAG (declared + their upstream references)
+    all_dag_names = set(dag_deps.keys())
+    MAX_RUNNER_DAG_SLOTS = 8  # must match reactor.yml pre-declared runner-slot-NN count
+    for deps in dag_deps.values():
+        all_dag_names.update(deps)
+    # Keep only names that actually exist as matrix entries
+    all_dag_names = {n for n in all_dag_names if n in name_to_info}
+
+    if not all_dag_names:
+        return []
+
+    # upstream_map: name -> set of upstream names (within the DAG)
+    upstream_map = {n: set(dag_deps.get(n, [])) & all_dag_names for n in all_dag_names}
+
+    # Topological sort via Kahn's algorithm (BFS) for cycle detection + determinism
+    rev_edges = {n: set() for n in all_dag_names}  # upstream -> set of downstreams
+    in_degree = {n: 0 for n in all_dag_names}
+    for name, ups in upstream_map.items():
+        in_degree[name] = len(ups)
+        for u in ups:
+            rev_edges[u].add(name)
+
+    queue = sorted(n for n, d in in_degree.items() if d == 0)
+    sorted_names = []
+    while queue:
+        n = queue.pop(0)
+        sorted_names.append(n)
+        for downstream in sorted(rev_edges[n]):
+            in_degree[downstream] -= 1
+            if in_degree[downstream] == 0:
+                queue.append(downstream)
+                queue.sort()
+
+    if len(sorted_names) != len(all_dag_names):
+        raise ValueError('Cycle detected in runner DAG depends-on-runners: declarations')
+
+    if len(sorted_names) > MAX_RUNNER_DAG_SLOTS:
+        raise ValueError(
+            f'Runner DAG has {len(sorted_names)} runners but reactor.yml only pre-declares '
+            f'{MAX_RUNNER_DAG_SLOTS} runner-slot jobs. Add more slots and increase '
+            f'MAX_RUNNER_DAG_SLOTS to support larger DAGs.'
+        )
+
+    slot_index = {name: i for i, name in enumerate(sorted_names)}
+
+    result = []
+    for name in sorted_names:
+        info = name_to_info[name]
+        upstream_indices = sorted(slot_index[u] for u in upstream_map.get(name, set()))
+        # Sentinel-comma format: ',0,2,' allows contains(',0,') checks in GitHub Actions if:
+        upstream_slots_str = ',' + ','.join(str(i) for i in upstream_indices) + ',' if upstream_indices else ''
+        result.append({
+            'slot': slot_index[name],
+            'name': name,
+            'level': info['level'],
+            'timeout': info['timeout'],
+            'matrix': {'include': [info['entry']]},
+            'upstream_slots': upstream_indices,
+            'upstream_slots_str': upstream_slots_str,
+        })
+
+    return result
+
+
 def build_resume_levels(pipeline):
     """Extract valid resume_from values from pipeline."""
     return [level['id'] for level in pipeline.get('levels', [])
@@ -579,12 +680,28 @@ def main():
         else:
             per_level_dep[key] = level_keys[i - 1]  # default: previous level
 
+    # Build runner DAG for stacks with depends-on-runners: (must run before pruning matrices)
+    runner_dag = build_runner_dag(pipeline, matrices, timeouts)
+
+    # Prune DAG-assigned runners from level matrices — they run as named slots in reactor.yml
+    if runner_dag:
+        dag_names = {slot['name'] for slot in runner_dag}
+        for key in list(matrices.keys()):
+            matrix = matrices[key]
+            if 'include' in matrix:
+                pruned = [e for e in matrix['include'] if e.get('name') not in dag_names]
+                if pruned:
+                    matrix['include'] = pruned
+                else:
+                    del matrices[key]  # all entries extracted; level matrix becomes empty
+
     outputs = {
         'matrices': json.dumps(matrices),
         'timeouts': json.dumps(timeouts),
         'test_matrices': json.dumps(test_matrices),
         'depends_on': json.dumps(depends_on_map),
         'per_level_dep': json.dumps(per_level_dep),
+        'runner_dag': json.dumps(runner_dag),
     }
 
     if args.preview:
