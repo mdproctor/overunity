@@ -170,6 +170,28 @@ def estimate_build_time(module_dir):
     return 3.0 if has_quarkus_test else 1.0
 
 
+def has_test_sources(module_dir):
+    """Return True if a module has runnable tests.
+
+    Maven modules: check for src/test/ directory (Java convention).
+    pnpm/npm packages: check for a 'test' script in package.json.
+    Checking src/test/ for pnpm packages detects only Maven-hybrid packages
+    (embedded Maven builds) — not the TypeScript tests that live under
+    __tests__/, tests/, or *.test.ts files. The correct signal for pnpm is
+    the presence of a 'test' script in package.json.
+    """
+    pkg_json = os.path.join(module_dir, 'package.json')
+    if os.path.isfile(pkg_json):
+        try:
+            import json as _json
+            with open(pkg_json) as f:
+                pkg = _json.load(f)
+            return 'test' in pkg.get('scripts', {})
+        except Exception:
+            pass
+    return os.path.isdir(os.path.join(module_dir, 'src', 'test'))
+
+
 def assign_test_modules(modules, n_slices, repo_dir):
     """Flat bin-pack by estimated test time for test-only levels.
 
@@ -177,11 +199,11 @@ def assign_test_modules(modules, n_slices, repo_dir):
     Module tests are independent — no -am, no connected components, no base.
     Pure load-balancing by estimated test time.
 
-    Only includes modules that have test sources (src/test/ exists).
+    Only includes modules that have runnable tests.
     Modules without tests are skipped — there is nothing to run.
     """
     test_modules = [m for m in modules
-                    if os.path.isdir(os.path.join(repo_dir, m, 'src', 'test'))]
+                    if has_test_sources(os.path.join(repo_dir, m))]
 
     times = [(m, estimate_build_time(os.path.join(repo_dir, m))) for m in test_modules]
     times.sort(key=lambda x: x[1], reverse=True)

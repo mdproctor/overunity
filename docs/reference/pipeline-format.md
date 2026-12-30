@@ -48,7 +48,8 @@ stack, repos build sequentially.
 | `build-cmd` | map | no | — | Per-repo custom build command. Overrides the provider's default. Runs via `bash -c` so `&&` and shell syntax work. |
 | `test-cmd` | map | no | — | Per-repo custom test command. Overrides the provider's default. Same `bash -c` execution. |
 | `artifact-install` | list | no | — | Copy L0 Maven artifacts from `~/.m2/repository` to custom target paths before the build runs. Each entry has `filter` (path under `~/.m2/repository`) and `target` (destination path). |
-| `depends-on-runners` | list | no | — | Per-stack runner DAG: list of upstream runner names (stack `name` values) this stack must wait for. Enables sub-level parallelism — a stack can start as soon as specific upstream runners complete, without waiting for the entire prior level. See [Runner DAG](#runner-dag). |
+| `depends-on-runners` | list | no | — | Runner DAG dependency. At the **stack level**: list of upstream runner names this stack waits for. At the **level level** (on a sliced level): applied to all generated slice entries — each slice becomes a runner-slot depending on the listed upstream runners. Mode: test levels may be fully pruned into runner-slots this way. See [Runner DAG](#runner-dag). |
+| `mode` | string | no | — | `test` marks a level as test-only. Its matrix entries get `test_only: true` (calls `provider_test_cmd` instead of `provider_build_cmd`, skips artifact collection). When `build_mode=compile`, `mode: test` levels are excluded from the DAG entirely — they only run in `full` or `test` builds. The fully-pruned constraint is relaxed for `mode: test` levels: all stacks may depend on upstream runners. |
 
 ## Concurrent Level Execution
 
@@ -122,7 +123,7 @@ levels:
 - Runner names must match the `name:` field of a stack in an earlier level.
 - Cross-level dependencies only (a stack can't depend on runners in its own level).
 - **Extracted runners lose their original level gate.** When a stack is assigned to a runner slot, it starts at `prepare`-completion — not at its original level's gate. This means extracted runners must be self-contained or only need base L0 artifacts. Do not reference stacks that depend on prior-level build output: they will start before that output exists and fail with artifact-not-found errors at runtime. The KIE `maven-augment-assemble` use case is safe because it only needs L0 base artifacts (parent POM, BOM).
-- **Every level must retain at least one non-DAG stack.** A level where all stacks are referenced in `depends-on-runners:` lists is fully pruned: its matrix is deleted, downstream levels gate on `needs.levelN.result == 'success'` which is never set, and the entire build chain stalls silently. `compute-matrices.py` raises a `ValueError` at build time when this condition is detected. Restructure the pipeline so DAG stacks share a level with real non-DAG stacks.
+- **Every level must retain at least one non-DAG stack** — unless `mode: test`. A level where all stacks are referenced in `depends-on-runners:` lists is fully pruned: its matrix is deleted, downstream levels gate on `needs.levelN.result == 'success'` which is never set, and the entire build chain stalls silently. `compute-matrices.py` raises a `ValueError` at build time when this condition is detected. Exception: `mode: test` levels may be fully pruned — test failures don't gate downstream levels (the pipeline reports results but continues), so the level's matrix being skipped is safe. The finalize job waits for all runner-slots directly.
 
 ---
 

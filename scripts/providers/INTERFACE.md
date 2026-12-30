@@ -52,6 +52,7 @@ argument breaks the override mechanism for its consumers.
 | `provider_discover_modules` | `repo_dir` | Module dirs (stdout, one per line) | List module directories from the repo's root build file |
 | `provider_module_graph` | `repo_dir group_id` | `dir\tdep1,dep2` lines (stdout) | Intra-project dependency graph using directory names |
 | `provider_generate_slice_file` | `artifact_id name modules_file repo_dir group_id` | Build file content (stdout) | Generate an aggregator build file for a test slice |
+| `provider_test_slice_flags` | `modules` | Flag string | Flags to select a subset of modules for test-only execution. Differs from `provider_slice_flags`: for compile levels `-am` is needed to include ancestors; for test levels all JARs are pre-installed so `-am` is omitted to avoid re-running ancestor tests. If not implemented, `provider_slice_flags` is used as fallback. |
 | `provider_verify_artifacts` | `repo cache_path artifact_group` | `VERIFIED\|MISSING\|CORRUPT name` lines | Verify prior-level artifacts. Exit 0=ok, 1=corrupt, 2=missing |
 | `provider_rerun_failed_tests_cmd` | `repo build_file failed_tests_file` | Command string | Build a command to rerun only the tests listed in `failed_tests_file` (one test identifier per line). Precision requirements: Maven uses Surefire `Class#method` format, npm regex-escapes test names for `--testNamePattern`, Gradle uses per-test `--tests` flags, Rust uses `--exact`, dotnet uses `FullyQualifiedName=` exact match. |
 
@@ -115,6 +116,7 @@ Providers can read these env vars set by the orchestration layer:
 - `OVERUNITY_ARTIFACT_GROUP` — artifact group path (e.g. `io/myorg`)
 - `OVERUNITY_BASE_MODULES` — space-separated base module directories
 - `OVERUNITY_CACHE_PATH` — resolved cache path
+- `OVERUNITY_BUILD_MODE` — `compile` for build levels, `test` for test-only levels (`mode: test`). Never `full` — that is a pipeline-level concept controlling which levels run, not what individual build scripts do. Build scripts inside compile levels always see `compile` regardless of the pipeline's `build_mode` input.
 
 ## Direct Invocation
 

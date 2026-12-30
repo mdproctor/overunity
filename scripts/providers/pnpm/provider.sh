@@ -15,6 +15,9 @@ provider_check_base_cached() { return 0; }
 provider_test_cmd() {
   # pnpm workspace test: slice flags (--filter per package) are appended by
   # build-level.sh. pnpm 8+ accepts global flags (--filter, --workspace-concurrency)
-  # either before or after the subcommand, so this form works.
-  echo "pnpm run test"
+  # either before or after the subcommand.
+  # --if-present: skip packages that have no 'test' script rather than failing.
+  # Without this, pnpm exits non-zero for any package missing the script,
+  # causing the entire slice to fail even though other packages ran fine.
+  echo "pnpm run --if-present test"
 }

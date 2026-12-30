@@ -1026,22 +1026,14 @@ jobs:
             exit 0
           fi
           pip install --user pyyaml 2>&1 | grep -v "already satisfied" || true
-          python3 -c "
-          import yaml, sys
-          with open('$PIPELINE') as f:
-              p = yaml.safe_load(f)
-          sliced = [lv['id'] for lv in p.get('levels', []) if lv.get('slices')]
-          print('\n'.join(sliced))
-          " > /tmp/sliced-levels.txt
-          while IFS= read -r level_id; do
-            [ -z "$level_id" ] && continue
-            echo "::notice::Generating slice plan for $level_id"
-            python3 .overunity/scripts/generate-slices.py \
-              --level "$level_id" \
-              --pipeline "$PIPELINE" \
-              --output build \
-              --config overunity.yaml
-          done < /tmp/sliced-levels.txt
+          # Process ALL sliced levels in one pass — writing a single slice-assignments.json.
+          # Previously called per-level with --level, which caused each invocation to
+          # overwrite the JSON: only the last level survived. All levels must be in one file
+          # so each build-level.sh job can look up its own level by ID.
+          python3 .overunity/scripts/generate-slices.py \
+            --pipeline "$PIPELINE" \
+            --output build \
+            --config overunity.yaml
 
       - name: Install base modules
         id: base-install
