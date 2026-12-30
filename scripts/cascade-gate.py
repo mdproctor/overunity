@@ -42,7 +42,12 @@ def get_cascade_graph(pipeline_path, repo, org):
 
 
 def get_parents(pipeline_path, repo):
-    """Get parent repos from the full cascade graph."""
+    """Get parent repos from the full cascade graph.
+
+    Excludes same-level parents — those are SCC cycle members that
+    can't gate on each other (deadlock). Only earlier-level parents
+    create real ordering constraints.
+    """
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     graph_script = os.path.join(scripts_dir, 'compute-cascade-graph.py')
     result = subprocess.run(
@@ -53,7 +58,17 @@ def get_parents(pipeline_path, repo):
         return []
     graph = json.loads(result.stdout)
     entry = graph.get(repo, {})
-    return entry.get('parents', [])
+    my_level = entry.get('level', '')
+    all_parents = entry.get('parents', [])
+    filtered = []
+    for p in all_parents:
+        p_entry = graph.get(p, {})
+        p_level = p_entry.get('level', '')
+        if p_level and p_level == my_level:
+            print(f'::notice::Skipping same-level parent {p} (both at {my_level}, SCC cycle)')
+        else:
+            filtered.append(p)
+    return filtered
 
 
 def check_parent_status(parent_repo, cascade_started_at, gh_token):
