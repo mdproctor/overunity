@@ -398,22 +398,26 @@ jobs:
           ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
           PROJECT_KEY="${{ needs.read-config.outputs.project-key }}"
           RESTORED=false
-          # 1. Snapshot: all casehub JARs from last full pipeline
-          SNAPSHOT_RUN=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status completed --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion != "cancelled")] | .[0].databaseId' 2>/dev/null || echo "")
-          if [ -n "$SNAPSHOT_RUN" ]; then
-            gh run download "$SNAPSHOT_RUN" --repo "$CACHE_SOURCE" --name "${PROJECT_KEY}-snapshot" --dir "$ARTIFACT_PATH" 2>/dev/null && {
-              echo "::notice::Restored snapshot JARs from $CACHE_SOURCE (run $SNAPSHOT_RUN)"
+          TMPDIR=$(mktemp -d)
+          # gh run download can't overwrite existing files — download to temp then merge.
+          LATEST_RUN=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status completed --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion != "cancelled")] | .[0].databaseId' 2>/dev/null || echo "")
+          if [ -n "$LATEST_RUN" ]; then
+            # 1. Snapshot: all casehub JARs from last full pipeline
+            gh run download "$LATEST_RUN" --repo "$CACHE_SOURCE" --name "${PROJECT_KEY}-snapshot" --dir "$TMPDIR/snapshot" 2>&1 && {
+              echo "::notice::Restored snapshot JARs from $CACHE_SOURCE (run $LATEST_RUN)"
+              mkdir -p "$ARTIFACT_PATH"
+              cp -a "$TMPDIR/snapshot/." "$ARTIFACT_PATH/"
               RESTORED=true
-            } || echo "::notice::No ${PROJECT_KEY}-snapshot in run $SNAPSHOT_RUN"
-          fi
-          # 2. BOM: parent POM from HEAD (overwrites pipeline's parent POM)
-          BOM_RUN=$(gh run list --repo "$CACHE_SOURCE" --workflow overunity-ci.yml --status completed --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion != "cancelled")] | .[0].databaseId' 2>/dev/null || echo "")
-          if [ -n "$BOM_RUN" ]; then
-            gh run download "$BOM_RUN" --repo "$CACHE_SOURCE" --name "${PROJECT_KEY}-bom" --dir "$ARTIFACT_PATH" 2>/dev/null && {
-              echo "::notice::Restored BOM from $CACHE_SOURCE (run $BOM_RUN)"
+            } || echo "::notice::No ${PROJECT_KEY}-snapshot in run $LATEST_RUN"
+            # 2. BOM: parent POM from HEAD (overwrites pipeline's stale parent POM)
+            gh run download "$LATEST_RUN" --repo "$CACHE_SOURCE" --name "${PROJECT_KEY}-bom" --dir "$TMPDIR/bom" 2>&1 && {
+              echo "::notice::Restored BOM from $CACHE_SOURCE (run $LATEST_RUN)"
+              mkdir -p "$ARTIFACT_PATH"
+              cp -a "$TMPDIR/bom/." "$ARTIFACT_PATH/"
               RESTORED=true
-            } || echo "::notice::No ${PROJECT_KEY}-bom in run $BOM_RUN"
+            } || echo "::notice::No ${PROJECT_KEY}-bom in run $LATEST_RUN"
           fi
+          rm -rf "$TMPDIR"
           if [ "$RESTORED" = false ]; then
             echo "::notice::No snapshot or BOM found in $CACHE_SOURCE"
           fi
