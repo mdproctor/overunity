@@ -1319,7 +1319,7 @@ jobs:
       matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[0].matrix) }}
       timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[0].timeout }}
       config_json: ${{ toJSON(needs.read-config.outputs) }}
-      build_mode: ${{ inputs.build_mode }}
+      build_mode: ${{ fromJSON(needs.config.outputs.runner-dag)[0].test_only && 'test' || inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
       skip: ${{ fromJSON(needs.config.outputs.runner-dag)[0].skip_on_resume }}
@@ -1347,7 +1347,7 @@ jobs:
       matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[1].matrix) }}
       timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[1].timeout }}
       config_json: ${{ toJSON(needs.read-config.outputs) }}
-      build_mode: ${{ inputs.build_mode }}
+      build_mode: ${{ fromJSON(needs.config.outputs.runner-dag)[1].test_only && 'test' || inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
       skip: ${{ fromJSON(needs.config.outputs.runner-dag)[1].skip_on_resume }}
@@ -1376,7 +1376,7 @@ jobs:
       matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[2].matrix) }}
       timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[2].timeout }}
       config_json: ${{ toJSON(needs.read-config.outputs) }}
-      build_mode: ${{ inputs.build_mode }}
+      build_mode: ${{ fromJSON(needs.config.outputs.runner-dag)[2].test_only && 'test' || inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
       skip: ${{ fromJSON(needs.config.outputs.runner-dag)[2].skip_on_resume }}
@@ -1406,7 +1406,7 @@ jobs:
       matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[3].matrix) }}
       timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[3].timeout }}
       config_json: ${{ toJSON(needs.read-config.outputs) }}
-      build_mode: ${{ inputs.build_mode }}
+      build_mode: ${{ fromJSON(needs.config.outputs.runner-dag)[3].test_only && 'test' || inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
       skip: ${{ fromJSON(needs.config.outputs.runner-dag)[3].skip_on_resume }}
@@ -1437,7 +1437,7 @@ jobs:
       matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[4].matrix) }}
       timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[4].timeout }}
       config_json: ${{ toJSON(needs.read-config.outputs) }}
-      build_mode: ${{ inputs.build_mode }}
+      build_mode: ${{ fromJSON(needs.config.outputs.runner-dag)[4].test_only && 'test' || inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
       skip: ${{ fromJSON(needs.config.outputs.runner-dag)[4].skip_on_resume }}
@@ -1469,7 +1469,7 @@ jobs:
       matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[5].matrix) }}
       timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[5].timeout }}
       config_json: ${{ toJSON(needs.read-config.outputs) }}
-      build_mode: ${{ inputs.build_mode }}
+      build_mode: ${{ fromJSON(needs.config.outputs.runner-dag)[5].test_only && 'test' || inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
       skip: ${{ fromJSON(needs.config.outputs.runner-dag)[5].skip_on_resume }}
@@ -1502,7 +1502,7 @@ jobs:
       matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[6].matrix) }}
       timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[6].timeout }}
       config_json: ${{ toJSON(needs.read-config.outputs) }}
-      build_mode: ${{ inputs.build_mode }}
+      build_mode: ${{ fromJSON(needs.config.outputs.runner-dag)[6].test_only && 'test' || inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
       skip: ${{ fromJSON(needs.config.outputs.runner-dag)[6].skip_on_resume }}
@@ -1536,7 +1536,7 @@ jobs:
       matrix_json: ${{ toJSON(fromJSON(needs.config.outputs.runner-dag)[7].matrix) }}
       timeout: ${{ fromJSON(needs.config.outputs.runner-dag)[7].timeout }}
       config_json: ${{ toJSON(needs.read-config.outputs) }}
-      build_mode: ${{ inputs.build_mode }}
+      build_mode: ${{ fromJSON(needs.config.outputs.runner-dag)[7].test_only && 'test' || inputs.build_mode }}
       build_args: ${{ inputs.build_args }}
       resume_from: ${{ inputs.resume_from }}
       skip: ${{ fromJSON(needs.config.outputs.runner-dag)[7].skip_on_resume }}

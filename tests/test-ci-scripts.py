@@ -9270,6 +9270,39 @@ def _():
             f"skip_on_resume must be bool (not {type(slot['skip_on_resume']).__name__}) for '{slot['name']}'"
 
 
+@test('runner-dag: test_only propagated to slot level when matrix entry has test_only=true')
+def _():
+    import tempfile, yaml as _yaml
+    pipeline = {
+        'levels': [
+            {'id': 'L1', 'stacks': [
+                {'name': 'base', 'repos': ['repo-a']},
+                {'name': 'augment', 'repos': ['repo-b']},
+            ]},
+            {'id': 'L2', 'mode': 'test', 'stacks': [
+                {'name': 'tests', 'repos': ['repo-c'], 'depends-on-runners': ['augment']},
+                {'name': 'other', 'repos': ['repo-d']},
+            ]},
+        ]
+    }
+    with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False) as f:
+        _yaml.dump(pipeline, f)
+        path = f.name
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', path, '--build-mode', 'full'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    tests_slot = next((s for s in dag if s['name'] == 'tests'), None)
+    assert tests_slot is not None, f'tests slot missing from DAG: {dag}'
+    assert tests_slot.get('test_only') is True, \
+        f"test_only must be True on test-mode slot, got: {tests_slot.get('test_only')}"
+    augment_slot = next((s for s in dag if s['name'] == 'augment'), None)
+    assert augment_slot is not None, f'augment slot missing from DAG: {dag}'
+    assert 'test_only' not in augment_slot, \
+        f"non-test slot must not have test_only, got: {augment_slot}"
+
+
 @test('runner-dag: sample-pipeline.yaml (no DAG) still emits runner_dag=[] regression')
 def _():
     result = subprocess.run(

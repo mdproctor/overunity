@@ -399,7 +399,7 @@ def build_runner_dag(pipeline, matrices, timeouts):
         upstream_indices = sorted(slot_index[u] for u in upstream_map.get(name, set()))
         # Sentinel-comma format: ',0,2,' allows contains(',0,') checks in GitHub Actions if:
         upstream_slots_str = ',' + ','.join(str(i) for i in upstream_indices) + ',' if upstream_indices else ''
-        result.append({
+        slot_entry = {
             'slot': slot_index[name],
             'name': name,
             'level': info['level'],
@@ -407,7 +407,10 @@ def build_runner_dag(pipeline, matrices, timeouts):
             'matrix': {'include': [info['entry']]},
             'upstream_slots': upstream_indices,
             'upstream_slots_str': upstream_slots_str,
-        })
+        }
+        if info['entry'].get('test_only'):
+            slot_entry['test_only'] = True
+        result.append(slot_entry)
 
     return result
 
