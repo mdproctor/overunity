@@ -8183,6 +8183,76 @@ def _():
         assert parsed == ai, f'wrong artifact_install: {parsed}'
 
 
+@test('build_matrix: non-sliced plain stacks inherit level artifact-install')
+def _():
+    ai = [{'filter': 'org/kie', 'target': 'dist/m2'}]
+    level = {'id': 'L1', 'stacks': [['repoA', 'repoB'], ['repoC']], 'artifact-install': ai}
+    matrix = _build_matrix_for(level)
+    for entry in matrix['include']:
+        assert 'artifact_install' in entry, f'missing artifact_install in {entry}'
+        parsed = json.loads(entry['artifact_install'])
+        assert parsed == ai, f'wrong artifact_install: {parsed}'
+
+
+@test('build_matrix: non-sliced plain stack with no artifact-install has no artifact_install key')
+def _():
+    level = {'id': 'L1', 'stacks': [['repoA']]}
+    matrix = _build_matrix_for(level)
+    for entry in matrix['include']:
+        assert 'artifact_install' not in entry, f'unexpected artifact_install in {entry}'
+
+
+@test('build_matrix: object-stack without artifact-install inherits level config')
+def _():
+    level_ai = [{'filter': 'org/kie', 'target': 'dist/m2'}]
+    stack = {'repos': ['repoA', 'repoB'], 'name': 'kie-stack'}
+    level = {'id': 'L1', 'stacks': [stack], 'artifact-install': level_ai}
+    matrix = _build_matrix_for(level)
+    assert len(matrix['include']) == 1, f'expected 1 entry: {matrix}'
+    entry = matrix['include'][0]
+    assert 'artifact_install' in entry, f'missing artifact_install in {entry}'
+    parsed = json.loads(entry['artifact_install'])
+    assert parsed == level_ai, f'expected level config, got: {parsed}'
+
+
+@test('build_matrix: object-stack artifact-install overrides level config')
+def _():
+    level_ai = [{'filter': 'org/kie', 'target': 'dist/m2'}]
+    stack_ai = [{'filter': 'org/drools', 'target': 'custom/path'}]
+    stack = {'repos': ['repoA'], 'name': 'drools-stack', 'artifact-install': stack_ai}
+    level = {'id': 'L1', 'stacks': [stack], 'artifact-install': level_ai}
+    matrix = _build_matrix_for(level)
+    entry = matrix['include'][0]
+    parsed = json.loads(entry['artifact_install'])
+    assert parsed == stack_ai, f'expected stack override, got: {parsed}'
+
+
+@test('build_matrix: extra-stack artifact-install is propagated independently')
+def _():
+    level_ai = [{'filter': 'org/kie', 'target': 'dist/m2'}]
+    extra_ai = [{'filter': 'org/drools', 'target': 'extra/path'}]
+    level = {
+        'id': 'L1',
+        'repos': ['main-repo'],
+        'slices': 2,
+        'stacks': [],
+        'artifact-install': level_ai,
+        'extra-stacks': [
+            {'repos': ['extra-repo'], 'name': 'extra', 'artifact-install': extra_ai}
+        ],
+    }
+    matrix = _build_matrix_for(level)
+    includes = matrix['include']
+    sliced = [e for e in includes if 'slice_label' in e]
+    for e in sliced:
+        assert json.loads(e['artifact_install']) == level_ai, \
+            f'sliced entry should use level ai: {e}'
+    extra_entries = [e for e in includes if e.get('name') == 'extra']
+    assert len(extra_entries) == 1, f'expected 1 extra entry: {includes}'
+    parsed = json.loads(extra_entries[0]['artifact_install'])
+    assert parsed == extra_ai, f'extra-stack should use its own ai, got: {parsed}'
+
+
 @test('build_matrix: non-sliced level unchanged (no slice_label)')
 def _():
     pipeline = {'levels': [
