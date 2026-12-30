@@ -896,26 +896,33 @@ YAML
             else
                 pl_yaml="${pl_yaml}    stacks:"$'\n'
                 pl_yaml="${pl_yaml}      - [$(printf '%s' "$target_repos" | tr '\n' ' ' | sed 's/ $//' | tr ' ' ',')]"$'\n'
-                # If non-maven level follows a maven level, hint at artifact-install
-                if [[ "$global_prov" == "maven" || "$global_prov" == "gradle" ]]; then
-                    pl_yaml="${pl_yaml}    # artifact-install: Configure if this level needs Maven artifacts from L1"$'\n'
-                    pl_yaml="${pl_yaml}    # artifact-install:"$'\n'
-                    pl_yaml="${pl_yaml}    #   - filter: \"$(get_val artifact_group | tr '/' '.')\""$'\n'
-                    pl_yaml="${pl_yaml}    #     target: \"my-pnpm-repo/path/to/local-m2\""$'\n'
+                # Cross-provider: prompt for artifact-install configuration
+                local ai_group; ai_group="$(get_val artifact_group)"
+                if [[ -n "$ai_group" ]] && \
+                   [[ "$global_prov" == "maven" || "$global_prov" == "gradle" ]] && \
+                   [[ "$level_provider" == "pnpm" || "$level_provider" == "npm" ]]; then
+                    warn "Cross-provider dependency detected: ${global_prov} L1 → ${level_provider} L2"
+                    local ai_answer
+                    printf '  Does your %s workspace wrap Maven artifacts from %s? (y/n): ' "$level_provider" "$ai_group"
+                    read -r ai_answer
+                    if [[ "$(echo "$ai_answer" | tr '[:upper:]' '[:lower:]')" == "y" ]]; then
+                        local ai_target
+                        printf '  Target path relative to workspace root (e.g. packages/my-pkg/dist/1st-party-m2/repository): '
+                        read -r ai_target
+                        pl_yaml="${pl_yaml}    artifact-install:"$'\n'
+                        pl_yaml="${pl_yaml}      - filter: \"${ai_group}\""$'\n'
+                        pl_yaml="${pl_yaml}        target: \"${ai_target}\""$'\n'
+                    else
+                        pl_yaml="${pl_yaml}    # artifact-install: Configure if this level needs Maven artifacts from L0"$'\n'
+                        pl_yaml="${pl_yaml}    # artifact-install:"$'\n'
+                        pl_yaml="${pl_yaml}    #   - filter: \"${ai_group}\""$'\n'
+                        pl_yaml="${pl_yaml}    #     target: \"my-pnpm-repo/path/to/local-m2\""$'\n'
+                    fi
                 fi
             fi
             printf '%s\n' "$pl_yaml" > "$pipeline_file"
             ok "Wrote docs/pipeline.yaml"
             out="${out}Wrote docs/pipeline.yaml\n"
-            # Warn about artifact-install when cross-provider dependency detected
-            if [[ -n "$level_provider" && "$level_provider" != "$global_prov" ]] && \
-               [[ "$global_prov" == "maven" || "$global_prov" == "gradle" ]] && \
-               [[ "$level_provider" == "pnpm" || "$level_provider" == "npm" ]]; then
-                warn "Cross-provider dependency detected: ${global_prov} L1 → ${level_provider} L2"
-                inf "  If the ${level_provider} workspace wraps Maven artifacts, uncomment artifact-install"
-                inf "  in docs/pipeline.yaml and set the filter and target path."
-                inf "  See: docs/reference/providers.md#build-flags-for-large-maven-projects"
-            fi
         fi
 
         # Commit and push
