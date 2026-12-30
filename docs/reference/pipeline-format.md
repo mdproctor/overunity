@@ -122,6 +122,7 @@ levels:
 - Runner names must match the `name:` field of a stack in an earlier level.
 - Cross-level dependencies only (a stack can't depend on runners in its own level).
 - **Extracted runners lose their original level gate.** When a stack is assigned to a runner slot, it starts at `prepare`-completion — not at its original level's gate. This means extracted runners must be self-contained or only need base L0 artifacts. Do not reference stacks that depend on prior-level build output: they will start before that output exists and fail with artifact-not-found errors at runtime. The KIE `maven-augment-assemble` use case is safe because it only needs L0 base artifacts (parent POM, BOM).
+- **Every level must retain at least one non-DAG stack.** A level where all stacks are referenced in `depends-on-runners:` lists is fully pruned: its matrix is deleted, downstream levels gate on `needs.levelN.result == 'success'` which is never set, and the entire build chain stalls silently. `compute-matrices.py` raises a `ValueError` at build time when this condition is detected. Restructure the pipeline so DAG stacks share a level with real non-DAG stacks.
 
 ---
 

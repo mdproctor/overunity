@@ -20,6 +20,7 @@ import yaml
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPT_DIR)
 PIPELINE_PATH = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-pipeline.yaml')
+RUNNER_DAG_PIPELINE_PATH = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-runner-dag.yaml')
 WORKFLOW_PATH = os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')
 INIT_SCRIPT = os.path.join(REPO_ROOT, 'scripts', 'init-dashboard.py')
 COMPUTE_MATRICES = os.path.join(REPO_ROOT, 'scripts', 'compute-matrices.py')
@@ -8855,6 +8856,94 @@ def _():
     r = _run_consistency_with_config([{'id': 'L1', 'stacks': [['my-repo']]}], cfg)
     assert 'submodule' not in r.stdout.lower() or 'init' not in r.stdout.lower(), \
         f'unexpected submodule init warning: {r.stdout}'
+
+
+# ── runner-dag: fully-pruned guard tests ──────────────────────────
+
+@test('runner-dag: fully-pruned level raises ValueError at compute time')
+def _():
+    import tempfile, yaml as _yaml
+    pipeline = {
+        'levels': [
+            {'id': 'L1', 'stacks': [
+                {'name': 'augment', 'repos': ['repo-b']},
+            ]},
+            {'id': 'L2', 'stacks': [
+                {'name': 'tests', 'repos': ['repo-c'], 'depends-on-runners': ['augment']},
+                {'name': 'other', 'repos': ['repo-d']},
+            ]},
+        ]
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        _yaml.dump(pipeline, f)
+        tmp_path = f.name
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', tmp_path],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0, 'expected non-zero exit for fully-pruned level'
+    assert 'L1' in result.stderr or 'L1' in result.stdout, \
+        f'expected level name L1 in error output, got: {result.stderr}'
+
+
+@test('runner-dag: fully-pruned ValueError names level in uppercase')
+def _():
+    import tempfile, yaml as _yaml
+    pipeline = {
+        'levels': [
+            {'id': 'l1', 'stacks': [
+                {'name': 'augment', 'repos': ['repo-b']},
+            ]},
+            {'id': 'L2', 'stacks': [
+                {'name': 'tests', 'repos': ['repo-c'], 'depends-on-runners': ['augment']},
+                {'name': 'other', 'repos': ['repo-d']},
+            ]},
+        ]
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        _yaml.dump(pipeline, f)
+        tmp_path = f.name
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', tmp_path],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0, 'expected non-zero exit'
+    combined = result.stderr + result.stdout
+    assert 'L1' in combined, f'expected uppercase L1 in output; got: {combined}'
+
+
+@test('runner-dag: partial pruning does not raise ValueError')
+def _():
+    import tempfile, yaml as _yaml
+    # L1: augment (extracted) + base (remains) — partial pruning, not full
+    # L2: tests (extracted) + other (remains) — partial pruning, not full
+    pipeline = {
+        'levels': [
+            {'id': 'L1', 'stacks': [
+                {'name': 'base', 'repos': ['repo-a']},
+                {'name': 'augment', 'repos': ['repo-b']},
+            ]},
+            {'id': 'L2', 'stacks': [
+                {'name': 'tests', 'repos': ['repo-c'], 'depends-on-runners': ['augment']},
+                {'name': 'other', 'repos': ['repo-d']},
+            ]},
+        ]
+    }
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        _yaml.dump(pipeline, f)
+        tmp_path = f.name
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', tmp_path],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, \
+        f'partial pruning must not raise; exit {result.returncode}: {result.stderr}'
+
+
+@test('runner-dag: guard does not fire when runner_dag is empty')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', PIPELINE_PATH],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, \
+        f'guard must not fire on no-DAG pipeline; exit {result.returncode}: {result.stderr}'
 
 
 if failures:

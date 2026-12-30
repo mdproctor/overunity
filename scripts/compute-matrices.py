@@ -684,6 +684,7 @@ def main():
     runner_dag = build_runner_dag(pipeline, matrices, timeouts)
 
     # Prune DAG-assigned runners from level matrices — they run as named slots in reactor.yml
+    matrices_before_prune = set(matrices.keys())  # capture before pruning
     if runner_dag:
         dag_names = {slot['name'] for slot in runner_dag}
         for key in list(matrices.keys()):
@@ -694,6 +695,15 @@ def main():
                     matrix['include'] = pruned
                 else:
                     del matrices[key]  # all entries extracted; level matrix becomes empty
+
+        fully_pruned = [key for key in matrices_before_prune if key not in matrices]
+        if fully_pruned:
+            raise ValueError(
+                f"Level(s) {', '.join(k.upper() for k in fully_pruned)} fully pruned into "
+                "runner slots. Each level must have at least one non-DAG stack alongside DAG "
+                "stacks — restructure the pipeline so DAG stacks share a level with real "
+                "non-DAG stacks. See docs/reference/pipeline-format.md for the constraint."
+            )
 
     # Ensure all level keys exist so reactor.yml fromJSON().l1 returns null (not undefined)
     for key in ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7']:
