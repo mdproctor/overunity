@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 440" font-family="system-ui, sans-serif">
+  <!-- Background -->
+  <rect width="820" height="440" fill="#0f172a"/>
+
+  <!-- Title -->
+  <text x="410" y="28" text-anchor="middle" fill="#94a3b8" font-size="13" font-weight="600" letter-spacing="0.5">Runner DAG — Before vs After</text>
+
+  <!-- === BEFORE (left panel) === -->
+  <text x="195" y="58" text-anchor="middle" fill="#f87171" font-size="12" font-weight="700">BEFORE: whole-level barrier</text>
+
+  <!-- Timeline axis -->
+  <line x1="30" y1="380" x2="380" y2="380" stroke="#334155" stroke-width="1"/>
+  <text x="30" y="400" fill="#64748b" font-size="10">0m</text>
+  <text x="120" y="400" fill="#64748b" font-size="10">10m</text>
+  <text x="210" y="400" fill="#64748b" font-size="10">20m</text>
+  <text x="300" y="400" fill="#64748b" font-size="10">30m</text>
+  <text x="370" y="400" fill="#64748b" font-size="10">40m</text>
+
+  <!-- L1 -->
+  <rect x="30" y="80" width="80" height="30" rx="4" fill="#1e3a5f" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="70" y="100" text-anchor="middle" fill="#93c5fd" font-size="11" font-weight="600">L1 compile</text>
+
+  <!-- L2 barrier label -->
+  <text x="30" y="140" fill="#94a3b8" font-size="10">L2 (all parallel)</text>
+
+  <!-- L2 augment-assemble: 10m→30m (200px wide) -->
+  <rect x="110" y="150" width="180" height="26" rx="4" fill="#1e3a5f" stroke="#6366f1" stroke-width="1.5"/>
+  <text x="200" y="167" text-anchor="middle" fill="#a5b4fc" font-size="10">maven-augment-assemble</text>
+
+  <!-- L2 pnpm slices a-d: 10m→43m (270px wide, capped at 370) -->
+  <rect x="110" y="182" width="260" height="26" rx="4" fill="#1e3a5f" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="240" y="199" text-anchor="middle" fill="#c4b5fd" font-size="10">pnpm slices a-d</text>
+
+  <!-- Barrier wall at 43m (column 370) -->
+  <line x1="370" y1="140" x2="370" y2="225" stroke="#f87171" stroke-width="2" stroke-dasharray="4,3"/>
+  <text x="372" y="135" fill="#f87171" font-size="9">barrier</text>
+
+  <!-- L3 label -->
+  <text x="30" y="240" fill="#94a3b8" font-size="10">L3 (blocked until all L2 done)</text>
+
+  <!-- L3 runners: start at 43m = col 370 -->
+  <rect x="370" y="248" width="0" height="26" rx="4" fill="#134e4a" stroke="#10b981" stroke-width="1.5"/>
+  <text x="395" y="265" fill="#86efac" font-size="10">[can't start]</text>
+
+  <!-- Annotation -->
+  <text x="195" y="310" text-anchor="middle" fill="#f87171" font-size="11">maven-tests waits 33m even though</text>
+  <text x="195" y="326" text-anchor="middle" fill="#f87171" font-size="11">it only needs augment-assemble (20m)</text>
+
+  <!-- === AFTER (right panel) === -->
+  <text x="615" y="58" text-anchor="middle" fill="#4ade80" font-size="12" font-weight="700">AFTER: runner DAG</text>
+
+  <!-- Timeline axis -->
+  <line x1="440" y1="380" x2="790" y2="380" stroke="#334155" stroke-width="1"/>
+  <text x="440" y="400" fill="#64748b" font-size="10">0m</text>
+  <text x="530" y="400" fill="#64748b" font-size="10">10m</text>
+  <text x="620" y="400" fill="#64748b" font-size="10">20m</text>
+  <text x="710" y="400" fill="#64748b" font-size="10">30m</text>
+  <text x="782" y="400" fill="#64748b" font-size="10">40m</text>
+
+  <!-- L1 -->
+  <rect x="440" y="80" width="80" height="30" rx="4" fill="#1e3a5f" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="480" y="100" text-anchor="middle" fill="#93c5fd" font-size="11" font-weight="600">L1 compile</text>
+
+  <!-- L2 label -->
+  <text x="440" y="140" fill="#94a3b8" font-size="10">L2 (parallel, same as before)</text>
+
+  <!-- L2 augment-assemble: 10m→30m -->
+  <rect x="520" y="150" width="180" height="26" rx="4" fill="#1e3a5f" stroke="#6366f1" stroke-width="1.5"/>
+  <text x="610" y="167" text-anchor="middle" fill="#a5b4fc" font-size="10">maven-augment-assemble (slot 0)</text>
+
+  <!-- L2 pnpm slices a,d (non-DAG, in level matrix) -->
+  <rect x="520" y="182" width="140" height="26" rx="4" fill="#1e3a5f" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="590" y="199" text-anchor="middle" fill="#c4b5fd" font-size="10">pnpm slices a,d (level matrix)</text>
+
+  <!-- L2 pnpm slices b,c (DAG slots) -->
+  <rect x="520" y="214" width="260" height="26" rx="4" fill="#1e3a5f" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="650" y="231" text-anchor="middle" fill="#c4b5fd" font-size="10">pnpm slices b,c (slots 1,2)</text>
+
+  <!-- Arrow: augment done → maven-tests start -->
+  <line x1="700" y1="163" x2="700" y2="248" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="3,2"/>
+  <polygon points="696,245 700,255 704,245" fill="#4ade80"/>
+
+  <!-- maven-tests: starts at 20m (col 700) -->
+  <rect x="700" y="258" width="90" height="26" rx="4" fill="#134e4a" stroke="#10b981" stroke-width="1.5"/>
+  <text x="745" y="275" text-anchor="middle" fill="#86efac" font-size="10">maven-tests (slot 3)</text>
+
+  <!-- Arrow: pnpm slices b,c done → pnpm-tests -->
+  <line x1="780" y1="227" x2="780" y2="295" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="3,2"/>
+  <polygon points="776,292 780,302 784,292" fill="#4ade80"/>
+
+  <!-- pnpm-tests: starts at 33m (col 780) -->
+  <rect x="720" y="302" width="70" height="26" rx="4" fill="#134e4a" stroke="#10b981" stroke-width="1.5"/>
+  <text x="755" y="319" text-anchor="middle" fill="#86efac" font-size="10">pnpm-tests</text>
+
+  <!-- 13m saved annotation -->
+  <line x1="620" y1="258" x2="700" y2="258" stroke="#facc15" stroke-width="1.5"/>
+  <line x1="620" y1="254" x2="620" y2="262" stroke="#facc15" stroke-width="1.5"/>
+  <line x1="700" y1="254" x2="700" y2="262" stroke="#facc15" stroke-width="1.5"/>
+  <text x="660" y="250" text-anchor="middle" fill="#facc15" font-size="10" font-weight="700">13m saved</text>
+
+  <!-- Annotation -->
+  <text x="615" y="345" text-anchor="middle" fill="#4ade80" font-size="11">maven-tests starts at 20m</text>
+  <text x="615" y="361" text-anchor="middle" fill="#4ade80" font-size="11">while pnpm slices still running</text>
+
+  <!-- Divider -->
+  <line x1="410" y1="40" x2="410" y2="420" stroke="#1e293b" stroke-width="2"/>
+</svg>
