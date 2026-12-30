@@ -170,15 +170,19 @@ def estimate_build_time(module_dir):
     return 3.0 if has_quarkus_test else 1.0
 
 
-def assign_modules(modules, dependents, deps_of, n_slices, repo_dir):
+def assign_modules(modules, dependents, deps_of, n_slices, repo_dir, pins=None):
     """Assign modules to base + N slices with balanced distribution.
 
     Strategy:
     1. Base = modules depended on by many others (threshold: >2 direct
        dependents within the repo). These are foundational — platform-api,
        testing, config-core, etc. Also includes their transitive deps.
-    2. After removing base, find connected components in the remaining graph.
-    3. Bin-pack components into N slices by total estimated time.
+    2. Pinned modules (from slice-pins: in pipeline.yaml) are pre-assigned
+       to their designated slice before auto-balancing runs.
+    3. After removing base and pinned modules, find connected components in
+       the remaining graph.
+    4. Bin-pack components into N slices by total estimated time, starting
+       from the already-accumulated time of pinned modules per slice.
 
     Why connected components: modules in the same component depend on each
     other, so they MUST be in the same slice (slices run on separate runners
@@ -189,6 +193,8 @@ def assign_modules(modules, dependents, deps_of, n_slices, repo_dir):
     base + more components, higher = larger base + fewer but bigger components.
     With platform's tree, >2 gives a reasonable split.
     """
+    module_set = set(modules)
+    pins = {m: label for m, label in (pins or {}).items() if m in module_set}
     base = set()
     for mod in modules:
         if len(dependents.get(mod, set())) > 2:
@@ -229,20 +235,44 @@ def assign_modules(modules, dependents, deps_of, n_slices, repo_dir):
     if not remaining:
         return base, [[] for _ in range(n_slices)], [0.0] * n_slices
 
+    # Warn about pins that landed in base (dependents make them un-sliceable)
+    for mod in list(pins):
+        if mod in base:
+            print(f'    ⚠ slice-pin {mod}→{pins[mod]}: module is in base (has dependents), ignoring',
+                  file=sys.stderr)
+            del pins[mod]
+
+    # Pre-assign pinned modules to their designated slices
+    slices = [[] for _ in range(n_slices)]
+    slice_times = [0.0] * n_slices
+    pinned_set = set()
+    for mod, label in pins.items():
+        if label not in SLICE_LABELS[:n_slices]:
+            print(f'    ⚠ slice-pin {mod}→{label}: label out of range for {n_slices} slices, skipping',
+                  file=sys.stderr)
+            continue
+        idx = SLICE_LABELS.index(label)
+        slices[idx].append(mod)
+        slice_times[idx] += estimate_build_time(os.path.join(repo_dir, mod))
+        pinned_set.add(mod)
+
+    # Build connected components from free (unpinned) remaining modules
+    free = [m for m in remaining if m not in pinned_set]
+
     adj = defaultdict(set)
-    for mod in remaining:
+    for mod in free:
         for dep in deps_of.get(mod, set()):
-            if dep in remaining and dep != mod:
+            if dep in free and dep != mod:
                 adj[mod].add(dep)
                 adj[dep].add(mod)
         for child in dependents.get(mod, set()):
-            if child in remaining and child != mod:
+            if child in free and child != mod:
                 adj[mod].add(child)
                 adj[child].add(mod)
 
     visited = set()
     components = []
-    for mod in remaining:
+    for mod in free:
         if mod in visited:
             continue
         component = []
@@ -263,9 +293,6 @@ def assign_modules(modules, dependents, deps_of, n_slices, repo_dir):
         total = sum(estimate_build_time(os.path.join(repo_dir, m)) for m in comp)
         comp_times.append((comp, total))
     comp_times.sort(key=lambda x: x[1], reverse=True)
-
-    slices = [[] for _ in range(n_slices)]
-    slice_times = [0.0] * n_slices
 
     for comp, time in comp_times:
         lightest = min(range(n_slices), key=lambda i: slice_times[i])
@@ -320,8 +347,9 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
 
     dependents, deps_of = build_dependency_graph(repo_dir, modules, group_id, provider=level_provider)
 
+    pins = level.get('slice-pins', {})
     base_modules, slices, slice_times = assign_modules(
-        modules, dependents, deps_of, n_slices, repo_dir)
+        modules, dependents, deps_of, n_slices, repo_dir, pins=pins)
 
     result = {
         'level': level_id,
@@ -336,8 +364,9 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
     mean_time = total_slice_time / n_slices if n_slices > 0 else 0
     base_time = sum(estimate_build_time(os.path.join(repo_dir, m)) for m in base_modules)
 
+    pins_str = f', {len(pins)} pinned' if pins else ''
     print(f'\n  {level_id} ({repo_name}): {len(modules)} modules → '
-          f'base({len(base_modules)}, est {base_time:.0f} min) + {n_slices} slices')
+          f'base({len(base_modules)}, est {base_time:.0f} min) + {n_slices} slices{pins_str}')
 
     for i, slice_mods in enumerate(slices):
         label = SLICE_LABELS[i]
