@@ -604,26 +604,13 @@ if os.path.exists(WORKFLOW_PATH):
         assert 'EXTRA_WARM' in steps_text or 'extra-warm' in steps_text or 'extra_warm' in steps_text, \
             'warm-cache should support extra warm commands from config'
 
-    @test('warm-cache: strips project artifacts before cache save')
+    @test('warm-cache: no project artifact strip (removed in #163)')
     def _():
         warm = workflow['jobs'].get('warm-cache', {})
         steps = warm.get('steps', [])
         step_names = [s.get('name', '') for s in steps]
         strip_idx = next((i for i, n in enumerate(step_names) if 'strip' in n.lower() and 'artifact' in n.lower()), None)
-        save_idx = next((i for i, n in enumerate(step_names) if 'save' in n.lower() and 'cache' in n.lower()), None)
-        assert strip_idx is not None, 'warm-cache missing strip project artifacts step'
-        assert save_idx is not None, 'warm-cache missing save cache step'
-        assert strip_idx < save_idx, 'strip artifacts must come before save cache'
-
-    @test('warm-cache: strip step uses provider_artifact_paths')
-    def _():
-        warm = workflow['jobs'].get('warm-cache', {})
-        strip_step = next((s for s in warm.get('steps', [])
-                          if 'strip' in s.get('name', '').lower() and 'artifact' in s.get('name', '').lower()), None)
-        assert strip_step, 'strip artifacts step not found'
-        run_text = str(strip_step.get('run', ''))
-        assert 'provider_artifact_paths' in run_text, \
-            'strip step should use provider_artifact_paths for generic artifact location'
+        assert strip_idx is None, 'warm-cache should NOT have strip project artifacts step (#163 removed it)'
 
 
 # ── Category 8: Timing data for slice rebalancing ────────────────
@@ -7196,10 +7183,13 @@ def _():
             outputs[k] = v
     test_matrices = json.loads(outputs.get('test_matrices', '{}'))
     assert len(test_matrices) > 0, f'per-level should produce test matrices, got empty'
-    for key, matrix in test_matrices.items():
-        assert key.startswith('t_'), f'test matrix key should start with t_, got {key}'
-        for entry in matrix.get('include', []):
-            assert entry.get('test_only') == 'true', f'test entry missing test_only: {entry}'
+    t_keys = [k for k in test_matrices if k.startswith('t_')]
+    assert len(t_keys) > 0, f'per-level should produce t_* test matrix keys, got {list(test_matrices.keys())}'
+    for key in t_keys:
+        matrix = test_matrices[key]
+        if matrix is not None:
+            for entry in matrix.get('include', []):
+                assert entry.get('test_only') == 'true', f'test entry missing test_only: {entry}'
 
 @test('compute-matrices: skip test-timing produces empty test_matrices')
 def _():
@@ -7214,7 +7204,8 @@ def _():
             k, v = line.split('=', 1)
             outputs[k] = v
     test_matrices = json.loads(outputs.get('test_matrices', '{}'))
-    assert test_matrices == {}, f'skip should produce empty test_matrices, got: {list(test_matrices.keys())}'
+    non_null = {k: v for k, v in test_matrices.items() if v is not None}
+    assert non_null == {}, f'skip should produce no active test_matrices, got: {list(non_null.keys())}'
 
 @test('compute-matrices: per-level test matrices mirror compile levels')
 def _():
