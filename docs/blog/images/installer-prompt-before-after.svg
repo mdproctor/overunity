@@ -1,0 +1,63 @@
+<svg viewBox="0 0 720 280" xmlns="http://www.w3.org/2000/svg" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">
+  <defs>
+    <marker id="arr2" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#555"/>
+    </marker>
+  </defs>
+
+  <rect width="720" height="280" fill="#fafafa" rx="6"/>
+  <text x="360" y="22" text-anchor="middle" font-size="13" font-weight="600" fill="#222">setup.sh: cross-provider detection — before / after</text>
+
+  <!-- BEFORE column -->
+  <text x="170" y="46" text-anchor="middle" font-size="11" font-weight="600" fill="#888">BEFORE</text>
+  <rect x="20" y="55" width="300" height="145" rx="4" fill="#fdf2f2" stroke="#c0392b" stroke-width="1.5"/>
+
+  <text x="40" y="77" font-size="10" fill="#444">cross-provider detected</text>
+  <line x1="40" y1="83" x2="300" y2="83" stroke="#ddd" stroke-width="1"/>
+
+  <rect x="35" y="90" width="270" height="30" rx="3" fill="#fff8f8" stroke="#e8b4b4" stroke-width="1"/>
+  <text x="45" y="107" font-size="9" fill="#c0392b">warn "Cross-provider dependency detected"</text>
+
+  <rect x="35" y="126" width="270" height="40" rx="3" fill="#fff8f8" stroke="#e8b4b4" stroke-width="1"/>
+  <text x="45" y="142" font-size="9" fill="#888">pl_yaml += "# artifact-install:"</text>
+  <text x="45" y="156" font-size="9" fill="#888">pl_yaml += "#   - filter: org.kie"  ← bug: dots</text>
+
+  <text x="170" y="208" text-anchor="middle" font-size="10" fill="#c0392b">user ignores the comment</text>
+  <text x="170" y="222" text-anchor="middle" font-size="10" fill="#c0392b">or misses the warning entirely</text>
+
+  <!-- Arrow between -->
+  <line x1="340" y1="140" x2="380" y2="140" stroke="#555" stroke-width="2" marker-end="url(#arr2)"/>
+
+  <!-- AFTER column -->
+  <text x="550" y="46" text-anchor="middle" font-size="11" font-weight="600" fill="#27ae60">AFTER</text>
+  <rect x="400" y="55" width="300" height="145" rx="4" fill="#f0faf0" stroke="#27ae60" stroke-width="1.5"/>
+
+  <text x="420" y="77" font-size="10" fill="#444">cross-provider detected + artifact_group set</text>
+  <line x1="420" y1="83" x2="680" y2="83" stroke="#ddd" stroke-width="1"/>
+
+  <rect x="415" y="90" width="270" height="22" rx="3" fill="#eafaea" stroke="#a9dfbf" stroke-width="1"/>
+  <text x="425" y="105" font-size="9" fill="#1e8449">warn "Cross-provider: maven L1 → pnpm L2"</text>
+
+  <rect x="415" y="117" width="270" height="22" rx="3" fill="#eafaea" stroke="#a9dfbf" stroke-width="1"/>
+  <text x="425" y="132" font-size="9" fill="#1e8449">prompt: "wrap Maven artifacts from org/kie? y/n"</text>
+
+  <!-- y branch -->
+  <rect x="415" y="145" width="120" height="30" rx="3" fill="#d5f5e3" stroke="#27ae60" stroke-width="1"/>
+  <text x="420" y="157" font-size="9" fill="#1e8449">y → ask target path</text>
+  <text x="420" y="169" font-size="9" fill="#1e8449">   → filled block</text>
+
+  <!-- n branch -->
+  <rect x="545" y="145" width="135" height="30" rx="3" fill="#eafaea" stroke="#a9dfbf" stroke-width="1"/>
+  <text x="550" y="157" font-size="9" fill="#888">n → slim comment stub</text>
+  <text x="550" y="169" font-size="9" fill="#888">   (filter: org/kie ✓)</text>
+
+  <text x="550" y="208" text-anchor="middle" font-size="10" fill="#239b56">user makes an active decision</text>
+  <text x="550" y="222" text-anchor="middle" font-size="10" fill="#239b56">config is correct from day one</text>
+
+  <!-- Bottom labels -->
+  <rect x="20" y="235" width="300" height="30" rx="3" fill="#fdf2f2" stroke="#e8b4b4" stroke-width="1"/>
+  <text x="170" y="255" text-anchor="middle" font-size="10" fill="#c0392b">passive + filter bug (org.kie not org/kie)</text>
+
+  <rect x="400" y="235" width="300" height="30" rx="3" fill="#f0faf0" stroke="#27ae60" stroke-width="1"/>
+  <text x="550" y="255" text-anchor="middle" font-size="10" fill="#1e8449">interactive + correct filter (org/kie)</text>
+</svg>
