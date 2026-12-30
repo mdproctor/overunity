@@ -844,7 +844,8 @@ jobs:
               --pipeline /tmp/topology.yaml \
               --repo "$REPO_NAME" \
               --org "$ORG_NAME" \
-              --cascade-started-at "${{ github.event.client_payload.cascade_started_at }}"
+              --cascade-started-at "${{ github.event.client_payload.cascade_started_at }}" \
+              --source-repo "${{ github.event.client_payload.source_repository }}"
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::No topology found — gate open by default"
@@ -2106,12 +2107,17 @@ jobs:
             echo "::notice::No cascade targets"
             exit 0
           fi
-          # Propagate cascade_id from incoming dispatch, or start a new wave
+          # Propagate cascade_id from incoming dispatch, or start a new wave.
+          # cascade_started_at uses the workflow run's createdAt — not "now" — so
+          # downstream gates see the root's start time, not the dispatch time.
           CASCADE_ID="${{ github.event.client_payload.cascade_id }}"
           CASCADE_STARTED="${{ github.event.client_payload.cascade_started_at }}"
           if [ -z "$CASCADE_ID" ]; then
             CASCADE_ID="$RUN_ID"
-            CASCADE_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            CASCADE_STARTED="${{ github.event.repository_dispatch.created_at || github.event.workflow_run.created_at }}"
+            if [ -z "$CASCADE_STARTED" ]; then
+              CASCADE_STARTED=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json createdAt --jq '.createdAt' 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)
+            fi
           fi
           SOURCE_SHA="${{ github.sha }}"
           for target in $(echo "$TARGETS" | python3 -c "import json,sys; [print(r) for r in json.load(sys.stdin)]"); do

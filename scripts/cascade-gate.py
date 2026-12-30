@@ -95,6 +95,7 @@ def main():
     parser.add_argument('--repo', required=True, help='Current repo name (directory name in topology)')
     parser.add_argument('--org', required=True, help='GitHub org')
     parser.add_argument('--cascade-started-at', required=True, help='ISO timestamp of cascade root trigger')
+    parser.add_argument('--source-repo', default='', help='Repo that dispatched this cascade (skip checking it)')
     args = parser.parse_args()
 
     cascade_started = datetime.fromisoformat(args.cascade_started_at.replace('Z', '+00:00'))
@@ -107,6 +108,13 @@ def main():
         sys.exit(0)
 
     parent_repos = [f'{args.org}/{p}' for p in parents]
+    # The repo that dispatched us has already succeeded — skip checking it
+    if args.source_repo and args.source_repo in parent_repos:
+        print(f'::notice::Skipping source repo {args.source_repo} (it dispatched us)')
+        parent_repos = [p for p in parent_repos if p != args.source_repo]
+    if not parent_repos:
+        print('::notice::All parents satisfied (source repo was the only parent)')
+        sys.exit(0)
     print(f'Checking {len(parent_repos)} parent(s): {", ".join(parent_repos)}')
 
     all_ready = True
