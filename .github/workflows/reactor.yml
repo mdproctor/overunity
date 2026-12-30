@@ -1027,7 +1027,7 @@ jobs:
 
   level1:
     needs: [read-config, config, prepare]
-    if: always() && !cancelled() && (inputs.resume_from == '' || inputs.resume_from == 'L1')
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l1 != null && (inputs.resume_from == '' || inputs.resume_from == 'L1')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L1

@@ -695,6 +695,11 @@ def main():
                 else:
                     del matrices[key]  # all entries extracted; level matrix becomes empty
 
+    # Ensure all level keys exist so reactor.yml fromJSON().l1 returns null (not undefined)
+    for key in ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7']:
+        matrices.setdefault(key, None)
+        test_matrices.setdefault(key, None)
+
     outputs = {
         'matrices': json.dumps(matrices),
         'timeouts': json.dumps(timeouts),
