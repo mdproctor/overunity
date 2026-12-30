@@ -164,6 +164,9 @@ def build_matrix(level, repo_name=''):
         artifact_install = level.get('artifact-install', [])
         build_cmd_overrides_map = level.get('build-cmd', {})
         test_cmd_overrides_map = level.get('test-cmd', {})
+        # Level-level depends-on-runners: propagated to each slice entry so
+        # build_runner_dag can extract them as runner-slots with the right upstream.
+        level_dag_deps = level.get('depends-on-runners', [])
         includes = []
         for label in labels:
             entry = {
@@ -185,6 +188,8 @@ def build_matrix(level, repo_name=''):
                     {slice_repo: test_cmd_overrides_map[slice_repo]})
             if level_provider:
                 entry['level_provider'] = level_provider
+            if level_dag_deps:
+                entry['depends_on_runners'] = level_dag_deps
             includes.append(entry)
         test_level = level.get('mode', '') == 'test'
         if test_level:
@@ -316,7 +321,10 @@ def build_runner_dag(pipeline, matrices, timeouts):
                     'entry': entry,
                 }
 
-    # Collect depends-on-runners declarations from all stacks and extra-stacks
+    # Collect depends-on-runners declarations from two sources:
+    # 1. Pipeline stacks/extra-stacks (original mechanism)
+    # 2. Matrix entries that carry depends_on_runners from level-level propagation
+    #    (sliced levels with depends-on-runners: at the level, not per-stack)
     dag_deps = {}  # runner_name -> [upstream_runner_names]
     for level in pipeline.get('levels', []):
         for stacks_key in ('stacks', 'extra-stacks'):
@@ -328,6 +336,14 @@ def build_runner_dag(pipeline, matrices, timeouts):
                     name = stack.get('name')
                     if name:
                         dag_deps[name] = deps
+
+    for level_key, matrix in matrices.items():
+        for entry in matrix.get('include', []):
+            deps = entry.get('depends_on_runners', [])
+            if deps:
+                name = entry.get('name')
+                if name and name not in dag_deps:
+                    dag_deps[name] = deps
 
     if not dag_deps:
         return []
@@ -606,6 +622,14 @@ def main():
     for level in pipeline.get('levels', []):
         level_id = level['id']
         key = level_id.lower()
+
+        # mode: test levels are absent from the DAG when build_mode=compile.
+        # They only appear in full or test runs. This makes compile-only fast
+        # and separates the compile/test DAG edges cleanly.
+        if level.get('mode') == 'test' and args.build_mode == 'compile':
+            matrices[key] = None
+            timeouts[key] = level.get('timeout', 60)
+            continue
 
         if level.get('slices') and level_id != 'L0':
             matrices[key] = build_matrix(level, repo_name=args.repo_name)
