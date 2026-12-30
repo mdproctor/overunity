@@ -50,6 +50,22 @@ for pkg_dir in pkg_dirs:
 
 workspace_names = set(name_to_rel)
 
+# Build name → version map so we can detect workspace deps declared as bare
+# version numbers (e.g. "0.0.0") instead of "workspace:*". This is common in
+# monorepos where all packages share the same version — the version string is
+# a valid proxy for a workspace dep when it matches the target's actual version.
+name_to_version = {}
+for pkg_dir in pkg_dirs:
+    try:
+        with open(os.path.join(pkg_dir, 'package.json')) as f:
+            pkg = json.load(f)
+        name = pkg.get('name', '')
+        version = pkg.get('version', '')
+        if name and version:
+            name_to_version[name] = version
+    except Exception:
+        pass
+
 for pkg_dir in pkg_dirs:
     try:
         with open(os.path.join(pkg_dir, 'package.json')) as f:
@@ -63,11 +79,17 @@ for pkg_dir in pkg_dirs:
         for name, ver in all_deps.items():
             if name not in workspace_names:
                 continue
-            # pnpm uses "workspace:" protocol; yarn/npm workspaces use "*" or version.
-            # Check workspace protocol first (most reliable), then fall back to "*"
-            # which yarn workspaces use for local packages.
+            # Three forms of workspace dep:
+            # 1. "workspace:*" / "workspace:^1.0.0" — pnpm explicit protocol
+            # 2. "*" — yarn workspaces shorthand
+            # 3. Bare version matching the target's version (e.g. "0.0.0") —
+            #    common in monorepos where all packages share the same version.
+            #    Without this check, same-version deps are silently missed and
+            #    the dependency graph is too sparse to detect base modules.
             is_ws_dep = isinstance(ver, str) and (
-                ver.startswith('workspace:') or ver == '*'
+                ver.startswith('workspace:') or
+                ver == '*' or
+                (name in name_to_version and ver == name_to_version[name])
             )
             if is_ws_dep:
                 ws_deps.append(name_to_rel[name])
