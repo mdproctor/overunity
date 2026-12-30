@@ -277,6 +277,19 @@ jobs:
           path: build/
           run-id: ${{ inputs.source_run_id || github.run_id }}
           github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+      - name: Compute effective build flags
+        id: effective-flags
+        run: |
+          PROVIDER="${{ steps.effective-provider.outputs.provider }}"
+          LEVEL_FLAGS="${{ matrix.level_flags }}"
+          GLOBAL_FLAGS="${{ inputs.build_flags }}"
+          if [ -n "$LEVEL_FLAGS" ]; then
+            echo "flags=$LEVEL_FLAGS" >> "$GITHUB_OUTPUT"
+          elif [ "$PROVIDER" = "maven" ] || [ "$PROVIDER" = "gradle" ]; then
+            echo "flags=$GLOBAL_FLAGS" >> "$GITHUB_OUTPUT"
+          else
+            echo "flags=" >> "$GITHUB_OUTPUT"
+          fi
       - name: Write artifact-install config
         if: inputs.build_mode != 'dry'
         env:
@@ -365,7 +378,7 @@ jobs:
           OVERUNITY_ARTIFACT_SWEEP_PATH: ${{ steps.config.outputs.artifact-sweep-path }}
           COREPACK_ENABLE_STRICT: "0"
         run: |
-          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.effective-provider.outputs.provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ matrix.level_flags || inputs.build_flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --submodule-depth "${{ steps.config.outputs.submodule-depth || '50' }}" --slice-label "${{ matrix.slice_label || '' }}"
+          bash .overunity/scripts/build-level.sh --repos "${{ matrix.repos }}" --name "${{ matrix.name }}" --level "${{ inputs.level }}" --provider "${{ steps.effective-provider.outputs.provider }}" --base-modules "${{ steps.config.outputs.base-modules }}" --artifact-group "${{ steps.config.outputs.artifact-group }}" --cache-path "${{ steps.config.outputs.cache-path }}" --scripts-path ".overunity/scripts" --build-mode "${{ inputs.build_mode }}" --build-flags "${{ steps.effective-flags.outputs.flags }}" --build-args "${{ inputs.build_args }}" --build-extra "${{ matrix.extra_args || '' }}" --test-only "${{ matrix.test_only || 'false' }}" --skip-tests "${{ matrix.skip_tests || 'false' }}" --submodule-depth "${{ steps.config.outputs.submodule-depth || '50' }}" --slice-label "${{ matrix.slice_label || '' }}"
       - name: Upload artifacts
         if: ${{ inputs.build_mode != 'dry' && inputs.build_mode != 'test' && !inputs.skip }}
         uses: actions/upload-artifact@v4
