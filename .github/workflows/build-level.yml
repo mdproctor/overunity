@@ -338,14 +338,22 @@ jobs:
           key: artifact-map-${{ steps.map-key.outputs.hash }}
         continue-on-error: true
       - name: Restore tool binary cache
-        if: steps.config.outputs.warm-binaries != '[]' && steps.config.outputs.warm-binaries != ''
+        if: >-
+          steps.config.outputs.warm-binaries != '[]' &&
+          steps.config.outputs.warm-binaries != '' &&
+          (steps.effective-provider.outputs.provider == 'pnpm' ||
+           steps.effective-provider.outputs.provider == 'npm')
         uses: actions/cache/restore@v4
         with:
           path: ~/.overunity-bin-cache
           key: overunity-bin-cache-${{ runner.os }}-${{ hashFiles('overunity.yaml') }}
           restore-keys: overunity-bin-cache-${{ runner.os }}-
       - name: Install cached tool binaries
-        if: steps.config.outputs.warm-binaries != '[]' && steps.config.outputs.warm-binaries != ''
+        if: >-
+          steps.config.outputs.warm-binaries != '[]' &&
+          steps.config.outputs.warm-binaries != '' &&
+          (steps.effective-provider.outputs.provider == 'pnpm' ||
+           steps.effective-provider.outputs.provider == 'npm')
         run: |
           BIN_CACHE="$HOME/.overunity-bin-cache"
           if [ -d "$BIN_CACHE" ] && [ -n "$(ls -A "$BIN_CACHE" 2>/dev/null)" ]; then

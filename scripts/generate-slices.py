@@ -256,6 +256,21 @@ def assign_modules(modules, dependents, deps_of, n_slices, repo_dir, pins=None):
         slice_times[idx] += estimate_build_time(os.path.join(repo_dir, mod))
         pinned_set.add(mod)
 
+    # Guard: warn if a pinned module has dependents in the unpinned pool.
+    # Those slices will rebuild the pinned module as a transitive dep — a silent
+    # redundant build that defeats the purpose of pinning.
+    free_set = set(m for m in remaining if m not in pinned_set)
+    for mod, label in pins.items():
+        if mod not in pinned_set:
+            continue  # pin was skipped (out-of-range label)
+        spill = [child for child in dependents.get(mod, set()) if child in free_set]
+        if spill:
+            print(f'    ⚠ slice-pin {mod}→{label}: {len(spill)} dependent(s) in unpinned pool '
+                  f'({", ".join(sorted(spill)[:3])}{"…" if len(spill) > 3 else ""}) — '
+                  f'those slices will rebuild {mod} transitively. '
+                  f'Consider pinning dependents or moving {mod} to base.',
+                  file=sys.stderr)
+
     # Build connected components from free (unpinned) remaining modules
     free = [m for m in remaining if m not in pinned_set]
 
@@ -298,6 +313,19 @@ def assign_modules(modules, dependents, deps_of, n_slices, repo_dir, pins=None):
         lightest = min(range(n_slices), key=lambda i: slice_times[i])
         slices[lightest].extend(comp)
         slice_times[lightest] += time
+
+    # Integrity check: no module should appear in more than one slice.
+    seen = {}
+    for i, sl in enumerate(slices):
+        for mod in sl:
+            if mod in seen:
+                label_a = SLICE_LABELS[seen[mod]]
+                label_b = SLICE_LABELS[i]
+                print(f'    ✗ BUG: {mod} assigned to both slice-{label_a} and slice-{label_b} '
+                      f'— this causes redundant builds. File a bug.',
+                      file=sys.stderr)
+            else:
+                seen[mod] = i
 
     return base, slices, slice_times
 
