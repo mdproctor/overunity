@@ -1,0 +1,24 @@
+# Three-level pipeline with a 3-slot runner DAG:
+# augment (L1) -> tests (L2) -> integration (L3)
+# Each level retains a non-DAG stack to satisfy the fully-pruned constraint.
+levels:
+  - id: L1
+    stacks:
+      - name: base
+        repos: [repo-a]
+      - name: augment
+        repos: [repo-b]
+  - id: L2
+    stacks:
+      - name: tests
+        repos: [repo-c]
+        depends-on-runners: [augment]
+      - name: other
+        repos: [repo-d]
+  - id: L3
+    stacks:
+      - name: integration
+        repos: [repo-e]
+        depends-on-runners: [tests]
+      - name: deploy
+        repos: [repo-f]

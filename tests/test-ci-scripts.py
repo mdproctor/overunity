@@ -8858,6 +8858,367 @@ def _():
         f'unexpected submodule init warning: {r.stdout}'
 
 
+# ── runner-dag: build_runner_dag() unit tests ────────────────────
+
+_cm_spec = importlib.util.spec_from_file_location('compute_matrices', COMPUTE_MATRICES)
+_cm = importlib.util.module_from_spec(_cm_spec)
+_cm_spec.loader.exec_module(_cm)
+
+
+def _make_matrices(entries_by_level):
+    """Build matrices dict from {level_key: [(name, repos), ...]}."""
+    return {
+        key: {'include': [{'name': n, 'repos': r} for n, r in entries]}
+        for key, entries in entries_by_level.items()
+    }
+
+
+def _make_pipeline(levels_spec):
+    """Build pipeline dict from list of (id, stacks_spec) tuples.
+    stacks_spec is list of (name, repos, deps) where deps is a list or None.
+    """
+    levels = []
+    for level_id, stacks_spec in levels_spec:
+        stacks = []
+        for name, repos, deps in stacks_spec:
+            s = {'name': name, 'repos': repos}
+            if deps:
+                s['depends-on-runners'] = deps
+            stacks.append(s)
+        levels.append({'id': level_id, 'stacks': stacks})
+    return {'levels': levels}
+
+
+@test('runner-dag: returns empty list when no depends-on-runners declared')
+def _():
+    pipeline = _make_pipeline([('L1', [('base', ['repo-a'], None)])])
+    matrices = _make_matrices({'l1': [('base', 'repo-a')]})
+    result = _cm.build_runner_dag(pipeline, matrices, {'l1': 60})
+    assert result == [], f'expected [], got {result}'
+
+
+@test('runner-dag: treats downstream as root slot when all declared upstream names absent from matrices')
+def _():
+    # 'nonexistent' is not in matrices — filtered out of DAG.
+    # 'tests' still ends up in the DAG as a root (no upstreams) rather than returning [].
+    # This is intentional: the downstream runs immediately with no upstream constraint.
+    pipeline = _make_pipeline([
+        ('L1', [('base', ['repo-a'], None)]),
+        ('L2', [('tests', ['repo-c'], ['nonexistent'])]),
+    ])
+    matrices = _make_matrices({'l1': [('base', 'repo-a')], 'l2': [('tests', 'repo-c')]})
+    result = _cm.build_runner_dag(pipeline, matrices, {'l1': 60, 'l2': 60})
+    names = [s['name'] for s in result]
+    assert 'tests' in names, f'tests should be in DAG as a root slot: {result}'
+    tests_slot = next(s for s in result if s['name'] == 'tests')
+    assert tests_slot['upstream_slots_str'] == '', \
+        f'tests must have no upstreams (they were filtered): {tests_slot["upstream_slots_str"]}'
+
+
+@test('runner-dag: assigns slot 0 to root and slot 1 to downstream in a 2-node chain')
+def _():
+    pipeline = _make_pipeline([
+        ('L1', [('base', ['repo-a'], None), ('augment', ['repo-b'], None)]),
+        ('L2', [('tests', ['repo-c'], ['augment']), ('other', ['repo-d'], None)]),
+    ])
+    matrices = _make_matrices({
+        'l1': [('base', 'repo-a'), ('augment', 'repo-b')],
+        'l2': [('tests', 'repo-c'), ('other', 'repo-d')],
+    })
+    result = _cm.build_runner_dag(pipeline, matrices, {'l1': 60, 'l2': 60})
+    slots = {s['name']: s['slot'] for s in result}
+    assert 'augment' in slots, f'augment missing: {list(slots)}'
+    assert 'tests' in slots, f'tests missing: {list(slots)}'
+    assert slots['augment'] < slots['tests'], \
+        f'augment slot ({slots["augment"]}) must be < tests slot ({slots["tests"]})'
+
+
+@test('runner-dag: assigns lower slot indices to all upstreams than downstream in diamond')
+def _():
+    pipeline = _make_pipeline([
+        ('L1', [('a', ['repo-a'], None), ('b', ['repo-b'], None)]),
+        ('L2', [('c', ['repo-c'], ['a', 'b'])]),
+    ])
+    matrices = _make_matrices({
+        'l1': [('a', 'repo-a'), ('b', 'repo-b')],
+        'l2': [('c', 'repo-c')],
+    })
+    result = _cm.build_runner_dag(pipeline, matrices, {'l1': 60, 'l2': 60})
+    slots = {s['name']: s['slot'] for s in result}
+    assert slots['a'] < slots['c'], f'a slot must be < c slot: {slots}'
+    assert slots['b'] < slots['c'], f'b slot must be < c slot: {slots}'
+
+
+@test('runner-dag: raises ValueError containing "Cycle" for circular depends-on-runners')
+def _():
+    pipeline = _make_pipeline([
+        ('L1', [('a', ['repo-a'], ['b']), ('b', ['repo-b'], ['a'])]),
+    ])
+    matrices = _make_matrices({'l1': [('a', 'repo-a'), ('b', 'repo-b')]})
+    try:
+        _cm.build_runner_dag(pipeline, matrices, {'l1': 60})
+        assert False, 'expected ValueError for cycle'
+    except ValueError as e:
+        assert 'Cycle' in str(e) or 'cycle' in str(e), \
+            f'expected "Cycle" in error message, got: {e}'
+
+
+@test('runner-dag: raises ValueError with count and MAX limit when DAG exceeds 8 slots')
+def _():
+    stacks = [('a0', ['repo-0'], None)]
+    for i in range(1, 9):
+        stacks.append((f'a{i}', [f'repo-{i}'], [f'a{i-1}']))
+    pipeline = _make_pipeline([('L1', stacks)])
+    matrices = _make_matrices({'l1': [(f'a{i}', f'repo-{i}') for i in range(9)]})
+    try:
+        _cm.build_runner_dag(pipeline, matrices, {'l1': 60})
+        assert False, 'expected ValueError for >8 slots'
+    except ValueError as e:
+        msg = str(e)
+        assert '9' in msg, f'expected slot count (9) in message: {msg}'
+        assert '8' in msg, f'expected MAX_RUNNER_DAG_SLOTS (8) in message: {msg}'
+
+
+@test('runner-dag: produces upstream_slots_str of empty string for root node')
+def _():
+    pipeline = _make_pipeline([
+        ('L1', [('augment', ['repo-b'], None)]),
+        ('L2', [('tests', ['repo-c'], ['augment'])]),
+    ])
+    matrices = _make_matrices({'l1': [('augment', 'repo-b')], 'l2': [('tests', 'repo-c')]})
+    result = _cm.build_runner_dag(pipeline, matrices, {'l1': 60, 'l2': 60})
+    root = next(s for s in result if s['name'] == 'augment')
+    assert root['upstream_slots_str'] == '', \
+        f'root upstream_slots_str must be empty, got: {repr(root["upstream_slots_str"])}'
+
+
+@test('runner-dag: produces upstream_slots_str of ,0, for node with one upstream at slot 0')
+def _():
+    pipeline = _make_pipeline([
+        ('L1', [('augment', ['repo-b'], None)]),
+        ('L2', [('tests', ['repo-c'], ['augment'])]),
+    ])
+    matrices = _make_matrices({'l1': [('augment', 'repo-b')], 'l2': [('tests', 'repo-c')]})
+    result = _cm.build_runner_dag(pipeline, matrices, {'l1': 60, 'l2': 60})
+    slots = {s['name']: s for s in result}
+    augment_slot = slots['augment']['slot']
+    tests_str = slots['tests']['upstream_slots_str']
+    expected = f',{augment_slot},'
+    assert tests_str == expected, \
+        f'expected upstream_slots_str={repr(expected)}, got {repr(tests_str)}'
+
+
+@test('runner-dag: upstream_slots_str has sentinel commas for node with multiple upstreams')
+def _():
+    pipeline = _make_pipeline([
+        ('L1', [('a', ['r-a'], None), ('b', ['r-b'], None)]),
+        ('L2', [('c', ['r-c'], ['b']), ('d', ['r-d'], ['a', 'c'])]),
+    ])
+    matrices = _make_matrices({
+        'l1': [('a', 'r-a'), ('b', 'r-b')],
+        'l2': [('c', 'r-c'), ('d', 'r-d')],
+    })
+    result = _cm.build_runner_dag(pipeline, matrices, {'l1': 60, 'l2': 60})
+    slots = {s['name']: s for s in result}
+    d_str = slots['d']['upstream_slots_str']
+    a_slot = slots['a']['slot']
+    c_slot = slots['c']['slot']
+    assert d_str.startswith(','), f'must start with comma: {repr(d_str)}'
+    assert d_str.endswith(','), f'must end with comma: {repr(d_str)}'
+    assert f',{a_slot},' in d_str, f'slot {a_slot} not found in {repr(d_str)}'
+    assert f',{c_slot},' in d_str, f'slot {c_slot} not found in {repr(d_str)}'
+
+
+@test('runner-dag: returns level field uppercase even when pipeline level id is lowercase')
+def _():
+    pipeline = _make_pipeline([
+        ('l1', [('augment', ['repo-b'], None)]),
+        ('l2', [('tests', ['repo-c'], ['augment'])]),
+    ])
+    matrices = _make_matrices({'l1': [('augment', 'repo-b')], 'l2': [('tests', 'repo-c')]})
+    result = _cm.build_runner_dag(pipeline, matrices, {'l1': 60, 'l2': 60})
+    for slot in result:
+        assert slot['level'] == slot['level'].upper(), \
+            f"slot '{slot['name']}' level '{slot['level']}' must be uppercase"
+
+
+@test('runner-dag: fixture happy path — augment at slot 0, tests at slot 1')
+def _():
+    with open(RUNNER_DAG_PIPELINE_PATH) as f:
+        import yaml as _yaml
+        dag_pipeline = _yaml.safe_load(f)
+    matrices = {}
+    for level in dag_pipeline.get('levels', []):
+        key = level['id'].lower()
+        entries = []
+        for stack in level.get('stacks', []):
+            if isinstance(stack, dict):
+                entries.append({'name': stack['name'], 'repos': ' '.join(stack.get('repos', []))})
+        if entries:
+            matrices[key] = {'include': entries}
+    timeouts = {lvl['id'].lower(): 60 for lvl in dag_pipeline.get('levels', [])}
+    result = _cm.build_runner_dag(dag_pipeline, matrices, timeouts)
+    names = [s['name'] for s in result]
+    assert 'augment' in names, f'augment missing: {names}'
+    assert 'tests' in names, f'tests missing: {names}'
+    slots = {s['name']: s['slot'] for s in result}
+    assert slots['augment'] < slots['tests'], \
+        f'augment slot must be < tests slot: {slots}'
+
+
+# ── runner-dag: skip_on_resume + end-to-end CLI tests ─────────────
+
+def _parse_runner_dag_from_output(stdout):
+    """Parse runner_dag JSON list from compute-matrices stdout."""
+    for line in stdout.strip().split('\n'):
+        if line.startswith('runner_dag='):
+            return json.loads(line.split('=', 1)[1])
+    return None
+
+
+@test('runner-dag: all slots have skip_on_resume=False when resume_from is empty')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUNNER_DAG_PIPELINE_PATH],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    assert dag is not None, 'runner_dag not found in output'
+    for slot in dag:
+        assert slot['skip_on_resume'] is False, \
+            f"slot '{slot['name']}' skip_on_resume should be False on full run"
+
+
+@test('runner-dag: L1 slot has skip_on_resume=True when resuming from L2')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUNNER_DAG_PIPELINE_PATH,
+         '--resume-from', 'L2'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    l1_slots = [s for s in dag if s['level'] == 'L1']
+    assert l1_slots, f'no L1 slots found: {[s["level"] for s in dag]}'
+    for slot in l1_slots:
+        assert slot['skip_on_resume'] is True, \
+            f"L1 slot '{slot['name']}' must have skip_on_resume=True when resuming from L2"
+
+
+@test('runner-dag: slot at resume level has skip_on_resume=False (at-boundary slot runs)')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUNNER_DAG_PIPELINE_PATH,
+         '--resume-from', 'L2'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    l2_slots = [s for s in dag if s['level'] == 'L2']
+    assert l2_slots, 'no L2 slots found'
+    for slot in l2_slots:
+        assert slot['skip_on_resume'] is False, \
+            f"L2 slot '{slot['name']}' must have skip_on_resume=False (runs when resuming from L2)"
+
+
+@test('runner-dag: all slots have skip_on_resume=False when resume_from names unknown level')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUNNER_DAG_PIPELINE_PATH,
+         '--resume-from', 'L99'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    for slot in dag:
+        assert slot['skip_on_resume'] is False, \
+            f"slot '{slot['name']}' must be False for unknown resume level"
+
+
+@test('runner-dag: skip_on_resume correct when resume_from lowercase and pipeline IDs uppercase')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUNNER_DAG_PIPELINE_PATH,
+         '--resume-from', 'l2'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    l1_slots = [s for s in dag if s['level'] == 'L1']
+    l2_slots = [s for s in dag if s['level'] == 'L2']
+    for slot in l1_slots:
+        assert slot['skip_on_resume'] is True, \
+            f"L1 slot must skip when resuming from l2 (lowercase): {slot['name']}"
+    for slot in l2_slots:
+        assert slot['skip_on_resume'] is False, \
+            f"L2 slot must run when resuming from l2 (at boundary): {slot['name']}"
+
+
+@test('runner-dag: end-to-end full run produces 3-slot DAG from sample-runner-dag.yaml')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUNNER_DAG_PIPELINE_PATH],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    assert dag is not None, 'runner_dag not found in output'
+    assert len(dag) == 3, f'expected 3 DAG slots, got {len(dag)}: {[s["name"] for s in dag]}'
+    names = {s['name'] for s in dag}
+    assert 'augment' in names, f'augment missing: {names}'
+    assert 'tests' in names, f'tests missing: {names}'
+    assert 'integration' in names, f'integration missing: {names}'
+
+
+@test('runner-dag: augment slot has level=L1, empty upstream_slots_str on full run')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUNNER_DAG_PIPELINE_PATH],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    augment = next((s for s in dag if s['name'] == 'augment'), None)
+    assert augment is not None, 'augment slot missing'
+    assert augment['level'] == 'L1', f"expected level=L1, got {augment['level']}"
+    assert augment['upstream_slots_str'] == '', \
+        f"root must have empty upstream_slots_str, got {repr(augment['upstream_slots_str'])}"
+    assert augment['skip_on_resume'] is False
+
+
+@test('runner-dag: tests slot has level=L2, sentinel-comma upstream_slots_str on full run')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUNNER_DAG_PIPELINE_PATH],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    tests_slot = next((s for s in dag if s['name'] == 'tests'), None)
+    assert tests_slot is not None, 'tests slot missing'
+    assert tests_slot['level'] == 'L2', f"expected level=L2, got {tests_slot['level']}"
+    s = tests_slot['upstream_slots_str']
+    assert s.startswith(',') and s.endswith(','), \
+        f"upstream_slots_str must have sentinel commas: {repr(s)}"
+    assert s != ',', f"upstream_slots_str must not be just commas: {repr(s)}"
+
+
+@test('runner-dag: skip_on_resume field is bool not string in emitted JSON')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUNNER_DAG_PIPELINE_PATH,
+         '--resume-from', 'L2'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    for slot in dag:
+        assert isinstance(slot['skip_on_resume'], bool), \
+            f"skip_on_resume must be bool (not {type(slot['skip_on_resume']).__name__}) for '{slot['name']}'"
+
+
+@test('runner-dag: sample-pipeline.yaml (no DAG) still emits runner_dag=[] regression')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', PIPELINE_PATH],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    dag = _parse_runner_dag_from_output(result.stdout)
+    assert dag == [], f'no-DAG pipeline must produce runner_dag=[], got: {dag}'
+
+
 # ── runner-dag: fully-pruned guard tests ──────────────────────────
 
 @test('runner-dag: fully-pruned level raises ValueError at compute time')
