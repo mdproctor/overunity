@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" font-family="ui-monospace, 'SF Mono', monospace" font-size="12">
+  <!-- Background -->
+  <rect width="760" height="400" fill="#0d1117" rx="8"/>
+
+  <!-- Title -->
+  <text x="380" y="32" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="600">Runner Slot Resume Semantics — before &amp; after #167</text>
+
+  <!-- BEFORE column -->
+  <text x="190" y="62" text-anchor="middle" fill="#8b949e" font-size="11" font-weight="600">BEFORE — full run on resume</text>
+
+  <!-- Level jobs (before) -->
+  <rect x="20" y="76" width="100" height="32" rx="4" fill="#21262d" stroke="#30363d"/>
+  <text x="70" y="97" text-anchor="middle" fill="#8b949e" font-size="11">level1 ⏭ skip</text>
+
+  <rect x="20" y="120" width="100" height="32" rx="4" fill="#21262d" stroke="#30363d"/>
+  <text x="70" y="141" text-anchor="middle" fill="#8b949e" font-size="11">level2 ⏭ skip</text>
+
+  <rect x="20" y="164" width="100" height="32" rx="4" fill="#1f6feb" stroke="#388bfd"/>
+  <text x="70" y="185" text-anchor="middle" fill="#fff" font-size="11">level3 ▶ run</text>
+
+  <!-- Runner slots (before) -->
+  <rect x="145" y="76" width="110" height="32" rx="4" fill="#b91c1c" stroke="#ef4444"/>
+  <text x="200" y="92" text-anchor="middle" fill="#fff" font-size="10">runner-slot-01</text>
+  <text x="200" y="104" text-anchor="middle" fill="#fca5a5" font-size="9">re-runs (L1 slot)</text>
+
+  <rect x="145" y="120" width="110" height="32" rx="4" fill="#b91c1c" stroke="#ef4444"/>
+  <text x="200" y="136" text-anchor="middle" fill="#fff" font-size="10">runner-slot-02</text>
+  <text x="200" y="148" text-anchor="middle" fill="#fca5a5" font-size="9">re-runs (L2 slot)</text>
+
+  <rect x="145" y="164" width="110" height="32" rx="4" fill="#1f6feb" stroke="#388bfd"/>
+  <text x="200" y="180" text-anchor="middle" fill="#fff" font-size="10">runner-slot-03</text>
+  <text x="200" y="192" text-anchor="middle" fill="#bfdbfe" font-size="9">runs (L3 slot)</text>
+
+  <!-- Waste label -->
+  <rect x="145" y="210" width="110" height="22" rx="4" fill="#2d1515" stroke="#7f1d1d"/>
+  <text x="200" y="225" text-anchor="middle" fill="#f87171" font-size="10">↑ 40 min wasted</text>
+
+  <!-- Vertical separator -->
+  <line x1="380" y1="55" x2="380" y2="390" stroke="#30363d" stroke-width="1" stroke-dasharray="4,4"/>
+
+  <!-- AFTER column -->
+  <text x="570" y="62" text-anchor="middle" fill="#8b949e" font-size="11" font-weight="600">AFTER — skip_on_resume=true</text>
+
+  <!-- Level jobs (after) -->
+  <rect x="400" y="76" width="100" height="32" rx="4" fill="#21262d" stroke="#30363d"/>
+  <text x="450" y="97" text-anchor="middle" fill="#8b949e" font-size="11">level1 ⏭ skip</text>
+
+  <rect x="400" y="120" width="100" height="32" rx="4" fill="#21262d" stroke="#30363d"/>
+  <text x="450" y="141" text-anchor="middle" fill="#8b949e" font-size="11">level2 ⏭ skip</text>
+
+  <rect x="400" y="164" width="100" height="32" rx="4" fill="#1f6feb" stroke="#388bfd"/>
+  <text x="450" y="185" text-anchor="middle" fill="#fff" font-size="11">level3 ▶ run</text>
+
+  <!-- Runner slots (after) -->
+  <rect x="525" y="76" width="110" height="32" rx="4" fill="#14532d" stroke="#22c55e"/>
+  <text x="580" y="92" text-anchor="middle" fill="#fff" font-size="10">runner-slot-01</text>
+  <text x="580" y="104" text-anchor="middle" fill="#86efac" font-size="9">exits early ✓ success</text>
+
+  <rect x="525" y="120" width="110" height="32" rx="4" fill="#14532d" stroke="#22c55e"/>
+  <text x="580" y="136" text-anchor="middle" fill="#fff" font-size="10">runner-slot-02</text>
+  <text x="580" y="148" text-anchor="middle" fill="#86efac" font-size="9">exits early ✓ success</text>
+
+  <rect x="525" y="164" width="110" height="32" rx="4" fill="#1f6feb" stroke="#388bfd"/>
+  <text x="580" y="180" text-anchor="middle" fill="#fff" font-size="10">runner-slot-03</text>
+  <text x="580" y="192" text-anchor="middle" fill="#bfdbfe" font-size="9">runs (L3 slot)</text>
+
+  <!-- Saving label -->
+  <rect x="525" y="210" width="110" height="22" rx="4" fill="#052e16" stroke="#166534"/>
+  <text x="580" y="225" text-anchor="middle" fill="#86efac" font-size="10">↑ 40 min saved</text>
+
+  <!-- Key insight box -->
+  <rect x="20" y="270" width="720" height="100" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="380" y="292" text-anchor="middle" fill="#8b949e" font-size="11" font-weight="600">Why "exits early" beats "job-level if:"</text>
+
+  <text x="40" y="315" fill="#c9d1d9" font-size="11">Job-level if: → result = 'skipped'  →  downstream upstream-check fails  →  entire chain blocks</text>
+  <text x="40" y="335" fill="#c9d1d9" font-size="11">Early-exit step → result = 'success' →  downstream upstream-check passes →  chain continues</text>
+
+  <text x="40" y="358" fill="#8b949e" font-size="10">skip_on_resume computed by compute-matrices.py at config time (slot_level_index &lt; resume_level_index)</text>
+  <text x="40" y="373" fill="#8b949e" font-size="10">passed as boolean input to build-level.yml; gates Build, Upload artifacts, and Perf baseline steps</text>
+</svg>
