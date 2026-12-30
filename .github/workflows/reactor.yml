@@ -1051,7 +1051,7 @@ jobs:
   level2:
     needs: [read-config, config, prepare, level1]
     # depends-on-aware: starts when level1 succeeds (default) or when pipeline declares depends-on: [l1]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l2 != null && (needs.level1.result == 'success' || inputs.resume_from == 'L2')
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l2 != null && (needs.level1.result == 'success' || needs.level1.result == 'skipped' || inputs.resume_from == 'L2')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L2
@@ -1074,7 +1074,7 @@ jobs:
 
   level3:
     needs: [read-config, config, prepare, level2]
-    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l3 != null && (needs.level2.result == 'success' || inputs.resume_from == 'L3')
+    if: always() && !cancelled() && fromJSON(needs.config.outputs.matrices).l3 != null && (needs.level2.result == 'success' || needs.level2.result == 'skipped' || inputs.resume_from == 'L3')
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
       level: L3
@@ -1106,9 +1106,9 @@ jobs:
       && fromJSON(needs.config.outputs.matrices).l4 != null
       && (
         inputs.resume_from == 'L4' ||
-        fromJSON(needs.config.outputs.per-level-dep).l4 == 'l3' && needs.level3.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l4 == 'l2' && needs.level2.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l4 == 'l1' && needs.level1.result == 'success'
+        fromJSON(needs.config.outputs.per-level-dep).l4 == 'l3' && (needs.level3.result == 'success' || needs.level3.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l4 == 'l2' && (needs.level2.result == 'success' || needs.level2.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l4 == 'l1' && (needs.level1.result == 'success' || needs.level1.result == 'skipped')
       )
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
@@ -1137,10 +1137,10 @@ jobs:
       && fromJSON(needs.config.outputs.matrices).l5 != null
       && (
         inputs.resume_from == 'L5' ||
-        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l4' && needs.level4.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l3' && needs.level3.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l2' && needs.level2.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l1' && needs.level1.result == 'success'
+        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l4' && (needs.level4.result == 'success' || needs.level4.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l3' && (needs.level3.result == 'success' || needs.level3.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l2' && (needs.level2.result == 'success' || needs.level2.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l5 == 'l1' && (needs.level1.result == 'success' || needs.level1.result == 'skipped')
       )
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
@@ -1169,11 +1169,11 @@ jobs:
       && fromJSON(needs.config.outputs.matrices).l6 != null
       && (
         inputs.resume_from == 'L6' ||
-        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l5' && needs.level5.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l4' && needs.level4.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l3' && needs.level3.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l2' && needs.level2.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l1' && needs.level1.result == 'success'
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l5' && (needs.level5.result == 'success' || needs.level5.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l4' && (needs.level4.result == 'success' || needs.level4.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l3' && (needs.level3.result == 'success' || needs.level3.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l2' && (needs.level2.result == 'success' || needs.level2.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l6 == 'l1' && (needs.level1.result == 'success' || needs.level1.result == 'skipped')
       )
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
@@ -1202,12 +1202,12 @@ jobs:
       && fromJSON(needs.config.outputs.matrices).l7 != null
       && (
         inputs.resume_from == 'L7' ||
-        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l6' && needs.level6.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l5' && needs.level5.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l4' && needs.level4.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l3' && needs.level3.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l2' && needs.level2.result == 'success' ||
-        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l1' && needs.level1.result == 'success'
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l6' && (needs.level6.result == 'success' || needs.level6.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l5' && (needs.level5.result == 'success' || needs.level5.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l4' && (needs.level4.result == 'success' || needs.level4.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l3' && (needs.level3.result == 'success' || needs.level3.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l2' && (needs.level2.result == 'success' || needs.level2.result == 'skipped') ||
+        fromJSON(needs.config.outputs.per-level-dep).l7 == 'l1' && (needs.level1.result == 'success' || needs.level1.result == 'skipped')
       )
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
     with:
@@ -1493,7 +1493,7 @@ jobs:
     needs: [read-config, config, level1]
     if: >-
       always() && !cancelled()
-      && needs.level1.result == 'success'
+      && (needs.level1.result == 'success' || needs.level1.result == 'skipped')
       && needs.config.outputs.test-timing == 'per-level'
       && fromJSON(needs.config.outputs.test-matrices).t_l1 != null
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
@@ -1520,7 +1520,7 @@ jobs:
     needs: [read-config, config, level2]
     if: >-
       always() && !cancelled()
-      && needs.level2.result == 'success'
+      && (needs.level2.result == 'success' || needs.level2.result == 'skipped')
       && needs.config.outputs.test-timing == 'per-level'
       && fromJSON(needs.config.outputs.test-matrices).t_l2 != null
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
@@ -1547,7 +1547,7 @@ jobs:
     needs: [read-config, config, level3]
     if: >-
       always() && !cancelled()
-      && needs.level3.result == 'success'
+      && (needs.level3.result == 'success' || needs.level3.result == 'skipped')
       && needs.config.outputs.test-timing == 'per-level'
       && fromJSON(needs.config.outputs.test-matrices).t_l3 != null
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
@@ -1574,7 +1574,7 @@ jobs:
     needs: [read-config, config, level4]
     if: >-
       always() && !cancelled()
-      && needs.level4.result == 'success'
+      && (needs.level4.result == 'success' || needs.level4.result == 'skipped')
       && needs.config.outputs.test-timing == 'per-level'
       && fromJSON(needs.config.outputs.test-matrices).t_l4 != null
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
@@ -1601,7 +1601,7 @@ jobs:
     needs: [read-config, config, level5]
     if: >-
       always() && !cancelled()
-      && needs.level5.result == 'success'
+      && (needs.level5.result == 'success' || needs.level5.result == 'skipped')
       && needs.config.outputs.test-timing == 'per-level'
       && fromJSON(needs.config.outputs.test-matrices).t_l5 != null
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
@@ -1628,7 +1628,7 @@ jobs:
     needs: [read-config, config, level6]
     if: >-
       always() && !cancelled()
-      && needs.level6.result == 'success'
+      && (needs.level6.result == 'success' || needs.level6.result == 'skipped')
       && needs.config.outputs.test-timing == 'per-level'
       && fromJSON(needs.config.outputs.test-matrices).t_l6 != null
     uses: mdproctor/overunity/.github/workflows/build-level.yml@main
