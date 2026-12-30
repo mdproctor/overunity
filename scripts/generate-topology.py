@@ -263,20 +263,19 @@ def topological_levels(repo_deps):
 
 
 def format_pipeline_yaml(levels, repo_deps, repo_map=None):
-    """Format levels as pipeline.yaml content, including per-repo dependency edges."""
-    lines = ['levels:']
-    for i, repos in enumerate(levels):
-        lines.append(f'  - id: L{i}')
-        if i > 0:
-            lines.append(f'    resume: true')
-        lines.append(f'    stacks:')
-        for repo in repos:
-            display = repo_map.get(repo, repo) if repo_map else repo
-            lines.append(f'      - [{display}]')
-    # Per-repo dependency edges for cascade routing
-    lines.append('')
-    lines.append('# Per-repo dependency edges (auto-generated from POM analysis)')
-    lines.append('edges:')
+    """Format topology as edges-first YAML with derived levels.
+
+    Edges are the source of truth (from POM analysis).
+    Levels are a derived view for reactor pipeline execution.
+    """
+    lines = [
+        '# Topology — auto-generated from POM dependency analysis',
+        '#',
+        '# edges: source of truth — actual per-repo dependencies',
+        '# levels: derived view — grouped for reactor pipeline execution',
+        '',
+        'edges:',
+    ]
     for repo in sorted(repo_deps.keys()):
         display = repo_map.get(repo, repo) if repo_map else repo
         deps = repo_deps.get(repo, [])
@@ -285,6 +284,18 @@ def format_pipeline_yaml(levels, repo_deps, repo_map=None):
             lines.append(f'  {display}: [{", ".join(mapped_deps)}]')
         else:
             lines.append(f'  {display}: []')
+    lines.append('')
+    lines.append('# Levels derived from edges via topological sort.')
+    lines.append('# Hand-tune for runner efficiency (merge levels, adjust stacks).')
+    lines.append('levels:')
+    for i, repos in enumerate(levels):
+        lines.append(f'  - id: L{i}')
+        if i > 0:
+            lines.append(f'    resume: true')
+        lines.append(f'    stacks:')
+        for repo in repos:
+            display = repo_map.get(repo, repo) if repo_map else repo
+            lines.append(f'      - [{display}]')
     return '\n'.join(lines) + '\n'
 
 
