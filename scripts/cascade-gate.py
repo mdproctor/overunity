@@ -57,7 +57,10 @@ def get_parents(pipeline_path, repo):
 
 
 def check_parent_status(parent_repo, cascade_started_at, gh_token):
-    """Check if a parent repo has a successful CI run after the cascade started."""
+    """Check if a parent repo has a successful CI run after the cascade started.
+
+    Returns (ready, run_id) — run_id is set when ready=True for artifact download.
+    """
     result = subprocess.run(
         ['gh', 'run', 'list', '--repo', parent_repo,
          '--workflow', 'overunity-ci.yml',
@@ -68,22 +71,22 @@ def check_parent_status(parent_repo, cascade_started_at, gh_token):
 
     if result.returncode != 0:
         print(f'  ⚠ {parent_repo}: failed to query — {result.stderr.strip()[:80]}')
-        return False
+        return False, None
 
     runs = json.loads(result.stdout)
     if not runs:
         print(f'  ✗ {parent_repo}: no successful runs found')
-        return False
+        return False, None
 
     run = runs[0]
     run_time = datetime.fromisoformat(run['createdAt'].replace('Z', '+00:00'))
 
     if run_time >= cascade_started_at:
         print(f'  ✓ {parent_repo}: success at {run["createdAt"]} (run {run["databaseId"]})')
-        return True
+        return True, str(run['databaseId'])
     else:
         print(f'  ✗ {parent_repo}: latest success at {run["createdAt"]} — before cascade started at {cascade_started_at.isoformat()}')
-        return False
+        return False, None
 
 
 def main():
@@ -107,16 +110,27 @@ def main():
     print(f'Checking {len(parent_repos)} parent(s): {", ".join(parent_repos)}')
 
     all_ready = True
+    parent_runs = []  # [(repo, run_id)] for artifact download
     for parent in parent_repos:
-        if not check_parent_status(parent, cascade_started, gh_token):
+        ready, run_id = check_parent_status(parent, cascade_started, gh_token)
+        if not ready:
             all_ready = False
+        elif run_id:
+            parent_runs.append({'repo': parent, 'run_id': run_id})
 
     if all_ready:
         print(f'::notice::All {len(parent_repos)} parents ready — gate open')
+        # Output parent run IDs for artifact download
+        print(json.dumps(parent_runs))
+        # Also write to GITHUB_OUTPUT if available
+        output_file = os.environ.get('GITHUB_OUTPUT', '')
+        if output_file:
+            with open(output_file, 'a') as f:
+                f.write(f'parent_runs={json.dumps(parent_runs)}\n')
         sys.exit(0)
     else:
         print(f'::notice::Not all parents ready — gate closed, waiting for next dispatch')
-        sys.exit(78)  # EX_CONFIG — signal "skip, not an error"
+        sys.exit(78)
 
 
 if __name__ == '__main__':

@@ -850,6 +850,36 @@ jobs:
             echo "::notice::No topology found — gate open by default"
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Download parent artifacts
+        if: steps.gate.outputs.ready == 'true' && steps.gate.outputs.parent_runs != '[]' && steps.gate.outputs.parent_runs != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+          PARENT_RUNS: ${{ steps.gate.outputs.parent_runs }}
+          PROJECT_KEY: ${{ needs.read-config.outputs.project-key }}
+          CACHE_PATH: ~/.m2/repository
+          ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
+        run: |
+          ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
+          mkdir -p "$ARTIFACT_PATH"
+          echo "$PARENT_RUNS" | python3 -c "
+          import json, sys, subprocess, os
+          runs = json.load(sys.stdin)
+          project_key = os.environ['PROJECT_KEY']
+          artifact_path = os.environ['ARTIFACT_PATH']
+          for entry in runs:
+              repo, run_id = entry['repo'], entry['run_id']
+              print(f'Downloading snapshot from {repo} (run {run_id})...')
+              r = subprocess.run(['gh', 'run', 'download', run_id, '--repo', repo,
+                                  '--name', f'{project_key}-snapshot',
+                                  '--dir', f'/tmp/parent-{run_id}'],
+                                 capture_output=True, text=True)
+              if r.returncode == 0:
+                  subprocess.run(['cp', '-a', f'/tmp/parent-{run_id}/.', artifact_path + '/'])
+                  print(f'  ✓ merged {repo} artifacts')
+              else:
+                  print(f'  ⚠ no snapshot artifact in {repo} run {run_id}')
+          "
+          echo "::notice::Parent artifacts merged into $ARTIFACT_PATH"
 
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
