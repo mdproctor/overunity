@@ -311,6 +311,27 @@ before writing files.
 **When to use:** Single-group Maven projects, Gradle projects, projects without
 internal Maven plugin JARs as plugin dependencies.
 
+### Slice Pins
+
+Override automatic module-to-slice assignment for specific modules.
+Use when the auto-balancer places a heavy module in the wrong slice
+or when two modules must share a slice (e.g. one generates code the
+other compiles).
+
+```yaml
+- id: L2
+  repos: [my-repo]
+  slices: 4
+  slice-pins:
+    my-heavy-module: a          # always goes to slice-a
+    my-codegen-consumer: b      # always goes to slice-b with its generator
+    my-codegen-generator: b
+```
+
+Pinned modules are placed first; remaining modules are bin-packed
+around them. Pin names must match module directory names. Slice
+labels are lowercase letters (`a` through `z`).
+
 ## Parallelism with `depends-on`
 
 By default, levels run sequentially (level N+1 waits for level N). Use `depends-on:` to

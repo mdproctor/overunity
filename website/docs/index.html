@@ -132,6 +132,33 @@ storage:
 <p><strong>Analysing reactor.yml changes:</strong></p>
 <pre><code class="language-bash">python3 scripts/check-reactor-impact.py --base=HEAD~1</code></pre>
 <p>Runs all registered health checks comparing the previous <code>reactor.yml</code> to the current one. Reports structural changes (level dependencies, concurrency, timeouts) and estimates their wall-clock impact. Use <code>--repo=&lt;org/name&gt; --runs=5</code> to fetch real timing data from recent GitHub Actions runs.</p>
+<h2 id="ad-hoc-cascade-multi-repo-without-a-reactor">Ad-hoc cascade (multi-repo without a reactor)</h2>
+<p>For ecosystems where each repo has its own CI but successful builds should trigger downstream repos, use <code>propagation: dag</code>. Cascade targets are auto-derived from a dependency topology — no manual target lists to maintain.</p>
+<h3 id="1-generate-the-topology">1. Generate the topology</h3>
+<p>From your multi-repo checkout:</p>
+<pre><code class="language-bash">python3 scripts/generate-topology.py \
+  --repos-dir /path/to/all-repos \
+  --group-id io.myorg \
+  --output docs/adhoc-topology.yaml</code></pre>
+<p>This walks POM dependencies and produces a <code>pipeline.yaml</code> with levels derived from the actual dependency graph.</p>
+<h3 id="2-commit-the-topology-to-your-orchestration-repo">2. Commit the topology to your orchestration repo</h3>
+<pre><code class="language-bash"># In your *-all repo (the one with submodules)
+git add docs/adhoc-topology.yaml
+git commit -m &quot;feat: add POM-derived cascade topology&quot;
+git push</code></pre>
+<h3 id="3-configure-each-repo">3. Configure each repo</h3>
+<p>Add to each repo&#x27;s <code>overunity.yaml</code>:</p>
+<pre><code class="language-yaml">propagation: dag
+cascade-source: myorg/myproject-all
+cascade-pipeline: docs/adhoc-topology.yaml</code></pre>
+<p>When a repo&#x27;s CI succeeds, overunity fetches the topology, finds the repo&#x27;s direct dependents, and dispatches only to those — not every downstream repo.</p>
+<h3 id="4-regenerate-when-dependencies-change">4. Regenerate when dependencies change</h3>
+<pre><code class="language-bash">python3 scripts/generate-topology.py \
+  --repos-dir /path/to/all-repos \
+  --group-id io.myorg \
+  --output docs/adhoc-topology.yaml
+git commit -am &quot;chore: regenerate cascade topology&quot;
+git push</code></pre>
 <h2 id="add-more-features">Add more features</h2>
 <table>
   <tr><th>I want…</th><th>Guide</th></tr>
@@ -152,6 +179,7 @@ storage:
   <tr><td>Cache policy</td><td><a href="#cache-policy">reference/cache-policy.md</a></td></tr>
   <tr><td>Event system</td><td><a href="#events">reference/events.md</a></td></tr>
   <tr><td>Health checks &amp; impact analysis</td><td><a href="#health-checks">reference/health-checks.md</a></td></tr>
+  <tr><td>Scripts &amp; tools</td><td><a href="#scripts">reference/scripts.md</a></td></tr>
 </table>
 
 <h1 id="add-dashboard">Add a live CI dashboard</h1>

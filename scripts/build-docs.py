@@ -38,6 +38,7 @@ REFERENCE_DOCS = [
     (None, 'reference/health-checks.md'),
     (None, 'reference/cache-policy.md'),
     (None, 'reference/architecture.md'),
+    (None, 'reference/scripts.md'),
 ]
 
 

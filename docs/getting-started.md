@@ -163,6 +163,63 @@ Runs all registered health checks comparing the previous `reactor.yml` to the cu
 
 ---
 
+## Ad-hoc cascade (multi-repo without a reactor)
+
+For ecosystems where each repo has its own CI but successful builds
+should trigger downstream repos, use `propagation: dag`. Cascade
+targets are auto-derived from a dependency topology — no manual
+target lists to maintain.
+
+### 1. Generate the topology
+
+From your multi-repo checkout:
+
+```bash
+python3 scripts/generate-topology.py \
+  --repos-dir /path/to/all-repos \
+  --group-id io.myorg \
+  --output docs/adhoc-topology.yaml
+```
+
+This walks POM dependencies and produces a `pipeline.yaml` with
+levels derived from the actual dependency graph.
+
+### 2. Commit the topology to your orchestration repo
+
+```bash
+# In your *-all repo (the one with submodules)
+git add docs/adhoc-topology.yaml
+git commit -m "feat: add POM-derived cascade topology"
+git push
+```
+
+### 3. Configure each repo
+
+Add to each repo's `overunity.yaml`:
+
+```yaml
+propagation: dag
+cascade-source: myorg/myproject-all
+cascade-pipeline: docs/adhoc-topology.yaml
+```
+
+When a repo's CI succeeds, overunity fetches the topology, finds the
+repo's direct dependents, and dispatches only to those — not every
+downstream repo.
+
+### 4. Regenerate when dependencies change
+
+```bash
+python3 scripts/generate-topology.py \
+  --repos-dir /path/to/all-repos \
+  --group-id io.myorg \
+  --output docs/adhoc-topology.yaml
+git commit -am "chore: regenerate cascade topology"
+git push
+```
+
+---
+
 ## Add more features
 
 | I want… | Guide |
@@ -185,3 +242,4 @@ Runs all registered health checks comparing the previous `reactor.yml` to the cu
 | Cache policy | [reference/cache-policy.md](reference/cache-policy.md) |
 | Event system | [reference/events.md](reference/events.md) |
 | Health checks & impact analysis | [reference/health-checks.md](reference/health-checks.md) |
+| Scripts & tools | [reference/scripts.md](reference/scripts.md) |

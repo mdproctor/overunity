@@ -556,10 +556,24 @@ Not needed with `propagation: dag` (targets are auto-derived).
 **Type:** string
 **Default:** `""`
 
-Repository containing the `pipeline.yaml` to derive cascade targets from.
+Repository containing the topology file to derive cascade targets from.
 Format: `org/repo` (e.g. `casehubio/casehub-all`). Used with `propagation: dag`
 when the current repo doesn't have its own `pipeline.yaml`. The reactor
-fetches `docs/pipeline.yaml` from this repo at build time.
+fetches the file specified by `cascade-pipeline` from this repo at build time.
+
+### `cascade-pipeline`
+
+**Type:** string
+**Default:** `docs/pipeline.yaml`
+
+Path within the `cascade-source` repository to the topology file used for
+cascade graph derivation. Override when the cascade topology differs from
+the reactor pipeline (e.g. a POM-derived topology vs a hand-written one).
+
+```yaml
+cascade-source: casehubio/casehub-all
+cascade-pipeline: docs/adhoc-topology.yaml
+```
 
 Downstream repos must:
 1. Have `repository_dispatch: types: [cascade]` in their workflow trigger
@@ -583,6 +597,8 @@ Downstream repos must:
 | `OVERUNITY_TOPOLOGY_ID` | `topology-id` |
 | `OVERUNITY_PROPAGATION` | `propagation` |
 | `OVERUNITY_CASCADE` | `cascade` (JSON array) |
+| `OVERUNITY_CASCADE_SOURCE` | `cascade-source` |
+| `OVERUNITY_CASCADE_PIPELINE` | `cascade-pipeline` |
 | `OVERUNITY_CACHE_SOURCE` | `build.cache-source` |
 | `OVERUNITY_CACHE_PROVIDER` | `runners.cache-provider` |
 | `OVERUNITY_RUNNER_SIZE` | `runners.size` |

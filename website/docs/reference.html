@@ -33,6 +33,7 @@
 <li><a href="#health-checks">Health Checks</a></li>
 <li><a href="#cache-policy">Cache Policy</a></li>
 <li><a href="#architecture">Architecture</a></li>
+<li><a href="#scripts">Scripts Reference</a></li>
 </ul>
 </nav>
 </aside>
@@ -50,6 +51,7 @@
 <table>
   <tr><th>Feature</th><th>What to add</th></tr>
   <tr><td>Multi-repo pipeline</td><td><code>pipeline: docs/pipeline.yaml   # convention: pipeline lives under docs/</code> + a <code>pipeline.yaml</code> file</td></tr>
+  <tr><td>Multiple build topologies</td><td><code>topologies:</code> section with named entries — each can override <code>pipeline:</code> and <code>base-modules:</code></td></tr>
   <tr><td>Live dashboard</td><td><code>dashboard:</code> section with <code>backend</code>, <code>url</code>, <code>token-secret</code></td></tr>
   <tr><td>Build history &amp; analytics</td><td><code>storage:</code> section with <code>backend: turso</code></td></tr>
   <tr><td>Event notifications</td><td><code>events:</code> section with backend and subscribers</td></tr>
@@ -327,6 +329,35 @@ overrides:
 <h3 id="pipeline"><code>pipeline</code></h3>
 <p><strong>Type:</strong> string <strong>Default:</strong> <code>pipeline.yaml</code></p>
 <p>Path to the pipeline topology file, relative to the repo root. The setup wizard generates this file at <code>docs/pipeline.yaml</code> and sets <code>pipeline: docs/pipeline.yaml</code> accordingly. Manual setups may use any path. See <a href="#pipeline-format">pipeline-format.md</a>.</p>
+<h3 id="topologies"><code>topologies</code></h3>
+<p><strong>Type:</strong> map <strong>Default:</strong> (none)</p>
+<p>Named topology definitions. Each entry can override <code>pipeline:</code> and <code>base-modules:</code> for a specific build scenario. Dispatch a named topology with the <code>topology</code> input:</p>
+<pre><code class="language-bash">gh workflow run ci.yml -f topology=snapshot</code></pre>
+<pre><code class="language-yaml">topologies:
+  reactor:
+    pipeline: docs/pipeline.yaml
+    description: &quot;Full reactor build — all repos, compile + test&quot;
+
+  snapshot:
+    pipeline: docs/snapshot.yaml     # or inline levels: []
+    base-modules: [parent]           # override: only build parent BOM
+    description: &quot;BOM refresh — parent only, for individual repo CI&quot;</code></pre>
+<p>Each topology entry supports:</p>
+<table>
+  <tr><th>Key</th><th>Type</th><th>Description</th></tr>
+  <tr><td><code>pipeline</code></td><td>string</td><td>Path to this topology&#x27;s pipeline file. Defaults to global <code>pipeline:</code> if omitted.</td></tr>
+  <tr><td><code>base-modules</code></td><td>list</td><td>Override <code>build.base-modules</code> for this topology only.</td></tr>
+  <tr><td><code>description</code></td><td>string</td><td>Human-readable label (informational only).</td></tr>
+</table>
+<p><strong>Backward compatible:</strong> omitting <code>topologies:</code> or the <code>topology</code> input uses the global <code>pipeline:</code> as before.</p>
+<p><strong>Snapshot topology pattern:</strong> A topology with an empty <code>levels: []</code> pipeline runs only Prepare + Finalize — useful for updating the BOM cache without a full build:</p>
+<pre><code class="language-yaml"># docs/snapshot.yaml
+levels: []   # no level builds — just Prepare (builds base-modules) + Finalize</code></pre>
+<pre><code class="language-yaml"># overunity.yaml
+topologies:
+  snapshot:
+    pipeline: docs/snapshot.yaml
+    base-modules: [parent]</code></pre>
 <h3 id="runners"><code>runners</code></h3>
 <p>Runner infrastructure configuration. All settings are optional — defaults work on free GitHub-hosted runners with zero configuration.</p>
 <pre><code class="language-yaml">runners:
@@ -440,10 +471,19 @@ overrides:
   <tr><th>Value</th><th>Behavior</th></tr>
   <tr><td><code>single</code></td><td>Build this repo only. No downstream triggers.</td></tr>
   <tr><td><code>eager</code></td><td>On success, dispatch <code>repository_dispatch</code> to all repos listed in <code>cascade</code>. Each downstream downloads this build&#x27;s artifacts and starts immediately.</td></tr>
+  <tr><td><code>dag</code></td><td>On success, derive cascade targets from <code>pipeline.yaml</code> and dispatch to direct dependents only. No manual <code>cascade</code> list needed — targets are computed from the dependency graph. Requires <code>cascade-source</code> if the repo doesn&#x27;t have its own <code>pipeline.yaml</code>.</td></tr>
 </table>
 <h3 id="cascade"><code>cascade</code></h3>
 <p><strong>Type:</strong> list of strings <strong>Default:</strong> <code>[]</code></p>
-<p>Downstream repos to trigger on successful build. Each entry is an <code>org/repo</code> reference (e.g. <code>myorg/platform</code>). Only used when <code>propagation</code> is not <code>single</code>.</p>
+<p>Downstream repos to trigger on successful build. Each entry is an <code>org/repo</code> reference (e.g. <code>myorg/platform</code>). Used with <code>propagation: eager</code>. Not needed with <code>propagation: dag</code> (targets are auto-derived).</p>
+<h3 id="cascade-source"><code>cascade-source</code></h3>
+<p><strong>Type:</strong> string <strong>Default:</strong> <code>&quot;&quot;</code></p>
+<p>Repository containing the topology file to derive cascade targets from. Format: <code>org/repo</code> (e.g. <code>casehubio/casehub-all</code>). Used with <code>propagation: dag</code> when the current repo doesn&#x27;t have its own <code>pipeline.yaml</code>. The reactor fetches the file specified by <code>cascade-pipeline</code> from this repo at build time.</p>
+<h3 id="cascade-pipeline"><code>cascade-pipeline</code></h3>
+<p><strong>Type:</strong> string <strong>Default:</strong> <code>docs/pipeline.yaml</code></p>
+<p>Path within the <code>cascade-source</code> repository to the topology file used for cascade graph derivation. Override when the cascade topology differs from the reactor pipeline (e.g. a POM-derived topology vs a hand-written one).</p>
+<pre><code class="language-yaml">cascade-source: casehubio/casehub-all
+cascade-pipeline: docs/adhoc-topology.yaml</code></pre>
 <p>Downstream repos must:</p>
 <ol>
   <li>Have <code>repository_dispatch: types: [cascade]</code> in their workflow trigger</li>
@@ -465,6 +505,8 @@ overrides:
   <tr><td><code>OVERUNITY_TOPOLOGY_ID</code></td><td><code>topology-id</code></td></tr>
   <tr><td><code>OVERUNITY_PROPAGATION</code></td><td><code>propagation</code></td></tr>
   <tr><td><code>OVERUNITY_CASCADE</code></td><td><code>cascade</code> (JSON array)</td></tr>
+  <tr><td><code>OVERUNITY_CASCADE_SOURCE</code></td><td><code>cascade-source</code></td></tr>
+  <tr><td><code>OVERUNITY_CASCADE_PIPELINE</code></td><td><code>cascade-pipeline</code></td></tr>
   <tr><td><code>OVERUNITY_CACHE_SOURCE</code></td><td><code>build.cache-source</code></td></tr>
   <tr><td><code>OVERUNITY_CACHE_PROVIDER</code></td><td><code>runners.cache-provider</code></td></tr>
   <tr><td><code>OVERUNITY_RUNNER_SIZE</code></td><td><code>runners.size</code></td></tr>
@@ -579,6 +621,7 @@ done</code></pre>
   <tr><td><code>if_running</code></td><td>choice</td><td><code>abort</code></td><td><code>abort</code> = cancel this run if one is in progress, <code>cancel_existing</code> = stop existing</td></tr>
   <tr><td><code>retry_count</code></td><td>number</td><td><code>0</code></td><td>Auto-retry counter (internal — do not set manually)</td></tr>
   <tr><td><code>pr_number</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>PR number for annotations (auto-detected from PR triggers, manual override for push)</td></tr>
+  <tr><td><code>topology</code></td><td>string</td><td><code>&quot;&quot;</code></td><td>Named topology from <code>topologies:</code> in overunity.yaml. Empty = default pipeline. Example: <code>gh workflow run ci.yml -f topology=snapshot</code></td></tr>
 </table>
 <h2 id="otel-semantic-conventions">OTel Semantic Conventions</h2>
 <p>Overunity automatically enriches all events, dashboard payloads, and storage payloads with <a href="https://opentelemetry.io/docs/specs/semconv/cicd/" target="_blank" rel="noopener">OpenTelemetry CI/CD semantic convention</a> attributes (v1.27+). No configuration needed — this is always on.</p>
@@ -678,6 +721,7 @@ done</code></pre>
   <tr><td><code>build-cmd</code></td><td>map</td><td>no</td><td>—</td><td>Per-repo custom build command. Overrides the provider&#x27;s default. Runs via <code>bash -c</code> so <code>&amp;&amp;</code> and shell syntax work.</td></tr>
   <tr><td><code>test-cmd</code></td><td>map</td><td>no</td><td>—</td><td>Per-repo custom test command. Overrides the provider&#x27;s default. Same <code>bash -c</code> execution.</td></tr>
   <tr><td><code>artifact-install</code></td><td>list</td><td>no</td><td>—</td><td>Copy L0 Maven artifacts from <code>~/.m2/repository</code> to custom target paths before the build runs. Each entry has <code>filter</code> (path under <code>~/.m2/repository</code>) and <code>target</code> (destination path).</td></tr>
+  <tr><td><code>depends-on-runners</code></td><td>list</td><td>no</td><td>—</td><td>Per-stack runner DAG: list of upstream runner names (stack <code>name</code> values) this stack must wait for. Enables sub-level parallelism — a stack can start as soon as specific upstream runners complete, without waiting for the entire prior level. See <a href="#runner-dag">Runner DAG</a>.</td></tr>
 </table>
 <h2 id="concurrent-level-execution">Concurrent Level Execution</h2>
 <p>Two levels run concurrently when they share the same declared parent in <code>depends-on</code>. The classic pattern is making two independent processing stages (e.g. Quarkus augmentation and Assembly) fan out from the same compile level:</p>
@@ -705,6 +749,38 @@ done</code></pre>
 <p>overunity detects the <code>depends-on: [L2]</code> for L4 at the start of each run and routes it to the concurrent execution slot automatically. No reactor.yml changes needed.</p>
 <p><strong>When to use this:</strong> When two levels both depend on the previous level&#x27;s artifacts but not on each other&#x27;s. If L4 Assembly re-runs augmentation from <code>~/.m2</code> rather than consuming L3&#x27;s <code>target/</code> outputs, it qualifies.</p>
 <p><strong>How to verify safety:</strong> Run the levels concurrently and check that both succeed. If L4 fails with &quot;artifact not found&quot; errors pointing to L3 outputs, it needs the sequential dependency.</p>
+<h2 id="runner-dag">Runner DAG</h2>
+<p><code>depends-on-runners:</code> enables sub-level parallelism: a stack declares which specific upstream runners it needs, rather than waiting for the entire prior level.</p>
+<p><strong>When to use it:</strong> When some runners in level N+1 only need a subset of level N&#x27;s runners. Classic KIE example: <code>maven-augment-assemble</code> finishes in ~20m while pnpm slices take ~33m. Any downstream Maven work that only needs augment-assemble can start 13 minutes earlier.</p>
+<pre><code class="language-yaml">levels:
+  - id: L2
+    slices: 4
+    provider: pnpm
+    repos: [incubator-kie-tools]
+    extra-stacks:
+      - name: maven-augment-assemble
+        repos: [incubator-kie]
+        build-cmd:
+          incubator-kie: bash scripts/build-kie-augment-assemble.sh
+        # No depends-on-runners — starts with the full level (at L1 completion)
+
+  - id: L3
+    stacks:
+      - name: maven-tests
+        repos: [incubator-kie]
+        depends-on-runners: [maven-augment-assemble]   # starts at ~20m, not ~33m
+      - name: pnpm-tests
+        repos: [incubator-kie-tools]
+        depends-on-runners: [incubator-kie-tools-slice-b, incubator-kie-tools-slice-c]</code></pre>
+<p><strong>How it works:</strong> Stacks referenced in <code>depends-on-runners:</code> and their upstream targets are extracted from the level matrix into pre-declared named runner-slot jobs in reactor.yml. Each slot starts as soon as its declared upstreams complete, using GitHub Actions <code>needs:</code> + <code>if: contains()</code> to gate on specific upstream slots. All other runners remain in the existing level matrix with unchanged behavior.</p>
+<p><strong>Constraints:</strong></p>
+<ul>
+  <li>Max 8 runners in a DAG (matches pre-declared runner-slot count in reactor.yml). To expand: add runner-slot-09 through runner-slot-16 in reactor.yml, increase <code>MAX_RUNNER_DAG_SLOTS</code> in <code>compute-matrices.py</code>, and raise the expression threshold in <code>test-ci-scripts.py</code>.</li>
+  <li>Runner names must match the <code>name:</code> field of a stack in an earlier level.</li>
+  <li>Cross-level dependencies only (a stack can&#x27;t depend on runners in its own level).</li>
+  <li><strong>Extracted runners lose their original level gate.</strong> When a stack is assigned to a runner slot, it starts at <code>prepare</code>-completion — not at its original level&#x27;s gate. This means extracted runners must be self-contained or only need base L0 artifacts. Do not reference stacks that depend on prior-level build output: they will start before that output exists and fail with artifact-not-found errors at runtime. The KIE <code>maven-augment-assemble</code> use case is safe because it only needs L0 base artifacts (parent POM, BOM).</li>
+  <li><strong>Every level must retain at least one non-DAG stack.</strong> A level where all stacks are referenced in <code>depends-on-runners:</code> lists is fully pruned: its matrix is deleted, downstream levels gate on <code>needs.levelN.result == &#x27;success&#x27;</code> which is never set, and the entire build chain stalls silently. <code>compute-matrices.py</code> raises a <code>ValueError</code> at build time when this condition is detected. Restructure the pipeline so DAG stacks share a level with real non-DAG stacks.</li>
+</ul>
 <h2 id="stack-types">Stack Types</h2>
 <h3 id="simple-list-repos-as-directory-names">Simple list — repos as directory names</h3>
 <pre><code class="language-yaml">stacks:
@@ -817,6 +893,16 @@ done</code></pre>
   --pipeline docs/pipeline.yaml --config overunity.yaml</code></pre>
 <p>The setup wizard runs this automatically and lets you tune the slice count before writing files.</p>
 <p><strong>When to use:</strong> Single-group Maven projects, Gradle projects, projects without internal Maven plugin JARs as plugin dependencies.</p>
+<h3 id="slice-pins">Slice Pins</h3>
+<p>Override automatic module-to-slice assignment for specific modules. Use when the auto-balancer places a heavy module in the wrong slice or when two modules must share a slice (e.g. one generates code the other compiles).</p>
+<pre><code class="language-yaml">- id: L2
+  repos: [my-repo]
+  slices: 4
+  slice-pins:
+    my-heavy-module: a          # always goes to slice-a
+    my-codegen-consumer: b      # always goes to slice-b with its generator
+    my-codegen-generator: b</code></pre>
+<p>Pinned modules are placed first; remaining modules are bin-packed around them. Pin names must match module directory names. Slice labels are lowercase letters (<code>a</code> through <code>z</code>).</p>
 <h2 id="parallelism-with-depends-on">Parallelism with <code>depends-on</code></h2>
 <p>By default, levels run sequentially (level N+1 waits for level N). Use <code>depends-on:</code> to express that two levels share a common ancestor but don&#x27;t depend on each other — enabling true parallel execution.</p>
 <pre><code class="language-yaml">levels:
@@ -2586,6 +2672,113 @@ scripts/backends/&lt;category&gt;/&lt;name&gt;/healthcheck.py  # backend-specifi
     fixtures/                                 Test config fixtures
   docs/                                       Documentation
   website/                                    GitHub Pages site</code></pre>
+
+<h1 id="scripts">Scripts Reference</h1>
+<p>Overunity ships utility scripts alongside the reactor workflow. Build-lifecycle scripts (<code>build-level.sh</code>, <code>run-with-progress.sh</code>, <code>update-progress.sh</code>) are internal — called by reactor.yml, not by consumers. The scripts below are consumer-facing tools.</p>
+<h2 id="topology-cascade">Topology &amp; Cascade</h2>
+<h3 id="generate-topologypy"><code>generate-topology.py</code></h3>
+<p>Derive a <code>pipeline.yaml</code> from actual Maven POM dependencies across a multi-repo checkout. Walks every repo, parses inter-repo dependencies (compile and runtime scope only), topologically sorts into levels. Mutual dependencies (cycles) are collapsed into the same level via Tarjan&#x27;s SCC algorithm.</p>
+<pre><code class="language-bash"># Generate from a directory of sibling repos
+python3 scripts/generate-topology.py \
+  --repos-dir /path/to/repos \
+  --group-id io.casehub
+
+# With repo name mapping (directory → display name)
+python3 scripts/generate-topology.py \
+  --repos-dir /path/to/repos \
+  --group-id io.casehub \
+  --repo-map artifact-repo-map.csv
+
+# JSON output with full edge data
+python3 scripts/generate-topology.py \
+  --repos-dir /path/to/repos \
+  --group-id io.casehub \
+  --format json
+
+# Exclude repos
+python3 scripts/generate-topology.py \
+  --repos-dir /path/to/repos \
+  --group-id io.casehub \
+  --exclude parent,distributions</code></pre>
+<table>
+  <tr><th>Flag</th><th>Required</th><th>Description</th></tr>
+  <tr><td><code>--repos-dir</code></td><td>yes</td><td>Directory containing repo subdirectories (each with <code>pom.xml</code>)</td></tr>
+  <tr><td><code>--group-id</code></td><td>yes</td><td>Maven groupId to track (e.g. <code>io.casehub</code>). Prefix-matched.</td></tr>
+  <tr><td><code>--format</code></td><td>no</td><td><code>yaml</code> (default) or <code>json</code></td></tr>
+  <tr><td><code>--repo-map</code></td><td>no</td><td>CSV mapping directory names to display names</td></tr>
+  <tr><td><code>--exclude</code></td><td>no</td><td>Comma-separated repos to skip</td></tr>
+  <tr><td><code>--output</code></td><td>no</td><td>Write to file (default: stdout)</td></tr>
+</table>
+<p><strong>Scope filtering:</strong> Only <code>compile</code> and <code>runtime</code> scope dependencies create edges. <code>test</code> and <code>provided</code> scope are excluded — they don&#x27;t create build-ordering constraints.</p>
+<h3 id="compute-cascade-graphpy"><code>compute-cascade-graph.py</code></h3>
+<p>Derive cascade targets for a specific repo from a pipeline topology. Reads <code>pipeline.yaml</code> (hand-written or generated) and outputs the direct dependents — repos in the immediately downstream levels.</p>
+<p>Used internally by reactor.yml&#x27;s Finalize step when <code>propagation: dag</code> is configured.</p>
+<pre><code class="language-bash"># Dependents of a specific repo
+python3 scripts/compute-cascade-graph.py \
+  --pipeline docs/pipeline.yaml \
+  --repo platform
+
+# With org prefix (for dispatch targets)
+python3 scripts/compute-cascade-graph.py \
+  --pipeline docs/pipeline.yaml \
+  --repo platform \
+  --org casehubio
+# → [&quot;casehubio/worker&quot;, &quot;casehubio/work&quot;, &quot;casehubio/chat-app&quot;]
+
+# Full graph (all repos)
+python3 scripts/compute-cascade-graph.py \
+  --pipeline docs/pipeline.yaml</code></pre>
+<table>
+  <tr><th>Flag</th><th>Required</th><th>Description</th></tr>
+  <tr><td><code>--pipeline</code></td><td>yes</td><td>Path to pipeline.yaml</td></tr>
+  <tr><td><code>--repo</code></td><td>no</td><td>Show dependents for one repo (default: full graph)</td></tr>
+  <tr><td><code>--org</code></td><td>no</td><td>Prefix dependents with <code>org/</code> for dispatch</td></tr>
+</table>
+<h3 id="classify-cascadesh"><code>classify-cascade.sh</code></h3>
+<p>Determine whether a successful build should trigger downstream cascade. Called by the Finalize step; outputs <code>true</code> or <code>false</code>.</p>
+<p>Rules (in priority order):</p>
+<ol>
+  <li><code>[no-cascade]</code> in any commit message → <code>false</code></li>
+  <li><code>[cascade]</code> in any commit message → <code>true</code></li>
+  <li>Any <code>pom.xml</code> / <code>build.gradle</code> / <code>Cargo.toml</code> / <code>package.json</code> changed → <code>true</code></li>
+  <li>Only docs/tests/.github changed → <code>false</code></li>
+  <li>Everything else → <code>false</code></li>
+</ol>
+<p>Environment variables: <code>CHANGED_FILES</code> (newline-separated paths), <code>COMMIT_MESSAGES</code> (concatenated).</p>
+<h3 id="check-cascade-migrationpy"><code>check-cascade-migration.py</code></h3>
+<p>Lint a repo for crude cascade patterns (direct <code>gh api</code> dispatches, <code>upstream-published</code> event types). Used to verify repos have migrated to overunity&#x27;s cascade mechanism.</p>
+<pre><code class="language-bash">python3 scripts/check-cascade-migration.py --repo-root /path/to/repo</code></pre>
+<p>Exits 0 if clean, 1 if crude patterns found.</p>
+<h2 id="configuration-matrices">Configuration &amp; Matrices</h2>
+<h3 id="read-configpy"><code>read-config.py</code></h3>
+<p>Parse <code>overunity.yaml</code> and emit GitHub Actions outputs. Called by the <code>read-config</code> job in reactor.yml.</p>
+<pre><code class="language-bash">python3 scripts/read-config.py &gt;&gt; &quot;$GITHUB_OUTPUT&quot;
+python3 scripts/read-config.py --json             # print as JSON
+python3 scripts/read-config.py --topology=snapshot  # named topology</code></pre>
+<h3 id="compute-matricespy"><code>compute-matrices.py</code></h3>
+<p>Parse <code>pipeline.yaml</code> and generate GitHub Actions matrix JSON for each level. Called by the <code>config</code> job in reactor.yml.</p>
+<pre><code class="language-bash">python3 scripts/compute-matrices.py &gt;&gt; &quot;$GITHUB_OUTPUT&quot;
+python3 scripts/compute-matrices.py --preview      # print without output format</code></pre>
+<p>Outputs: <code>matrices</code>, <code>timeouts</code>, <code>test_matrices</code>, <code>depends_on</code>, <code>per_level_dep</code>, <code>runner_dag</code>.</p>
+<h2 id="slicing">Slicing</h2>
+<h3 id="generate-slicespy"><code>generate-slices.py</code></h3>
+<p>Discover modules in a repo and auto-distribute them across parallel slices. Used by <code>slices: N</code> in pipeline.yaml.</p>
+<pre><code class="language-bash"># Preview slice assignment
+python3 scripts/generate-slices.py --dry-run \
+  --pipeline docs/pipeline.yaml --config overunity.yaml
+
+# Generate pipeline fragment for a level
+python3 scripts/generate-slices.py --pipeline-fragment \
+  --pipeline docs/pipeline.yaml --config overunity.yaml \
+  --level L2 --repo my-repo --slices 4</code></pre>
+<h2 id="validation">Validation</h2>
+<h3 id="check-pipeline-consistencypy"><code>check-pipeline-consistency.py</code></h3>
+<p>Validate pipeline.yaml topology: no duplicate repos, valid level references in <code>depends-on</code>, no missing stacks.</p>
+<pre><code class="language-bash">python3 scripts/check-pipeline-consistency.py \
+  --pipeline docs/pipeline.yaml --config overunity.yaml</code></pre>
+<h3 id="check-cyclespy"><code>check-cycles.py</code></h3>
+<p>Detect dependency cycles in the pipeline topology.</p>
+<pre><code class="language-bash">python3 scripts/check-cycles.py --pipeline docs/pipeline.yaml</code></pre>
 
   </main>
 </div>
