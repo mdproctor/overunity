@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # npm/TypeScript build provider for overunity.
+# See build-template.sh for an example build-cmd script for pnpm workspaces with slicing.
 
 provider_build_cmd() {
   local repo="$1"
