@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <style>
+    .box { rx: 6; ry: 6; }
+    .label { font-weight: 600; }
+    .code { font-family: 'SF Mono', 'Menlo', monospace; font-size: 11; }
+    .dim { fill: #94a3b8; }
+    .warn { fill: #ef4444; }
+    .ok { fill: #22c55e; }
+  </style>
+
+  <!-- Title -->
+  <text x="360" y="28" text-anchor="middle" font-size="15" class="label" fill="#1e293b">build-level.sh: two code paths for build execution</text>
+
+  <!-- Left: Custom build-cmd (broken) -->
+  <rect x="20" y="50" width="320" height="240" class="box" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+  <text x="180" y="75" text-anchor="middle" class="label" fill="#991b1b">Custom build-cmd (line 360)</text>
+
+  <rect x="40" y="95" width="280" height="36" class="box" fill="#fff" stroke="#e5e7eb"/>
+  <text x="180" y="117" text-anchor="middle" class="code" fill="#374151">bash -c "$CUSTOM_CMD"</text>
+
+  <text x="180" y="155" text-anchor="middle" class="dim" font-size="12">$BUILD_EXTRA not passed</text>
+  <text x="180" y="172" text-anchor="middle" class="dim" font-size="12">→ script gets no --filter flags</text>
+  <text x="180" y="189" text-anchor="middle" class="dim" font-size="12">→ falls into full-build path</text>
+
+  <rect x="40" y="205" width="280" height="36" class="box" fill="#fef2f2" stroke="#fca5a5"/>
+  <text x="180" y="222" text-anchor="middle" class="warn" font-size="12" font-weight="600">All 145 packages × 6 slices</text>
+  <text x="180" y="237" text-anchor="middle" class="warn" font-size="11">= identical work on every runner</text>
+
+  <text x="180" y="272" text-anchor="middle" class="warn" font-weight="600">Bottleneck: 33m (6× redundant)</text>
+
+  <!-- Right: Default build-cmd (correct) -->
+  <rect x="380" y="50" width="320" height="240" class="box" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+  <text x="540" y="75" text-anchor="middle" class="label" fill="#166534">Default build-cmd (line 362)</text>
+
+  <rect x="400" y="95" width="280" height="36" class="box" fill="#fff" stroke="#e5e7eb"/>
+  <text x="540" y="113" text-anchor="middle" class="code" fill="#374151">$BUILD_CMD ... $BUILD_EXTRA</text>
+  <text x="540" y="125" text-anchor="middle" class="code ok" font-size="10">↑ includes slice filter flags</text>
+
+  <text x="540" y="155" text-anchor="middle" class="dim" font-size="12">$BUILD_EXTRA = --filter "./pkg/a"</text>
+  <text x="540" y="172" text-anchor="middle" class="dim" font-size="12">→ script receives filter args</text>
+  <text x="540" y="189" text-anchor="middle" class="dim" font-size="12">→ builds only assigned packages</text>
+
+  <rect x="400" y="205" width="280" height="36" class="box" fill="#f0fdf4" stroke="#86efac"/>
+  <text x="540" y="222" text-anchor="middle" class="ok" font-size="12" font-weight="600">72 base + ~12 unique per slice</text>
+  <text x="540" y="237" text-anchor="middle" class="ok" font-size="11">= each runner does distinct work</text>
+
+  <text x="540" y="272" text-anchor="middle" class="ok" font-weight="600">Bottleneck: ~13m (actual slicing)</text>
+</svg>

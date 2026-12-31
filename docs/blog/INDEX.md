@@ -39,3 +39,4 @@
 | [2026-12-09-mdp01-schema-driven-config.md](2026-12-09-mdp01-schema-driven-config.md) | 2026-12-09 | Schema-driven backend config replaces hard-coded wizard forms with JSON Schema composition and deploy providers |
 | [2026-12-09-MP01-file-output-tiers.md](2026-12-09-MP01-file-output-tiers.md) | 2026-12-09 | Three-tier file output for the wizard — FS Access API, zip download, copy-paste |
 | [2026-12-30-mdp03-artifact-install-tests-and-prompt.md](2026-12-30-mdp03-artifact-install-tests-and-prompt.md) | 2026-12-30 | artifact-install: test coverage for 3 propagation paths + interactive installer prompt replacing passive warning |
+| [2026-12-31-mdp02-slice-filter-bug.md](2026-12-31-mdp02-slice-filter-bug.md) | 2026-12-31 | Root cause of 33m L2 bottleneck: custom build-cmd dropped slice filter flags, all 6 runners built everything identically. One-line fix projects 39m total. |
