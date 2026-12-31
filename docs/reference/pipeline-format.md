@@ -50,6 +50,52 @@ stack, repos build sequentially.
 | `artifact-install` | list | no | — | Copy L0 Maven artifacts from `~/.m2/repository` to custom target paths before the build runs. Each entry has `filter` (path under `~/.m2/repository`) and `target` (destination path). |
 | `depends-on-runners` | list | no | — | Runner DAG dependency. At the **stack level**: list of upstream runner names this stack waits for. At the **level level** (on a sliced level): applied to all generated slice entries — each slice becomes a runner-slot depending on the listed upstream runners. Mode: test levels may be fully pruned into runner-slots this way. See [Runner DAG](#runner-dag). |
 | `mode` | string | no | — | `test` marks a level as test-only. Its matrix entries get `test_only: true` (calls `provider_test_cmd` instead of `provider_build_cmd`, skips artifact collection). When `build_mode=compile`, `mode: test` levels are excluded from the DAG entirely — they only run in `full` or `test` builds. The fully-pruned constraint is relaxed for `mode: test` levels: all stacks may depend on upstream runners. |
+| `run-when` | list | no | see below | Which `build_mode` values include this level. Defaults: `mode: test` levels → `[full, test]`; compile levels → `[compile, full, test]`. Use to add custom modes (e.g. `[full, nightly]`). |
+| `os-matrix` | list | no | — | Runner OS values for multi-platform testing. **`mode: test` only** — ignored on compile levels. E.g. `[ubuntu-latest, macos-latest, windows-latest]`. |
+| `java-matrix` | list | no | — | Java version values for multi-JVM testing. **`mode: test` only**. E.g. `['17', '21', '25']`. |
+| `matrix-when` | list | no | always | Which `build_mode` values expand the full `os-matrix × java-matrix` cross-product. When omitted, matrix is always expanded. When set (e.g. `[nightly]`), other modes run single-combo. |
+
+### Multi-platform matrix fields
+
+`os-matrix` and `java-matrix` only apply to `mode: test` levels. When both are declared and `matrix-when` matches the current build_mode, each test runner is a cross-product entry: `slice_labels × os_matrix × java_matrix`. Entry names follow `{base}-{os_short}-java{version}` (e.g. `kie-tests-a-ubuntu-java17`).
+
+When matrix is expanded, `depends-on-runners` is suppressed on the generated entries — they become regular level matrix jobs rather than runner-slots (keeps DAG within the 8-slot limit on nightly builds where latency is less critical).
+
+**Example — KIE nightly matrix:**
+
+```yaml
+levels:
+  - id: L1
+    stacks: [[incubator-kie]]          # compile once on ubuntu/java21
+
+  - id: L3
+    mode: test
+    run-when: [full, nightly]          # run on both full and nightly
+    os-matrix: [ubuntu-latest, macos-latest, windows-latest]
+    java-matrix: ['17', '21', '25']
+    matrix-when: [nightly]             # expand 9-way only on nightly
+    slices: 4
+    # full build: 4 runner-slots (single combo, depends-on-runners active)
+    # nightly:   36 regular matrix entries (9 combos × 4 slices, no DAG opt)
+```
+
+Trigger nightly: `gh workflow run reactor.yml -f build_mode=nightly`
+
+**Example — MVEL (single-repo, all tests on nightly):**
+
+```yaml
+levels:
+  - id: L1
+    stacks: [[mvel]]
+
+  - id: L2
+    mode: test
+    os-matrix: [ubuntu-latest, macos-latest, windows-latest]
+    java-matrix: ['17', '21', '25']
+    matrix-when: [nightly]
+    # full build: 1 runner (single combo)
+    # nightly:   9 runners (9 combos)
+```
 
 ## Concurrent Level Execution
 
