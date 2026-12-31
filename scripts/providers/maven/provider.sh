@@ -830,6 +830,20 @@ provider_rerun_failed_tests_cmd() {
   echo "mvn test -f $build_file -Dtest=$tests ${OVERUNITY_BUILD_FLAGS:-} --batch-mode -ntp"
 }
 
+# ── Build flag assembly ───────────────────────────────────────────
+
+provider_build_flags() {
+  local BUILD_MODE="${1:-compile}"
+  local FLAGS="--batch-mode -ntp -nsu -DinstallAtEnd=true"
+  if [ "$BUILD_MODE" = "compile" ]; then
+    FLAGS="$FLAGS -DskipTests"
+  fi
+  if [ "${OVERUNITY_SKIP_QUALITY_GATES:-false}" = "true" ]; then
+    FLAGS="$FLAGS -Dcheckstyle.skip=true -Dformatter.skip=true -Darchunit.skip=true -Dpmd.skip=true -Dspotbugs.skip=true -Dspotless.check.skip=true -Dsurefire.redirectTestOutputToFile=true"
+  fi
+  echo "$FLAGS"
+}
+
 # ── Direct invocation (compute build flags) ──────────────────────────
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
@@ -844,16 +858,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   BUILD_MODE="${1:-compile}"
   BUILD_ARGS="${2:-}"
 
-  # -nsu: reactor builds all SNAPSHOTs from source — never check remote repos
-  # for SNAPSHOT metadata (avoids 401/429 from GitHub Packages / Maven Central)
-  # -nsu: reactor builds SNAPSHOTs from source — skip remote metadata checks
-  # -DinstallAtEnd: defer .m2 installs to reactor end — prevents MNG-6843
-  #   race where -T 1C threads read partially-written JARs during compilation
-  FLAGS="--batch-mode -ntp -nsu -DinstallAtEnd=true"
-
-  if [ "$BUILD_MODE" = "compile" ]; then
-    FLAGS="$FLAGS -DskipTests"
-  fi
+  FLAGS=$(provider_build_flags "$BUILD_MODE")
 
   echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"
   echo "build-args=$BUILD_ARGS" >> "$GITHUB_OUTPUT"
