@@ -246,32 +246,29 @@ jobs:
         if: inputs.build_mode != 'dry'
         run: |
           # Restore artifacts via provider lifecycle hook.
-          # Each provider implements provider_restore_artifacts to merge downloaded
-          # artifacts into its ecosystem's cache (Maven→~/.m2, pnpm→workspace dist/, etc.).
-          # Multi-provider levels (e.g. pnpm level consuming Maven L1 output) always
-          # need Maven restore too — upstream artifacts are Maven JARs regardless of
-          # the current level's provider.
+          # Upstream artifacts (m2-*) are always Maven JARs — restore with Maven provider
+          # first, then with the current level's provider for its own artifact types.
           SCRIPTS_PATH=".overunity/scripts"
           PROVIDER="${{ steps.provider.outputs.provider }}"
-          export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
-          export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
           export OVERUNITY_ARTIFACT_GROUP="${{ steps.config.outputs.artifact-group }}"
           export OVERUNITY_ARTIFACT_SWEEP_PATH="${{ steps.config.outputs.artifact-sweep-path || steps.config.outputs.artifact-group }}"
-          # Always restore as Maven first (upstream levels may be Maven regardless of this level's provider)
+          # Maven restore: always needed (upstream levels produce Maven JARs)
+          export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
           source "$SCRIPTS_PATH/providers/maven/provider.sh"
+          maven_restore_artifacts() { provider_restore_artifacts "$@"; }
           for dir in /tmp/m2-artifacts/m2-*/; do
             [ -d "$dir" ] || continue
-            provider_restore_artifacts "$dir"
+            maven_restore_artifacts "$dir"
           done
-          # Then restore via current provider if different
+          # Current provider restore: for non-Maven providers, source and call separately
           if [ "$PROVIDER" != "maven" ]; then
+            PROVIDER_CACHE="$(source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh" && provider_cache_paths | head -1)"
+            export OVERUNITY_CACHE_PATH="${PROVIDER_CACHE:-$HOME/.m2/repository}"
             source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
-            if declare -f provider_restore_artifacts > /dev/null 2>&1; then
-              for dir in /tmp/m2-artifacts/m2-*/; do
-                [ -d "$dir" ] || continue
-                provider_restore_artifacts "$dir"
-              done
-            fi
+            for dir in /tmp/m2-artifacts/m2-*/; do
+              [ -d "$dir" ] || continue
+              provider_restore_artifacts "$dir"
+            done
           fi
           rm -rf /tmp/m2-artifacts
       - name: Download slice plan

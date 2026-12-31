@@ -777,10 +777,7 @@ provider_restore_artifacts() {
   local m2_path="$cache_path${sweep_path:+/$sweep_path}"
 
   mkdir -p "$m2_path"
-  for dir in "$artifact_dir"/*/; do
-    [ -d "$dir" ] || continue
-    cp -r "$dir"* "$m2_path/" 2>/dev/null || true
-  done
+  cp -r "$artifact_dir"/* "$m2_path/" 2>/dev/null || true
   local timestamp
   timestamp=$(date -u +%Y%m%d%H%M%S)
   find "$m2_path" -type d -name '*-SNAPSHOT' 2>/dev/null | while IFS= read -r snap_dir; do
