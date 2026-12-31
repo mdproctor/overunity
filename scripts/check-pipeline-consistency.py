@@ -83,6 +83,8 @@ def parse_pipeline_yaml(pipeline_path):
             'java-matrix': level.get('java-matrix'),
             'run-when': level.get('run-when'),
             'matrix-when': level.get('matrix-when'),
+            'extra_stacks': level.get('extra-stacks', []),
+            'slice_excludes': level.get('slice-excludes', []),
         })
 
         if level.get('resume'):
@@ -436,6 +438,73 @@ def check_new_validations(levels, overunity_config, errors, warnings, infos, rep
                     f"Level {level_id}: '{field}' must be a list of strings, "
                     f"got {type(val).__name__}."
                 )
+
+
+    # --- Check 15: pnpm/npm slices with build-cmd should consider slice-excludes ---
+    for level in levels:
+        level_id = level['id']
+        n_slices = level.get('slices') or 0
+        effective_provider = level.get('provider') or global_provider
+        build_cmd_overrides = level.get('build_cmd', {}) or {}
+        has_excludes = bool(level.get('slice_excludes'))
+        if n_slices > 0 and effective_provider in ('pnpm', 'npm') and build_cmd_overrides and not has_excludes:
+            infos.append(
+                f"Level {level_id} uses pnpm slices with build-cmd but no slice-excludes.\n"
+                f"  If any packages need manual pre-build (self-referential imports, isolated\n"
+                f"  mode issues), add them to slice-excludes: in pipeline.yaml so overunity\n"
+                f"  excludes them from the filtered build automatically."
+            )
+
+    # --- Check 16: augment/assemble stacks running full reactor unnecessarily ---
+    for level in levels:
+        level_id = level['id']
+        for stack in level.get('extra_stacks', []):
+            if not isinstance(stack, dict):
+                continue
+            stack_name = stack.get('name', '')
+            stack_build_cmd = stack.get('build-cmd', {})
+            stack_provider = stack.get('provider') or level.get('provider') or global_provider
+            if stack_provider not in MAVEN_GRADLE:
+                continue
+            for repo, cmd in (stack_build_cmd or {}).items():
+                if 'mvn' in cmd and '-pl' not in cmd:
+                    maven_deps = [d for d in level.get('depends_on', [])
+                                  if d in level_map and (level_map[d].get('provider') or global_provider) in MAVEN_GRADLE]
+                    if maven_deps:
+                        warnings.append(
+                            f"Level {level_id} stack '{stack_name}' runs full Maven reactor "
+                            f"but depends on {', '.join(maven_deps)} which already compiled everything.\n"
+                            f"  Consider scoping with -pl to target only modules that need augmentation\n"
+                            f"  or assembly (~10m savings for large projects)."
+                        )
+
+    # --- Check 17: non-Maven provider with artifact-install should reference valid paths ---
+    for level in levels:
+        level_id = level['id']
+        effective_provider = level.get('provider') or global_provider
+        if effective_provider in NON_JVM and level.get('artifact_install'):
+            for target in level['artifact_install']:
+                if isinstance(target, dict):
+                    t_filter = target.get('filter', '')
+                    t_target = target.get('target', '')
+                    if t_filter and '/' not in t_filter:
+                        warnings.append(
+                            f"Level {level_id} artifact-install filter '{t_filter}' has no path separator.\n"
+                            f"  Maven artifact-install filters use path form (e.g. 'org/mygroup'), not dot form.\n"
+                            f"  Fix: change to path form matching the ~/.m2/repository directory structure."
+                        )
+
+    # --- Check 18: snapshot-artifact not configured for single-pipeline ---
+    snapshot_configured = 'snapshot-artifact' in overunity_config.get('build', {})
+    total_stacks = sum(1 + len(lv.get('extra_stacks', [])) for lv in levels if lv.get('repos'))
+    is_single_pipeline = total_stacks <= 10
+    if not snapshot_configured and is_single_pipeline:
+        infos.append(
+            f"Single-pipeline detected ({total_stacks} stacks). Consider adding\n"
+            f"  build.snapshot-artifact: false to overunity.yaml to skip the ~5m\n"
+            f"  duplicate upload in Finalize. The warm cache (actions/cache) already\n"
+            f"  persists artifacts for future runs."
+        )
 
 
 def main():
