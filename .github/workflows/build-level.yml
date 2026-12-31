@@ -249,7 +249,7 @@ jobs:
           # Upstream artifacts (m2-*) are always Maven JARs — restore with Maven provider
           # first, then with the current level's provider for its own artifact types.
           SCRIPTS_PATH=".overunity/scripts"
-          PROVIDER="${{ steps.provider.outputs.provider }}"
+          PROVIDER="${{ steps.effective-provider.outputs.provider }}"
           export OVERUNITY_ARTIFACT_GROUP="${{ steps.config.outputs.artifact-group }}"
           export OVERUNITY_ARTIFACT_SWEEP_PATH="${{ steps.config.outputs.artifact-sweep-path || steps.config.outputs.artifact-group }}"
           # Maven restore: always needed (upstream levels produce Maven JARs)

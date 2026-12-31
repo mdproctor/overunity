@@ -1872,7 +1872,7 @@ jobs:
       - name: Merge artifacts into cache
         if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
         run: |
-          PROVIDER="${{ steps.provider.outputs.provider }}"
+          PROVIDER="${{ needs.read-config.outputs.build-provider }}"
           export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
           export OVERUNITY_CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
           export OVERUNITY_CACHE_PATH="${OVERUNITY_CACHE_PATH/#\~/$HOME}"
