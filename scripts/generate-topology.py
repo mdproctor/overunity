@@ -104,14 +104,9 @@ def collect_dependencies(repo_dir, group_id):
     def walk(pom_path):
         try:
             root = ET.parse(pom_path).getroot()
-            # Parent POM inheritance — a version change in the parent BOM
-            # affects all children, so this is a build ordering edge
-            parent_el = root.find('m:parent', NS)
-            if parent_el is not None:
-                pg = parent_el.find('m:groupId', NS)
-                pa = parent_el.find('m:artifactId', NS)
-                if pg is not None and pa is not None and matches_group(pg.text, group_id):
-                    deps.add(f'{pg.text}:{pa.text}')
+            # Parent POM inheritance is NOT a cascade edge — parent BOM
+            # changes are rare and validated by the pipeline build.
+            # Only compile/runtime <dependency> creates cascade edges.
             for dep in root.findall('m:dependencies/m:dependency', NS):
                 g = dep.find('m:groupId', NS)
                 a = dep.find('m:artifactId', NS)

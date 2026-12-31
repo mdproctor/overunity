@@ -805,90 +805,11 @@ jobs:
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
           echo "test-flags=${{ needs.read-config.outputs.test-flags }}" >> "$GITHUB_OUTPUT"
 
-  # Cascade gate — verify all upstream parents have a successful build.
-  # No timestamp or wave-scoping. Correctness comes from downloading
-  # each parent's LATEST successful artifacts (latest-wins model).
-  cascade-gate:
-    name: "Cascade gate"
-    needs: [read-config, config]
-    if: >-
-      needs.read-config.outputs.propagation == 'dag'
-      && github.event_name == 'repository_dispatch'
-    runs-on: ubuntu-latest
-    outputs:
-      ready: ${{ steps.gate.outputs.ready }}
-      parent_runs: ${{ steps.gate.outputs.parent_runs }}
-    steps:
-      - name: Checkout overunity scripts
-        uses: actions/checkout@v4
-        with:
-          repository: mdproctor/overunity
-          ref: main
-          path: .overunity
-          sparse-checkout: scripts
-      - name: Fetch topology
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
-          CASCADE_SOURCE: ${{ needs.read-config.outputs.cascade-source }}
-          CASCADE_PIPELINE_PATH: ${{ needs.read-config.outputs.cascade-pipeline }}
-        run: |
-          if [ -n "$CASCADE_SOURCE" ]; then
-            gh api "repos/$CASCADE_SOURCE/contents/$CASCADE_PIPELINE_PATH" \
-              -H "Accept: application/vnd.github.raw+json" > /tmp/topology.yaml 2>/dev/null || true
-          fi
-      - name: Check parent readiness
-        id: gate
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
-        run: |
-          REPO_NAME=$(basename "$GITHUB_REPOSITORY")
-          ORG_NAME=$(dirname "$GITHUB_REPOSITORY")
-          if [ -f /tmp/topology.yaml ]; then
-            python3 .overunity/scripts/cascade-gate.py \
-              --pipeline /tmp/topology.yaml \
-              --repo "$REPO_NAME" \
-              --org "$ORG_NAME"
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::No topology found — gate open by default"
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Download parent artifacts
-        if: steps.gate.outputs.ready == 'true' && steps.gate.outputs.parent_runs != '[]' && steps.gate.outputs.parent_runs != ''
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
-          PARENT_RUNS: ${{ steps.gate.outputs.parent_runs }}
-          PROJECT_KEY: ${{ needs.read-config.outputs.project-key }}
-          ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
-        run: |
-          CACHE_PATH="${HOME}/.m2/repository"
-          export ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-          mkdir -p "$ARTIFACT_PATH"
-          echo "$PARENT_RUNS" | python3 -c "
-          import json, sys, subprocess, os
-          runs = json.load(sys.stdin)
-          project_key = os.environ['PROJECT_KEY']
-          artifact_path = os.environ['ARTIFACT_PATH']
-          for entry in runs:
-              repo, run_id = entry['repo'], entry['run_id']
-              print(f'Downloading snapshot from {repo} (run {run_id})...')
-              r = subprocess.run(['gh', 'run', 'download', run_id, '--repo', repo,
-                                  '--name', f'{project_key}-snapshot',
-                                  '--dir', f'/tmp/parent-{run_id}'],
-                                 capture_output=True, text=True)
-              if r.returncode == 0:
-                  subprocess.run(['cp', '-a', f'/tmp/parent-{run_id}/.', artifact_path + '/'])
-                  print(f'  ✓ merged {repo} artifacts')
-              else:
-                  print(f'  ⚠ no snapshot artifact in {repo} run {run_id}')
-          "
-          echo "::notice::Parent artifacts merged into $ARTIFACT_PATH"
-
   # Phase 0: Prepare — checkout, submodule update, base module build
   prepare:
     name: "Prepare + base build"
-    needs: [read-config, gate, warm-cache, cascade-gate]
-    if: ${{ always() && !cancelled() && needs.gate.result == 'success' && (needs.cascade-gate.result == 'success' || needs.cascade-gate.result == 'skipped') && inputs.resume_from == '' && inputs.build_mode != 'test' }}
+    needs: [read-config, gate, warm-cache]
+    if: ${{ always() && !cancelled() && needs.gate.result == 'success' && inputs.resume_from == '' && inputs.build_mode != 'test' }}
     runs-on: ${{ needs.read-config.outputs.runs-on || 'ubuntu-latest' }}
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -2107,13 +2028,18 @@ jobs:
             CASCADE_ID="$RUN_ID"
           fi
           for target in $(echo "$TARGETS" | python3 -c "import json,sys; [print(r) for r in json.load(sys.stdin)]"); do
-            echo "::notice::Cascading to $target (source: $SOURCE_REPO, run: $RUN_ID, cascade: $CASCADE_ID)"
+            # Dedup: skip if target already has an in-flight run
+            IN_FLIGHT=$(gh run list --repo "$target" --workflow overunity-ci.yml --limit 1 \
+              --json status --jq '.[0].status' 2>/dev/null || echo "")
+            if [ "$IN_FLIGHT" = "in_progress" ] || [ "$IN_FLIGHT" = "queued" ]; then
+              echo "  ⏭ $target already has a ${IN_FLIGHT} run — skipping"
+              continue
+            fi
+            echo "::notice::Cascading to $target (source: $SOURCE_REPO, run: $RUN_ID)"
             gh api "repos/$target/dispatches" \
               -f event_type=cascade \
               -f "client_payload[source_repository]=$SOURCE_REPO" \
               -f "client_payload[source_run_id]=$RUN_ID" \
-              -f "client_payload[source_sha]=${{ github.sha }}" \
-              -f "client_payload[cascade_id]=$CASCADE_ID" \
               -f "client_payload[build_mode]=full" \
               2>/dev/null && echo "  ✅ $target triggered" || echo "  ⚠️ $target trigger failed (check PAT permissions)"
           done
