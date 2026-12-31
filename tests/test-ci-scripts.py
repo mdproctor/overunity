@@ -9400,6 +9400,87 @@ def _():
     assert result.returncode == 0, \
         f'guard must not fire on no-DAG pipeline; exit {result.returncode}: {result.stderr}'
 
+# ── run-when: level inclusion tests ──────────────────────────────
+
+RUN_WHEN_PIPELINE_PATH = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-run-when.yaml')
+
+@test('run-when: mode:test level without run-when runs on full')
+def _():
+    level = {'mode': 'test'}
+    assert _cm.level_runs_in_mode(level, 'full') is True
+
+@test('run-when: mode:test level without run-when runs on test')
+def _():
+    level = {'mode': 'test'}
+    assert _cm.level_runs_in_mode(level, 'test') is True
+
+@test('run-when: mode:test level without run-when does not run on compile')
+def _():
+    level = {'mode': 'test'}
+    assert _cm.level_runs_in_mode(level, 'compile') is False
+
+@test('run-when: mode:test level without run-when does not run on dry')
+def _():
+    level = {'mode': 'test'}
+    assert _cm.level_runs_in_mode(level, 'dry') is False
+
+@test('run-when: mode:test level with run-when=[full,nightly] runs on nightly')
+def _():
+    level = {'mode': 'test', 'run-when': ['full', 'nightly']}
+    assert _cm.level_runs_in_mode(level, 'nightly') is True
+
+@test('run-when: mode:test level with run-when=[full,nightly] does not run on test')
+def _():
+    level = {'mode': 'test', 'run-when': ['full', 'nightly']}
+    assert _cm.level_runs_in_mode(level, 'test') is False
+
+@test('run-when: compile level without run-when runs on compile')
+def _():
+    level = {}
+    assert _cm.level_runs_in_mode(level, 'compile') is True
+
+@test('run-when: compile level without run-when runs on full')
+def _():
+    level = {}
+    assert _cm.level_runs_in_mode(level, 'full') is True
+
+@test('run-when: compile level without run-when does not run on dry')
+def _():
+    level = {}
+    assert _cm.level_runs_in_mode(level, 'dry') is False
+
+def _parse_matrices_from_output(stdout):
+    """Parse the matrices= JSON dict from compute-matrices stdout."""
+    for line in stdout.strip().split('\n'):
+        if line.startswith('matrices='):
+            return json.loads(line.split('=', 1)[1])
+    return None
+
+@test('run-when: fixture level absent when build_mode=full and run-when=[nightly]')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUN_WHEN_PIPELINE_PATH,
+         '--build-mode', 'full'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    matrices = _parse_matrices_from_output(result.stdout)
+    assert matrices is not None, 'matrices= not found in output'
+    assert matrices.get('l2') is None, \
+        f'L2 should be null on full (run-when=[nightly]), got: {matrices.get("l2")}'
+
+@test('run-when: fixture level present when build_mode=nightly and run-when=[nightly]')
+def _():
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', RUN_WHEN_PIPELINE_PATH,
+         '--build-mode', 'nightly'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    matrices = _parse_matrices_from_output(result.stdout)
+    assert matrices is not None, 'matrices= not found in output'
+    l2 = matrices.get('l2')
+    assert l2 is not None and l2.get('include'), \
+        f'L2 matrix should be present on nightly:\n{result.stdout}'
+
 # ── Cascade graph tests ──────────────────────────────────────────
 
 COMPUTE_CASCADE = os.path.join(REPO_ROOT, 'scripts', 'compute-cascade-graph.py')

@@ -20,6 +20,21 @@ import subprocess
 SLICE_LABELS = 'abcdefghijklmnopqrstuvwxyz'
 
 
+def level_runs_in_mode(level, build_mode):
+    """Return True if this level should run for the given build_mode.
+
+    Checks the level's run-when list (defaults to mode-appropriate values).
+    Compile levels: compile, full, test. Test levels: full, test.
+    dry is excluded from all defaults.
+    """
+    if level.get('mode') == 'test':
+        default = ['full', 'test']
+    else:
+        default = ['compile', 'full', 'test']
+    run_when = level.get('run-when', default)
+    return build_mode in run_when
+
+
 def discover_modules(repo_dir):
     """Call provider_discover_modules to list repo modules."""
     provider = os.environ.get('OVERUNITY_BUILD_PROVIDER', 'maven')
@@ -312,6 +327,8 @@ def build_runner_dag(pipeline, matrices, timeouts):
     # Build mapping: runner name -> (level_key, matrix entry, timeout)
     name_to_info = {}
     for level_key, matrix in matrices.items():
+        if matrix is None:
+            continue
         for entry in matrix.get('include', []):
             name = entry.get('name')
             if name:
@@ -338,6 +355,8 @@ def build_runner_dag(pipeline, matrices, timeouts):
                         dag_deps[name] = deps
 
     for level_key, matrix in matrices.items():
+        if matrix is None:
+            continue
         for entry in matrix.get('include', []):
             deps = entry.get('depends_on_runners', [])
             if deps:
@@ -626,10 +645,10 @@ def main():
         level_id = level['id']
         key = level_id.lower()
 
-        # mode: test levels are absent from the DAG when build_mode=compile.
-        # They only appear in full or test runs. This makes compile-only fast
-        # and separates the compile/test DAG edges cleanly.
-        if level.get('mode') == 'test' and args.build_mode == 'compile':
+        # Levels absent when build_mode is not in their run-when list.
+        # Defaults: test levels run on full/test; compile levels on compile/full/test.
+        # Custom run-when enables arbitrary build_mode values (e.g. nightly).
+        if not level_runs_in_mode(level, args.build_mode):
             matrices[key] = None
             timeouts[key] = level.get('timeout', 60)
             continue

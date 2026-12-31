@@ -1,0 +1,15 @@
+# Pipeline with a test level using custom run-when
+levels:
+  - id: L1
+    stacks:
+      - name: base
+        repos: [repo-a]
+
+  - id: L2
+    mode: test
+    run-when: [nightly]
+    stacks:
+      - name: tests
+        repos: [repo-a]
+      - name: other
+        repos: [repo-b]
