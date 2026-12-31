@@ -71,7 +71,7 @@ on:
 jobs:
   build:
     name: "${{ inputs.level }}: ${{ matrix.name }}"
-    runs-on: ${{ inputs.runs_on || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.os || inputs.runs_on || 'ubuntu-latest' }}
     timeout-minutes: ${{ inputs.timeout }}
     strategy:
       fail-fast: false
@@ -131,7 +131,7 @@ jobs:
         if: inputs.build_mode != 'dry' && (steps.effective-provider.outputs.provider == 'maven' || steps.effective-provider.outputs.provider == 'gradle')
         uses: actions/setup-java@v6
         with:
-          java-version: ${{ steps.config.outputs.java-version }}
+          java-version: ${{ matrix.java_version || steps.config.outputs.java-version }}
           distribution: temurin
           server-id: github
           server-username: GITHUB_ACTOR
