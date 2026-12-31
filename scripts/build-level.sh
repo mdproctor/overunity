@@ -379,7 +379,14 @@ done
 TIMING_BUILD_END=$(date +%s)
 
 # Collect built artifacts — prefix matching (reliable) + snapshot sweep (irregular names)
-if [ "$TEST_ONLY" != "true" ]; then
+# Only Maven/Gradle providers produce JARs worth uploading. pnpm/npm providers
+# download Maven artifacts from previous levels but don't modify them — uploading
+# them back is a pure round-trip (2.2 GB × N slices = wasted bandwidth).
+PRODUCES_M2_ARTIFACTS=true
+case "$PROVIDER" in
+  npm|pnpm) PRODUCES_M2_ARTIFACTS=false ;;
+esac
+if [ "$TEST_ONLY" != "true" ] && [ "$PRODUCES_M2_ARTIFACTS" = "true" ]; then
   mkdir -p /tmp/m2-upload
   for repo in $REPOS; do
     if [ "$repo" = "." ]; then
