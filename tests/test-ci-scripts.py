@@ -9462,6 +9462,34 @@ def _():
         f'partial pruning must not raise; exit {result.returncode}: {result.stderr}'
 
 
+@test('runner-dag: run-when excluded level alongside DAG runners does not crash')
+def _():
+    import tempfile
+    # L2 is excluded on 'full' via run-when=[nightly], but augment (L1) is in the DAG.
+    # The pruning loop must guard against None matrices or it crashes with TypeError.
+    pipeline = {
+        'levels': [
+            {'id': 'L1', 'stacks': [
+                {'name': 'base', 'repos': ['repo-a']},
+                {'name': 'augment', 'repos': ['repo-b']},
+            ]},
+            {'id': 'L2', 'mode': 'test', 'run-when': ['nightly'],
+             'stacks': [
+                 {'name': 'tests', 'repos': ['repo-c'], 'depends-on-runners': ['augment']},
+                 {'name': 'other', 'repos': ['repo-d']},
+             ]},
+        ]
+    }
+    with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False) as f:
+        yaml.dump(pipeline, f)
+        path = f.name
+    result = subprocess.run(
+        [sys.executable, COMPUTE_MATRICES, '--pipeline', path, '--build-mode', 'full'],
+        capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, \
+        f'run-when excluded level + DAG runners must not crash: exit {result.returncode}: {result.stderr}'
+
+
 @test('runner-dag: guard does not fire when runner_dag is empty')
 def _():
     result = subprocess.run(

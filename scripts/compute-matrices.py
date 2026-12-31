@@ -798,6 +798,8 @@ def main():
         dag_names = {slot['name'] for slot in runner_dag}
         for key in list(matrices.keys()):
             matrix = matrices[key]
+            if matrix is None:
+                continue  # level excluded by run-when — not a DAG candidate
             if 'include' in matrix:
                 pruned = [e for e in matrix['include'] if e.get('name') not in dag_names]
                 if pruned:
