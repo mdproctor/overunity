@@ -803,17 +803,19 @@ jobs:
           echo "build-args=${{ inputs.build_args }}" >> "$GITHUB_OUTPUT"
           echo "test-flags=${{ needs.read-config.outputs.test-flags }}" >> "$GITHUB_OUTPUT"
 
-  # Cascade gate — verify all upstream parents completed in this cascade wave
+  # Cascade gate — verify all upstream parents have a successful build.
+  # No timestamp or wave-scoping. Correctness comes from downloading
+  # each parent's LATEST successful artifacts (latest-wins model).
   cascade-gate:
     name: "Cascade gate"
     needs: [read-config, config]
     if: >-
       needs.read-config.outputs.propagation == 'dag'
       && github.event_name == 'repository_dispatch'
-      && github.event.client_payload.cascade_started_at != ''
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.gate.outputs.ready }}
+      parent_runs: ${{ steps.gate.outputs.parent_runs }}
     steps:
       - name: Checkout overunity scripts
         uses: actions/checkout@v4
@@ -843,9 +845,7 @@ jobs:
             python3 .overunity/scripts/cascade-gate.py \
               --pipeline /tmp/topology.yaml \
               --repo "$REPO_NAME" \
-              --org "$ORG_NAME" \
-              --cascade-started-at "${{ github.event.client_payload.cascade_started_at }}" \
-              --source-repo "${{ github.event.client_payload.source_repository }}"
+              --org "$ORG_NAME"
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::No topology found — gate open by default"
@@ -2099,28 +2099,19 @@ jobs:
             echo "::notice::No cascade targets"
             exit 0
           fi
-          # Propagate cascade_id from incoming dispatch, or start a new wave.
-          # cascade_started_at uses the workflow run's createdAt — not "now" — so
-          # downstream gates see the root's start time, not the dispatch time.
+          # Propagate cascade_id for concurrency grouping + observability
           CASCADE_ID="${{ github.event.client_payload.cascade_id }}"
-          CASCADE_STARTED="${{ github.event.client_payload.cascade_started_at }}"
           if [ -z "$CASCADE_ID" ]; then
             CASCADE_ID="$RUN_ID"
-            CASCADE_STARTED="${{ github.event.repository_dispatch.created_at || github.event.workflow_run.created_at }}"
-            if [ -z "$CASCADE_STARTED" ]; then
-              CASCADE_STARTED=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json createdAt --jq '.createdAt' 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)
-            fi
           fi
-          SOURCE_SHA="${{ github.sha }}"
           for target in $(echo "$TARGETS" | python3 -c "import json,sys; [print(r) for r in json.load(sys.stdin)]"); do
             echo "::notice::Cascading to $target (source: $SOURCE_REPO, run: $RUN_ID, cascade: $CASCADE_ID)"
             gh api "repos/$target/dispatches" \
               -f event_type=cascade \
               -f "client_payload[source_repository]=$SOURCE_REPO" \
               -f "client_payload[source_run_id]=$RUN_ID" \
-              -f "client_payload[source_sha]=$SOURCE_SHA" \
+              -f "client_payload[source_sha]=${{ github.sha }}" \
               -f "client_payload[cascade_id]=$CASCADE_ID" \
-              -f "client_payload[cascade_started_at]=$CASCADE_STARTED" \
               -f "client_payload[build_mode]=full" \
               2>/dev/null && echo "  ✅ $target triggered" || echo "  ⚠️ $target trigger failed (check PAT permissions)"
           done

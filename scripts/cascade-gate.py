@@ -1,20 +1,29 @@
 #!/usr/bin/env python3
 """
-cascade-gate.py — check if all upstream parents have completed in this cascade wave.
+cascade-gate.py — verify all upstream parents have a successful build.
 
-Called by reactor.yml before the build starts. If not all parents are ready,
-exits with code 78 (EX_CONFIG) to signal "skip build, wait for more parents."
+Gate for ad-hoc DAG cascade. Checks that every parent repo (from the
+topology's per-repo edges) has at least one successful CI run. No
+timestamp or wave-scoping — correctness comes from artifact download
+pulling each parent's LATEST successful run artifacts.
+
+Design rationale (use cases):
+  UC1 (root push):  Full cascade. Parents succeed as the wave flows.
+  UC2 (mid-graph):  Only changed repo rebuilds. Stable parents have
+                    old successes — their artifacts are still correct.
+  UC3 (SCC cycle):  Same-level parents are skipped (deadlock prevention).
+  UC4 (concurrent): Multiple waves queue. Each run downloads latest
+                    artifacts — last writer wins, both are correct.
+
+Exit codes:
+  0  — all parents have a successful run, gate open
+  78 — a parent has never had a successful run (broken repo)
 
 Usage:
   python3 scripts/cascade-gate.py \
     --pipeline /path/to/topology.yaml \
-    --repo platform \
-    --org casehubio \
-    --cascade-started-at 2026-12-30T08:47:28Z
-
-Checks each parent repo's latest successful CI run. If all parents have
-a success AFTER cascade-started-at, the gate opens (exit 0). Otherwise
-exits 78 — the next parent's dispatch will re-trigger and re-check.
+    --repo engine \
+    --org casehubio
 """
 
 import argparse
@@ -22,32 +31,10 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
-
-
-def get_cascade_graph(pipeline_path, repo, org):
-    """Get parent repos from the cascade graph."""
-    scripts_dir = os.path.dirname(os.path.abspath(__file__))
-    graph_script = os.path.join(scripts_dir, 'compute-cascade-graph.py')
-    result = subprocess.run(
-        [sys.executable, graph_script, '--pipeline', pipeline_path,
-         '--repo', repo, '--format', 'json'],
-        capture_output=True, text=True, timeout=10)
-    if result.returncode != 0:
-        print(f'::warning::Failed to compute cascade graph: {result.stderr}')
-        return []
-    # compute-cascade-graph outputs dependents for --repo, not parents
-    # We need a different approach — parse the full graph and get parents
-    return []
 
 
 def get_parents(pipeline_path, repo):
-    """Get parent repos from the full cascade graph.
-
-    Excludes same-level parents — those are SCC cycle members that
-    can't gate on each other (deadlock). Only earlier-level parents
-    create real ordering constraints.
-    """
+    """Get parent repos from the cascade graph, excluding same-level SCC members."""
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     graph_script = os.path.join(scripts_dir, 'compute-cascade-graph.py')
     result = subprocess.run(
@@ -71,10 +58,10 @@ def get_parents(pipeline_path, repo):
     return filtered
 
 
-def check_parent_status(parent_repo, cascade_started_at, gh_token):
-    """Check if a parent repo has a successful CI run after the cascade started.
+def check_parent_status(parent_repo, gh_token):
+    """Check if a parent repo has any successful CI run.
 
-    Returns (ready, run_id) — run_id is set when ready=True for artifact download.
+    Returns (ready, run_id) — run_id of latest success for artifact download.
     """
     result = subprocess.run(
         ['gh', 'run', 'list', '--repo', parent_repo,
@@ -90,69 +77,53 @@ def check_parent_status(parent_repo, cascade_started_at, gh_token):
 
     runs = json.loads(result.stdout)
     if not runs:
-        print(f'  ✗ {parent_repo}: no successful runs found')
+        print(f'  ✗ {parent_repo}: no successful runs ever — repo has never built')
         return False, None
 
     run = runs[0]
-    run_time = datetime.fromisoformat(run['createdAt'].replace('Z', '+00:00'))
-
-    if run_time >= cascade_started_at:
-        print(f'  ✓ {parent_repo}: success at {run["createdAt"]} (run {run["databaseId"]})')
-        return True, str(run['databaseId'])
-    else:
-        print(f'  ✗ {parent_repo}: latest success at {run["createdAt"]} — before cascade started at {cascade_started_at.isoformat()}')
-        return False, None
+    print(f'  ✓ {parent_repo}: latest success at {run["createdAt"][:19]} (run {run["databaseId"]})')
+    return True, str(run['databaseId'])
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Cascade gate — wait for all parents')
+    parser = argparse.ArgumentParser(description='Cascade gate — verify parents have successful builds')
     parser.add_argument('--pipeline', required=True, help='Path to topology YAML')
     parser.add_argument('--repo', required=True, help='Current repo name (directory name in topology)')
     parser.add_argument('--org', required=True, help='GitHub org')
-    parser.add_argument('--cascade-started-at', required=True, help='ISO timestamp of cascade root trigger')
-    parser.add_argument('--source-repo', default='', help='Repo that dispatched this cascade (skip checking it)')
+    # Legacy args — accepted but ignored (design simplified to no-timestamp)
+    parser.add_argument('--cascade-started-at', default='', help='(ignored — kept for backward compat)')
+    parser.add_argument('--source-repo', default='', help='(ignored — kept for backward compat)')
     args = parser.parse_args()
 
-    cascade_started = datetime.fromisoformat(args.cascade_started_at.replace('Z', '+00:00'))
     gh_token = os.environ.get('GH_TOKEN', '')
 
     parents = get_parents(args.pipeline, args.repo)
 
     if not parents:
-        print('::notice::No upstream parents — gate open')
+        print('::notice::No upstream parents (or all same-level) — gate open')
         sys.exit(0)
 
     parent_repos = [f'{args.org}/{p}' for p in parents]
-    # The repo that dispatched us has already succeeded — skip checking it
-    if args.source_repo and args.source_repo in parent_repos:
-        print(f'::notice::Skipping source repo {args.source_repo} (it dispatched us)')
-        parent_repos = [p for p in parent_repos if p != args.source_repo]
-    if not parent_repos:
-        print('::notice::All parents satisfied (source repo was the only parent)')
-        sys.exit(0)
     print(f'Checking {len(parent_repos)} parent(s): {", ".join(parent_repos)}')
 
     all_ready = True
-    parent_runs = []  # [(repo, run_id)] for artifact download
+    parent_runs = []
     for parent in parent_repos:
-        ready, run_id = check_parent_status(parent, cascade_started, gh_token)
+        ready, run_id = check_parent_status(parent, gh_token)
         if not ready:
             all_ready = False
         elif run_id:
             parent_runs.append({'repo': parent, 'run_id': run_id})
 
     if all_ready:
-        print(f'::notice::All {len(parent_repos)} parents ready — gate open')
-        # Output parent run IDs for artifact download
-        print(json.dumps(parent_runs))
-        # Also write to GITHUB_OUTPUT if available
+        print(f'::notice::All {len(parent_repos)} parents have successful runs — gate open')
         output_file = os.environ.get('GITHUB_OUTPUT', '')
         if output_file:
             with open(output_file, 'a') as f:
                 f.write(f'parent_runs={json.dumps(parent_runs)}\n')
         sys.exit(0)
     else:
-        print(f'::notice::Not all parents ready — gate closed, waiting for next dispatch')
+        print(f'::notice::One or more parents have never built successfully — gate closed')
         sys.exit(78)
 
 
