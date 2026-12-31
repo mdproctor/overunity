@@ -378,6 +378,36 @@ def check_new_validations(levels, overunity_config, errors, warnings, infos, rep
                     f"    - <repo-name>/{mod}"
                 )
 
+    # --- Check 12: build-cmd + slices without slice-excludes or env var handling ---
+    for level in levels:
+        level_id = level['id']
+        n_slices = level.get('slices') or 0
+        build_cmd_overrides = level.get('build_cmd', {}) or {}
+        if n_slices > 0 and build_cmd_overrides:
+            has_excludes = bool(level.get('slice_excludes'))
+            for repo, cmd in build_cmd_overrides.items():
+                script_path = None
+                if repo_root and 'bash ' in cmd:
+                    script_file = cmd.split('bash ')[-1].strip().split()[0]
+                    script_path = os.path.join(repo_root, repo, script_file)
+                    if not os.path.isfile(script_path):
+                        script_path = os.path.join(repo_root, script_file)
+                if script_path and os.path.isfile(script_path):
+                    try:
+                        with open(script_path) as sf:
+                            script_content = sf.read()
+                        if 'OVERUNITY_SLICE_MODE' not in script_content and '--filter' not in script_content:
+                            warnings.append(
+                                f"Level {level_id} build-cmd for '{repo}' has slices: {n_slices} "
+                                f"but the script doesn't reference OVERUNITY_SLICE_MODE or --filter.\n"
+                                f"  Slice filtering may not be working — all slices may build everything.\n"
+                                f"  Fix: in '{script_file}', check OVERUNITY_SLICE_MODE and use "
+                                f"OVERUNITY_SLICE_FILTERS to narrow the build scope.\n"
+                                f"  Or use slice-excludes: in pipeline.yaml for packages needing special handling."
+                            )
+                    except Exception:
+                        pass
+
     # --- Check 13: slices > 26 exhausts single-letter labels (a–z) ---
     for level in levels:
         n = level.get('slices') or 0

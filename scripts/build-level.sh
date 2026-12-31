@@ -221,21 +221,23 @@ if [ -n "${SLICE_LABEL:-}" ]; then
     echo "::error::Slice assignments not found: $ASSIGNMENTS (was slice-plan artifact downloaded to build/?)"
     exit 1
   fi
-  SLICE_MODULES=$(python3 -c "
+  SLICE_DATA=$(python3 -c "
 import json, sys
 data = json.load(open('$ASSIGNMENTS'))
 label = '$SLICE_LABEL'
 for item in data:
     if item.get('level') == '$LEVEL':
-        # Paths are relative to the repo dir (pom.xml basedir) — no repo/ prefix.
-        # -f incubator-kie/pom.xml -pl kie-api is correct;
-        # -f incubator-kie/pom.xml -pl incubator-kie/kie-api resolves to the wrong path.
         base = list(item.get('base', []))
         slices = list(item.get('slices', {}).get(label, []))
+        excludes = list(item.get('slice_excludes', []))
         print(','.join(base + slices))
+        print('|'.join(excludes))
         sys.exit(0)
 print('')
+print('')
 " 2>/dev/null || true)
+  SLICE_MODULES=$(echo "$SLICE_DATA" | head -1)
+  SLICE_EXCLUDES=$(echo "$SLICE_DATA" | tail -1)
   if [ -z "$SLICE_MODULES" ]; then
     echo "::warning::No modules found for slice $SLICE_LABEL at level $LEVEL — empty slice, skipping"
     exit 0
@@ -246,8 +248,19 @@ print('')
   else
     SLICE_FLAGS=$(provider_slice_flags "$SLICE_MODULES")
   fi
+  if [ -n "$SLICE_EXCLUDES" ]; then
+    EXCLUDE_FLAGS=""
+    IFS='|' read -ra EXCL_ARRAY <<< "$SLICE_EXCLUDES"
+    for excl in "${EXCL_ARRAY[@]}"; do
+      [ -n "$excl" ] && SLICE_FLAGS="$SLICE_FLAGS --filter \"!$excl\""
+    done
+    echo "::notice::Slice excludes: $SLICE_EXCLUDES"
+  fi
   echo "::notice::Slice mode: label=$SLICE_LABEL, $SLICE_COUNT modules, flags: $SLICE_FLAGS"
   BUILD_EXTRA="${BUILD_EXTRA:+$BUILD_EXTRA }$SLICE_FLAGS"
+  export OVERUNITY_SLICE_MODE=true
+  export OVERUNITY_SLICE_LABEL="$SLICE_LABEL"
+  export OVERUNITY_SLICE_FILTERS="$SLICE_FLAGS"
 fi
 
 REPO_COUNT=$(echo $REPOS | wc -w)

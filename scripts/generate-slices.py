@@ -379,6 +379,22 @@ def assign_modules(modules, dependents, deps_of, n_slices, repo_dir, pins=None):
     return base, slices, slice_times
 
 
+def _build_npm_name_map(repo_dir):
+    """Map npm package names to relative directory paths."""
+    import glob
+    name_to_path = {}
+    for pkg_json in glob.glob(os.path.join(repo_dir, '*/*/package.json')):
+        try:
+            with open(pkg_json) as f:
+                pkg = json.load(f)
+            name = pkg.get('name', '')
+            if name:
+                name_to_path[name] = os.path.relpath(os.path.dirname(pkg_json), repo_dir)
+        except Exception:
+            pass
+    return name_to_path
+
+
 def topo_sort(modules, deps_of):
     """Topological sort of modules respecting dependencies."""
     visited = set()
@@ -424,10 +440,9 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
 
     mode = level.get('mode', '')
     deps_of = {}
+    slice_excludes = level.get('slice-excludes', [])
 
     if mode == 'test':
-        # Test mode: flat bin-pack by estimated test time, no dependency graph needed.
-        # All JARs are pre-built; each module's tests run independently.
         base_modules, slices, slice_times = assign_test_modules(modules, n_slices, repo_dir)
         total_testable = sum(len(s) for s in slices)
         print(f'\n  {level_id} ({repo_name}): {len(modules)} modules → '
@@ -438,12 +453,30 @@ def process_level(level, repo_root, output_dir, dry_run=False, group_id='', org=
         base_modules, slices, slice_times = assign_modules(
             modules, dependents, deps_of, n_slices, repo_dir, pins=pins)
 
+    if slice_excludes:
+        exclude_paths = set()
+        if level_provider in ('npm', 'pnpm'):
+            name_to_path = _build_npm_name_map(repo_dir)
+            for exc in slice_excludes:
+                path = name_to_path.get(exc, exc)
+                exclude_paths.add(path)
+        else:
+            exclude_paths = set(slice_excludes)
+        before = len(base_modules)
+        base_modules -= exclude_paths
+        for sl in slices:
+            sl[:] = [m for m in sl if m not in exclude_paths]
+        removed = before - len(base_modules) + sum(1 for e in exclude_paths if e not in base_modules)
+        if exclude_paths:
+            print(f'    slice-excludes: removed {len(exclude_paths)} package(s) from slice assignments')
+
     result = {
         'level': level_id,
         'repo': repo_name,
         'total_modules': len(modules),
         'base': sorted(list(base_modules)),
         'base_count': len(base_modules),
+        'slice_excludes': slice_excludes,
         'slices': {},
     }
 
