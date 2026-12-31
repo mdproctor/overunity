@@ -176,6 +176,7 @@ jobs:
       build-provider: ${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}
       build-flags: ${{ steps.config.outputs.OVERUNITY_BUILD_FLAGS }}
       test-flags: ${{ steps.config.outputs.OVERUNITY_TEST_FLAGS }}
+      skip-quality-gates: ${{ steps.config.outputs.OVERUNITY_SKIP_QUALITY_GATES }}
       maven-version: ${{ steps.config.outputs.OVERUNITY_MAVEN_VERSION }}
       java-version: ${{ steps.config.outputs.OVERUNITY_JAVA_VERSION }}
       node-version: ${{ steps.config.outputs.OVERUNITY_NODE_VERSION }}
@@ -784,19 +785,20 @@ jobs:
           python3 .overunity/scripts/compute-matrices.py --pipeline="${{ needs.read-config.outputs.pipeline-path }}" --resume-from="${{ inputs.resume_from }}" --resume-repos="$RESUME_REPOS" --build-mode="${{ inputs.build_mode }}" --build-file="$BUILD_FILE" --repo-name="${{ github.event.repository.name }}" --test-timing="${{ steps.test-timing.outputs.effective }}" $CUSTOM_ARG $TIMING_ARG >> "$GITHUB_OUTPUT"
       - name: Compute build flags
         id: flags
+        env:
+          OVERUNITY_SKIP_QUALITY_GATES: ${{ needs.read-config.outputs.skip-quality-gates || 'false' }}
         run: |
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
-          SKIP_FLAG=$(provider_skip_tests_flag)
           CONSUMER_FLAGS="${{ needs.read-config.outputs.build-flags }}"
           FLAGS=""
           BUILD_MODE="${{ inputs.build_mode }}"
           if [ "$BUILD_MODE" = "compile" ]; then
             # Use consumer-defined flags from overunity.yaml build.flags if set,
-            # otherwise fall back to provider skip-tests flag only.
+            # otherwise use provider_build_flags (includes skip-quality-gates when enabled).
             if [ -n "$CONSUMER_FLAGS" ]; then
               FLAGS="$CONSUMER_FLAGS"
             else
-              FLAGS="$SKIP_FLAG"
+              FLAGS=$(provider_build_flags "$BUILD_MODE")
             fi
           fi
           echo "build-flags=$FLAGS" >> "$GITHUB_OUTPUT"

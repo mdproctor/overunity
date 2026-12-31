@@ -119,6 +119,7 @@ def resolve_config(raw):
         'OVERUNITY_MAVEN_MIRROR': build.get('maven-mirror', 'https://maven-central.storage.googleapis.com/maven2').rstrip('/'),
         'OVERUNITY_BUILD_FLAGS': build.get('flags', ''),
         'OVERUNITY_TEST_FLAGS': build.get('test-flags', ''),
+        'OVERUNITY_SKIP_QUALITY_GATES': 'true' if build.get('skip-quality-gates', False) else 'false',
         'OVERUNITY_MAVEN_VERSION': build.get('maven-version', '3.9.12'),
         'OVERUNITY_MIRROR_SEED': ' '.join(build.get('mirror-seed', [])),
         'OVERUNITY_MIRROR_PRIME': ' '.join(build.get('mirror-prime', [])),

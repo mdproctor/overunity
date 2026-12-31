@@ -7475,6 +7475,76 @@ def _():
         os.unlink(path)
 
 
+# ── skip-quality-gates tests ─────────────────────────────────────
+
+GRADLE_PROVIDER = os.path.join(REPO_ROOT, 'scripts', 'providers', 'gradle', 'provider.sh')
+
+@test('read-config: skip-quality-gates defaults to false')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven'}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('OVERUNITY_SKIP_QUALITY_GATES') == 'false', \
+            f"Expected 'false', got {config.get('OVERUNITY_SKIP_QUALITY_GATES')}"
+    finally:
+        os.unlink(path)
+
+@test('read-config: skip-quality-gates=true propagates')
+def _():
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as f:
+        yaml.dump({'org': 'test', 'build': {'provider': 'maven', 'skip-quality-gates': True}}, f)
+        path = f.name
+    try:
+        result = subprocess.run(
+            [sys.executable, READ_CONFIG, '--config', path, '--json'],
+            capture_output=True, text=True)
+        config = json.loads(result.stdout)
+        assert config.get('OVERUNITY_SKIP_QUALITY_GATES') == 'true', \
+            f"Expected 'true', got {config.get('OVERUNITY_SKIP_QUALITY_GATES')}"
+    finally:
+        os.unlink(path)
+
+@test('maven provider: skip-quality-gates flags absent when not set')
+def _():
+    result = subprocess.run(
+        ['bash', '-c',
+         f'source {MAVEN_PROVIDER} && OVERUNITY_SKIP_QUALITY_GATES=false provider_build_flags compile'],
+        capture_output=True, text=True)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    assert 'checkstyle.skip' not in result.stdout, \
+        f'checkstyle.skip should not appear when skip-quality-gates=false: {result.stdout}'
+
+@test('maven provider: skip-quality-gates flags present when enabled')
+def _():
+    result = subprocess.run(
+        ['bash', '-c',
+         f'source {MAVEN_PROVIDER} && OVERUNITY_SKIP_QUALITY_GATES=true provider_build_flags compile'],
+        capture_output=True, text=True)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    assert 'checkstyle.skip=true' in result.stdout, \
+        f'checkstyle.skip=true missing: {result.stdout}'
+    assert 'archunit.skip=true' in result.stdout, \
+        f'archunit.skip=true missing: {result.stdout}'
+    assert 'spotless.check.skip=true' in result.stdout, \
+        f'spotless.check.skip=true missing: {result.stdout}'
+
+@test('gradle provider: skip-quality-gates flags present when enabled')
+def _():
+    if not os.path.exists(GRADLE_PROVIDER):
+        return  # gradle provider optional
+    result = subprocess.run(
+        ['bash', '-c',
+         f'source {GRADLE_PROVIDER} && OVERUNITY_SKIP_QUALITY_GATES=true provider_build_flags compile'],
+        capture_output=True, text=True)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    assert 'checkstyleMain' in result.stdout or 'spotlessCheck' in result.stdout, \
+        f'gradle quality gate skip flags missing: {result.stdout}'
+
 # ── DORA-lite metric tests ───────────────────────────────────────
 
 from datetime import datetime, timezone

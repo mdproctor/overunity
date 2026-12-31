@@ -191,3 +191,15 @@ provider_module_graph() { :; }
 provider_generate_slice_file() { :; }
 provider_slice_flags() { local modules="$1"; echo "-pl $modules"; }
 provider_verify_artifacts() { return 0; }
+
+provider_build_flags() {
+  local BUILD_MODE="${1:-compile}"
+  local FLAGS="--no-daemon"
+  if [ "$BUILD_MODE" = "compile" ]; then
+    FLAGS="$FLAGS -x test"
+  fi
+  if [ "${OVERUNITY_SKIP_QUALITY_GATES:-false}" = "true" ]; then
+    FLAGS="$FLAGS -x checkstyleMain -x checkstyleTest -x pmdMain -x pmdTest -x spotbugsMain -x spotlessCheck"
+  fi
+  echo "$FLAGS"
+}
