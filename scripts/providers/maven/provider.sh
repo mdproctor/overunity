@@ -721,6 +721,51 @@ print(f'''<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 "
 }
 
+provider_augment_modules() {
+  # Return comma-separated list of modules that need Quarkus augmentation.
+  # Walks the reactor tree (same as provider_discover_modules) and filters
+  # for modules with quarkus-maven-plugin. Excludes orphaned POMs that exist
+  # on disk but aren't wired into any parent POM.
+  local repo_dir="$1"
+  python3 -c "
+import xml.etree.ElementTree as ET, os
+ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+repo = '$repo_dir'
+
+def walk_reactor(pom_path, rel_prefix=''):
+    try:
+        root = ET.parse(pom_path).getroot()
+    except Exception:
+        return
+    child_mods = root.findall('m:modules/m:module', ns) or root.findall('modules/module')
+    if not child_mods:
+        rel = rel_prefix.strip('/')
+        if rel:
+            yield rel
+        return
+    for m in child_mods:
+        sub_rel = (rel_prefix + '/' + (m.text or '')).lstrip('/')
+        sub_pom = os.path.join(repo, sub_rel, 'pom.xml')
+        if os.path.isfile(sub_pom):
+            yield from walk_reactor(sub_pom, sub_rel)
+
+reactor = set(walk_reactor(os.path.join(repo, 'pom.xml')))
+quarkus = []
+for mod in sorted(reactor):
+    pom = os.path.join(repo, mod, 'pom.xml')
+    try:
+        root = ET.parse(pom).getroot()
+        for plugin in root.findall('.//m:plugin', ns):
+            aid = plugin.find('m:artifactId', ns)
+            if aid is not None and 'quarkus-maven-plugin' in (aid.text or ''):
+                quarkus.append(mod)
+                break
+    except Exception:
+        pass
+print(','.join(quarkus))
+"
+}
+
 provider_slice_flags() {
   # Maven slice mode: include the slice modules plus their ancestors (-am).
   # -am is needed because provider_module_graph tracks Java-level deps but
