@@ -859,10 +859,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
           PARENT_RUNS: ${{ steps.gate.outputs.parent_runs }}
           PROJECT_KEY: ${{ needs.read-config.outputs.project-key }}
-          CACHE_PATH: ~/.m2/repository
           ARTIFACT_GROUP: ${{ needs.read-config.outputs.artifact-group }}
         run: |
-          ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
+          CACHE_PATH="${HOME}/.m2/repository"
+          export ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
           mkdir -p "$ARTIFACT_PATH"
           echo "$PARENT_RUNS" | python3 -c "
           import json, sys, subprocess, os
