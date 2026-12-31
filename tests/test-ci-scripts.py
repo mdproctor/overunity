@@ -9586,6 +9586,52 @@ def _():
     assert len(includes) == 1, f'expected 1 entry (not expanded): {includes}'
     assert 'os' not in includes[0], f'os field must not appear: {includes[0]}'
 
+# ── matrix-expanded: non-sliced test level cross-product ──────────
+
+@test('matrix-expanded: non-sliced test level produces stacks*os*java entries')
+def _():
+    level = {
+        'id': 'L2', 'mode': 'test',
+        'os-matrix': ['ubuntu-latest', 'windows-latest'],
+        'java-matrix': ['17', '21'],
+        'stacks': [
+            {'name': 'module-a', 'repos': ['repo-a']},
+            {'name': 'module-b', 'repos': ['repo-b']},
+        ],
+    }
+    matrix = _cm.build_matrix(level, build_mode='full')
+    includes = matrix.get('include', [])
+    # 2 stacks × 2 os × 2 java = 8 entries
+    assert len(includes) == 8, f'expected 8 entries, got {len(includes)}'
+
+@test('matrix-expanded: non-sliced test level entry names include os_short and javaVER')
+def _():
+    level = {
+        'id': 'L2', 'mode': 'test',
+        'os-matrix': ['windows-latest'],
+        'java-matrix': ['21'],
+        'stacks': [{'name': 'mvel', 'repos': ['mvel']}],
+    }
+    matrix = _cm.build_matrix(level, build_mode='full')
+    name = matrix['include'][0]['name']
+    assert 'windows' in name, f'os_short missing: {name}'
+    assert 'java21' in name, f'javaVER missing: {name}'
+
+@test('matrix-expanded: non-sliced test level not expanded when matrix-when unmatched')
+def _():
+    level = {
+        'id': 'L2', 'mode': 'test',
+        'os-matrix': ['ubuntu-latest', 'windows-latest'],
+        'java-matrix': ['17', '21'],
+        'matrix-when': ['nightly'],
+        'stacks': [{'name': 'module-a', 'repos': ['repo-a']}],
+    }
+    matrix = _cm.build_matrix(level, build_mode='full')
+    includes = matrix.get('include', [])
+    # matrix-when=[nightly] on full → NOT expanded → 1 stack entry
+    assert len(includes) == 1, f'expected 1 (not expanded), got {len(includes)}'
+    assert 'os' not in includes[0], f'os must not appear on non-expanded: {includes[0]}'
+
 # ── Cascade graph tests ──────────────────────────────────────────
 
 COMPUTE_CASCADE = os.path.join(REPO_ROOT, 'scripts', 'compute-cascade-graph.py')
