@@ -16,6 +16,23 @@ import '../config/build-config.js';
 import '../config/backend-config.js';
 import '../apply/file-output.js';
 
+/** Returns an updated set of BOM candidates the user has explicitly removed.
+ *  Compares prev and next base-modules; any candidate present in prev but absent
+ *  in next is added to the returned removed set. */
+export function updateRemovedBomCandidates(
+  prev: string[],
+  next: string[],
+  candidates: Set<string>,
+  removed: Set<string>,
+): Set<string> {
+  const nextSet = new Set(next);
+  const added = prev.filter(m => candidates.has(m) && !nextSet.has(m));
+  if (added.length === 0) return removed;
+  const updated = new Set(removed);
+  for (const m of added) updated.add(m);
+  return updated;
+}
+
 interface ExtensionManifest {
   backends: Record<string, { composedSchema: any; implementations: any[] }>;
   providers: { composedSchema: any; baseSchema: any; implementations: any[] };
@@ -42,6 +59,7 @@ export class SetupWizard extends LitElement {
   @state() private scannedRepos: ScannedRepo[] = [];
   @state() private scanning = false;
   @state() private bomCandidates: string[] = [];
+  private removedBomCandidates: Set<string> = new Set();
   @state() private depEdges: DepEdge[] = [];
   @state() private workspace: Workspace = createWorkspace('Default');
   @state() private manifest: ExtensionManifest | null = null;
@@ -142,7 +160,8 @@ export class SetupWizard extends LitElement {
     this.topology = { ...this.topology, levels };
     if (this.bomCandidates.length > 0) {
       const existing: string[] = (this.topology.buildConfig['base-modules'] as string[] | undefined) ?? [];
-      const merged = [...new Set([...existing, ...this.bomCandidates])];
+      const toAdd = this.bomCandidates.filter(c => !this.removedBomCandidates.has(c));
+      const merged = [...new Set([...existing, ...toAdd])];
       this.topology = {
         ...this.topology,
         buildConfig: { ...this.topology.buildConfig, 'base-modules': merged },
@@ -353,6 +372,11 @@ export class SetupWizard extends LitElement {
             .providerSchema=${this.manifest?.providers.composedSchema ?? {}}
             .baseSchema=${this.manifest?.providers.baseSchema ?? {}}
             @config-changed=${(e: CustomEvent) => {
+              const prevModules: string[] = (this.topology.buildConfig['base-modules'] as string[] | undefined) ?? [];
+              const nextModules: string[] = (e.detail['base-modules'] as string[] | undefined) ?? [];
+              this.removedBomCandidates = updateRemovedBomCandidates(
+                prevModules, nextModules, new Set(this.bomCandidates), this.removedBomCandidates,
+              );
               this.topology = { ...this.topology, buildConfig: e.detail };
             }}
           ></build-config-editor>`;
