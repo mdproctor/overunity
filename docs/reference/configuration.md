@@ -177,6 +177,12 @@ build:
   # Reduce to 1 if no build plugins inspect git history.
   submodule-depth: 50
 
+  # When false, Finalize skips the snapshot artifact upload (~5m saved).
+  # The warm cache (actions/cache/save) still runs — only the downloadable
+  # artifact copy is skipped. Set to false for single-pipeline consumers
+  # that don't need the snapshot artifact for individual-repo builds.
+  snapshot-artifact: false
+
   # When to run tests relative to compilation (default: skip).
   # per-level: test each level as it compiles, alongside downstream compile.
   # after-pipeline: test after all levels compile. skip: no tests.
@@ -341,6 +347,7 @@ default project key for cache naming.
 | `test-timing` | string | `skip` | Controls when tests run relative to compilation in multi-level pipelines. `skip` = no tests (compile only). `per-level` = test each level as soon as it compiles, alongside downstream compilation. `after-pipeline` = compile all levels first, then test sequentially. Override via dispatch input: `-f test_timing=per-level`. The dispatch input takes precedence over the config value. |
 | `skip-quality-gates` | boolean | `false` | When `true`, the maven and gradle providers add skip flags for common quality gate plugins during compile mode: `-Dcheckstyle.skip=true -Dformatter.skip=true -Darchunit.skip=true -Dpmd.skip=true -Dspotbugs.skip=true -Dspotless.check.skip=true -Dsurefire.redirectTestOutputToFile=true`. Useful when quality gate enforcement runs in a separate dedicated CI step. Consumers can still pass plugin-specific flags via `extra-args` per level. |
 | `cache-source` | string | `""` | Repository to restore warm cache from on cache miss (e.g. `casehubio/casehub-all`). The source repo's latest successful run must have a `warm-cache` artifact. Fallback chain: local cache hit → L0 restore from source → resolve from internet. Requires `GH_PAT` secret for cross-repo access. |
+| `snapshot-artifact` | boolean | `true` | When `false`, Finalize skips the snapshot artifact upload (a second copy of the merged cache uploaded as a downloadable artifact). The warm cache (`actions/cache/save`) still runs. Set to `false` for single-pipeline consumers — saves ~5 minutes per build. Only needed for multi-repo pipelines where individual repos download the snapshot artifact to build against without running the full pipeline. |
 
 ### `pipeline`
 
@@ -644,7 +651,11 @@ Downstream repos must:
 | `OVERUNITY_HEAL_BUILD_WARNINGS` | `healing.build-time-warnings` |
 | `OVERUNITY_HEAL_WARN_THRESHOLD` | `healing.warn-threshold` |
 | `OVERUNITY_HEAL_CONSEC_FAILURES` | `healing.consecutive-failures` |
+| `OVERUNITY_SNAPSHOT_ARTIFACT` | `build.snapshot-artifact` |
 | `OVERUNITY_DEEP_VALIDATE` | Env var only — set `true` for full CRC artifact validation (diagnostic mode) |
+| `OVERUNITY_SLICE_MODE` | Set to `true` by `build-level.sh` when the job is a slice (not from config) |
+| `OVERUNITY_SLICE_LABEL` | Slice label (`a`, `b`, ...) — set by `build-level.sh` in slice mode |
+| `OVERUNITY_SLICE_FILTERS` | Provider-specific filter flags — set by `build-level.sh` in slice mode. For pnpm: `--workspace-concurrency=1 --filter "./pkg/a" ...`. For Maven: `-pl mod1,mod2 -am`. Custom `build-cmd` scripts should check `OVERUNITY_SLICE_MODE=true` and use this variable instead of parsing positional args. |
 
 ## Caller Workflow Requirements
 

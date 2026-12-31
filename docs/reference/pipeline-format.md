@@ -379,6 +379,33 @@ Pinned modules are placed first; remaining modules are bin-packed
 around them. Pin names must match module directory names. Slice
 labels are lowercase letters (`a` through `z`).
 
+### Slice Excludes
+
+Remove specific packages from slice assignments entirely. Overunity
+adds negation filters (`--filter '!@pkg'` for pnpm, exclusions from
+`-pl` for Maven) so the build skips them automatically.
+
+```yaml
+- id: L2
+  repos: [my-tools]
+  slices: 6
+  provider: pnpm
+  slice-excludes:
+    - "@my-scope/problem-package"     # npm package name
+    - "@my-scope/manual-build-pkg"
+```
+
+**When to use:** Packages that need manual pre-build before the
+recursive workspace build — self-referential imports in pnpm isolated
+mode, broken `${configDir}` resolution in TypeScript configs, or
+packages whose `build:prod` script has side effects incompatible with
+filtered execution. The build script handles these packages manually,
+then `slice-excludes` keeps them out of the filtered pnpm build.
+
+For pnpm providers, names are npm package names (e.g.
+`@kie-tools-core/envelope-bus`). For Maven, names are module directory
+paths (e.g. `my-module/sub-module`).
+
 ## Parallelism with `depends-on`
 
 By default, levels run sequentially (level N+1 waits for level N). Use `depends-on:` to

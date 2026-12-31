@@ -198,6 +198,55 @@ levels:
       - [my-tools]
 ```
 
+#### pnpm slicing best practices
+
+**Use `OVERUNITY_SLICE_MODE` in custom build scripts.** When a pnpm level
+uses both `build-cmd:` and `slices:`, overunity exports three env vars in
+slice mode. The build script should check these instead of parsing `$*`:
+
+```bash
+if [ "${OVERUNITY_SLICE_MODE:-}" = "true" ]; then
+  pnpm $OVERUNITY_SLICE_FILTERS build:prod
+else
+  pnpm -r --filter './packages/**' --workspace-concurrency=1 build:prod
+fi
+```
+
+`OVERUNITY_SLICE_FILTERS` already contains `--workspace-concurrency=1`
+and all `--filter` flags including any `slice-excludes` negations.
+
+**Use `slice-excludes` for packages with pnpm isolated mode issues.**
+Packages that need manual pre-build (self-referential imports, broken
+`${configDir}` resolution) should be excluded from slicing and built
+manually before the filtered pnpm build:
+
+```yaml
+# pipeline.yaml
+- id: L2
+  slices: 6
+  provider: pnpm
+  slice-excludes:
+    - "@my-scope/problem-package"
+  build-cmd:
+    my-tools: bash scripts/build-tools.sh
+```
+
+The build script builds the excluded package manually, then runs the
+filtered pnpm build. Overunity removes excluded packages from every
+slice's module list and adds `--filter '!@my-scope/problem-package'`
+to the filter flags automatically.
+
+**pnpm slices don't upload m2 artifacts.** Overunity automatically
+skips the Maven artifact upload step for pnpm/npm providers. pnpm
+jobs download Maven artifacts from earlier levels but don't produce
+new ones — the upload would be a pure round-trip.
+
+**`--workspace-concurrency=1` is required.** Without it, pnpm starts
+packages concurrently before their dependencies' `dist/` exists,
+causing cascading "Cannot find module" TypeScript errors that look like
+source bugs. The `provider_slice_flags` function includes this flag
+automatically in all pnpm slice configurations.
+
 ### gradle
 
 **Status:** Working implementation
