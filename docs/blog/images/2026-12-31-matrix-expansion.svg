@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" font-family="ui-monospace, monospace" font-size="12">
+  <rect width="760" height="400" fill="#0d1117"/>
+
+  <!-- Left: compile level (single) -->
+  <text x="130" y="28" text-anchor="middle" fill="#8b949e" font-size="11" font-weight="600">COMPILE (always single-combo)</text>
+  <rect x="40" y="38" width="180" height="44" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="130" y="58" text-anchor="middle" fill="#c9d1d9">L1: compile</text>
+  <text x="130" y="74" text-anchor="middle" fill="#8b949e" font-size="11">ubuntu-latest / java21</text>
+
+  <!-- Arrow down from L1 -->
+  <line x1="130" y1="82" x2="130" y2="114" stroke="#484f58" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+  <!-- Middle: full build (single-combo test) -->
+  <text x="130" y="136" text-anchor="middle" fill="#8b949e" font-size="11" font-weight="600">build_mode=full → 4 slices</text>
+  <rect x="40" y="146" width="180" height="44" rx="6" fill="#161b22" stroke="#79c0ff"/>
+  <text x="130" y="167" text-anchor="middle" fill="#79c0ff">L3: mode: test</text>
+  <text x="130" y="181" text-anchor="middle" fill="#8b949e" font-size="11">4 runner-slots (DAG active)</text>
+
+  <!-- Right: nightly (expanded matrix) -->
+  <text x="510" y="28" text-anchor="middle" fill="#8b949e" font-size="11" font-weight="600">build_mode=nightly → 36 matrix entries</text>
+
+  <!-- os labels -->
+  <text x="370" y="58" text-anchor="middle" fill="#8b949e" font-size="10">ubuntu</text>
+  <text x="510" y="58" text-anchor="middle" fill="#8b949e" font-size="10">macos</text>
+  <text x="650" y="58" text-anchor="middle" fill="#8b949e" font-size="10">windows</text>
+
+  <!-- java labels -->
+  <text x="310" y="100" fill="#8b949e" font-size="10">java17</text>
+  <text x="310" y="160" fill="#8b949e" font-size="10">java21</text>
+  <text x="310" y="220" fill="#8b949e" font-size="10">java25</text>
+
+  <!-- 3×3 grid of slice boxes (each box = one entry for one OS/JVM combo across 4 slices) -->
+  <!-- Row java17 -->
+  <rect x="345" y="82" width="50" height="30" rx="4" fill="#161b22" stroke="#238636"/>
+  <text x="370" y="101" text-anchor="middle" fill="#3fb950" font-size="9">×4 slices</text>
+  <rect x="485" y="82" width="50" height="30" rx="4" fill="#161b22" stroke="#238636"/>
+  <text x="510" y="101" text-anchor="middle" fill="#3fb950" font-size="9">×4 slices</text>
+  <rect x="625" y="82" width="50" height="30" rx="4" fill="#161b22" stroke="#238636"/>
+  <text x="650" y="101" text-anchor="middle" fill="#3fb950" font-size="9">×4 slices</text>
+
+  <!-- Row java21 -->
+  <rect x="345" y="142" width="50" height="30" rx="4" fill="#161b22" stroke="#238636"/>
+  <text x="370" y="161" text-anchor="middle" fill="#3fb950" font-size="9">×4 slices</text>
+  <rect x="485" y="142" width="50" height="30" rx="4" fill="#161b22" stroke="#238636"/>
+  <text x="510" y="161" text-anchor="middle" fill="#3fb950" font-size="9">×4 slices</text>
+  <rect x="625" y="142" width="50" height="30" rx="4" fill="#161b22" stroke="#238636"/>
+  <text x="650" y="161" text-anchor="middle" fill="#3fb950" font-size="9">×4 slices</text>
+
+  <!-- Row java25 -->
+  <rect x="345" y="202" width="50" height="30" rx="4" fill="#161b22" stroke="#238636"/>
+  <text x="370" y="221" text-anchor="middle" fill="#3fb950" font-size="9">×4 slices</text>
+  <rect x="485" y="202" width="50" height="30" rx="4" fill="#161b22" stroke="#238636"/>
+  <text x="510" y="221" text-anchor="middle" fill="#3fb950" font-size="9">×4 slices</text>
+  <rect x="625" y="202" width="50" height="30" rx="4" fill="#161b22" stroke="#238636"/>
+  <text x="650" y="221" text-anchor="middle" fill="#3fb950" font-size="9">×4 slices</text>
+
+  <!-- Total label -->
+  <text x="510" y="258" text-anchor="middle" fill="#f0f6fc" font-size="12" font-weight="600">3 OS × 3 JVM × 4 slices = 36 runners</text>
+  <text x="510" y="274" text-anchor="middle" fill="#8b949e" font-size="11">depends-on-runners suppressed (DAG stays within 8-slot limit)</text>
+
+  <!-- Note below left side -->
+  <text x="130" y="210" text-anchor="middle" fill="#8b949e" font-size="10">artifacts from L1 downloaded</text>
+  <text x="130" y="224" text-anchor="middle" fill="#8b949e" font-size="10">by all runners (no renaming)</text>
+
+  <!-- Pipeline config box -->
+  <rect x="40" y="300" width="680" height="80" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="380" y="320" text-anchor="middle" fill="#8b949e" font-size="11">pipeline.yaml</text>
+  <text x="66" y="342" fill="#79c0ff" font-size="11">run-when: [full, nightly]</text>
+  <text x="66" y="358" fill="#79c0ff" font-size="11">os-matrix: [ubuntu-latest, macos-latest, windows-latest]</text>
+  <text x="66" y="374" fill="#79c0ff" font-size="11">java-matrix: ['17', '21', '25']     matrix-when: [nightly]</text>
+
+  <defs>
+    <marker id="arr2" markerWidth="8" markerHeight="8" refX="4" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L6,3 z" fill="#484f58"/>
+    </marker>
+  </defs>
+</svg>
