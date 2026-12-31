@@ -78,6 +78,11 @@ def parse_pipeline_yaml(pipeline_path):
             'depends_on': level.get('depends-on', []),
             'artifact_install': level.get('artifact-install', []),
             'build_cmd': level.get('build-cmd', {}),
+            'mode': level.get('mode', ''),
+            'os-matrix': level.get('os-matrix'),
+            'java-matrix': level.get('java-matrix'),
+            'run-when': level.get('run-when'),
+            'matrix-when': level.get('matrix-when'),
         })
 
         if level.get('resume'):
@@ -383,6 +388,24 @@ def check_new_validations(levels, overunity_config, errors, warnings, infos, rep
                 f"index >= 26 raises IndexError.\n"
                 f"  Fix: set slices to 26 or fewer."
             )
+
+    # --- Check 14: os-matrix/java-matrix on non-test levels ---
+    for level in levels:
+        level_id = level['id']
+        is_test = level.get('mode', '') == 'test'
+        for field in ('os-matrix', 'java-matrix'):
+            if level.get(field) is not None and not is_test:
+                warnings.append(
+                    f"Level {level_id}: '{field}' is ignored on non-test levels. "
+                    f"Add 'mode: test' to enable matrix expansion."
+                )
+        for field in ('run-when', 'matrix-when'):
+            val = level.get(field)
+            if val is not None and not isinstance(val, list):
+                warnings.append(
+                    f"Level {level_id}: '{field}' must be a list of strings, "
+                    f"got {type(val).__name__}."
+                )
 
 
 def main():

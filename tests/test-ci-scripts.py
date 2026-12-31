@@ -9711,6 +9711,62 @@ def _():
     assert 'pages' in deps, f'pages (L2 depends-on L0) should depend on platform, got {deps}'
 
 
+# ── check-pipeline-consistency: run-when/matrix field validation ──
+
+CHECK_CONSISTENCY = os.path.join(REPO_ROOT, 'scripts', 'check-pipeline-consistency.py')
+
+@test('pipeline-consistency: run-when as list passes without warning')
+def _():
+    import tempfile
+    pipeline = {'levels': [
+        {'id': 'L1', 'stacks': [{'name': 'a', 'repos': ['r']}]},
+        {'id': 'L2', 'mode': 'test', 'run-when': ['full', 'nightly'],
+         'stacks': [{'name': 'b', 'repos': ['r']}]},
+    ]}
+    with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False) as f:
+        yaml.dump(pipeline, f)
+        path = f.name
+    result = subprocess.run([sys.executable, CHECK_CONSISTENCY, '--pipeline', path],
+                            capture_output=True, text=True, timeout=10)
+    combined = result.stdout + result.stderr
+    assert 'os-matrix' not in combined.lower(), \
+        f'unexpected os-matrix warning on valid config: {combined}'
+
+@test('pipeline-consistency: os-matrix on compile level emits warning')
+def _():
+    import tempfile
+    pipeline = {'levels': [
+        {'id': 'L1', 'os-matrix': ['ubuntu-latest', 'macos-latest'],
+         'stacks': [{'name': 'a', 'repos': ['r']}]},
+    ]}
+    with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False) as f:
+        yaml.dump(pipeline, f)
+        path = f.name
+    result = subprocess.run([sys.executable, CHECK_CONSISTENCY, '--pipeline', path],
+                            capture_output=True, text=True, timeout=10)
+    combined = result.stdout + result.stderr
+    assert 'os-matrix' in combined.lower(), \
+        f'expected os-matrix warning on compile level: {combined}'
+
+@test('pipeline-consistency: os-matrix on mode:test level passes without warning')
+def _():
+    import tempfile
+    pipeline = {'levels': [
+        {'id': 'L1', 'stacks': [{'name': 'a', 'repos': ['r']}]},
+        {'id': 'L2', 'mode': 'test', 'os-matrix': ['ubuntu-latest'],
+         'stacks': [{'name': 'b', 'repos': ['r']}]},
+    ]}
+    with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False) as f:
+        yaml.dump(pipeline, f)
+        path = f.name
+    result = subprocess.run([sys.executable, CHECK_CONSISTENCY, '--pipeline', path],
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, f'exit {result.returncode}: {result.stderr}'
+    combined = result.stdout + result.stderr
+    assert 'os-matrix' not in combined.lower(), \
+        f'unexpected os-matrix warning on test level: {combined}'
+
+
 if failures:
     print(f'FAILED: {len(failures)} test(s)')
     for f in failures:
