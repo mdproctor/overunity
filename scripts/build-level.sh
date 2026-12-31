@@ -357,7 +357,7 @@ for repo in $REPOS; do
 
   if [ -n "$CUSTOM_CMD" ]; then
     echo "::notice::[$repo] Using build-cmd override"
-    bash "$SCRIPTS_PATH/run-with-progress.sh" --defer-result "$PHASE_NAME" bash -c "$CUSTOM_CMD"
+    bash "$SCRIPTS_PATH/run-with-progress.sh" --defer-result "$PHASE_NAME" bash -c "$CUSTOM_CMD $BUILD_EXTRA"
   else
     bash "$SCRIPTS_PATH/run-with-progress.sh" --defer-result "$PHASE_NAME" $BUILD_CMD $SKIP_FLAG $OVERUNITY_BUILD_FLAGS $OVERUNITY_BUILD_EXTRA $BUILD_EXTRA
   fi

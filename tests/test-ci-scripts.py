@@ -2455,6 +2455,21 @@ def _():
         'provider_clear_resolution_cache must be called before build execution'
 
 
+@test('build-level: custom build-cmd receives BUILD_EXTRA (slice flags)')
+def _():
+    """Custom build-cmd must receive $BUILD_EXTRA so slice filter flags
+    reach the script. Without this, sliced levels with build-cmd overrides
+    silently build ALL modules on every slice (6× redundant work)."""
+    bl_path = os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')
+    with open(bl_path) as f:
+        content = f.read()
+    custom_block_start = content.index('if [ -n "$CUSTOM_CMD" ]')
+    custom_block = content[custom_block_start:content.index('else', custom_block_start)]
+    assert 'BUILD_EXTRA' in custom_block, \
+        'custom build-cmd path must pass $BUILD_EXTRA to the command — ' \
+        'without it, slice filter flags are dropped and every slice builds everything'
+
+
 @test('publish: no pipe-to-while subshell pattern in publish-packages.sh')
 def _():
     publish_path = os.path.join(REPO_ROOT, 'scripts', 'publish-packages.sh')
