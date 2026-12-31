@@ -231,6 +231,7 @@ jobs:
       self-hosted: ${{ steps.config.outputs.OVERUNITY_SELF_HOSTED }}
       runner-labels: ${{ steps.config.outputs.OVERUNITY_RUNNER_LABELS }}
       runs-on: ${{ steps.config.outputs.OVERUNITY_RUNS_ON }}
+      snapshot-artifact: ${{ steps.config.outputs.OVERUNITY_SNAPSHOT_ARTIFACT }}
     steps:
       - name: Checkout caller repo
         uses: actions/checkout@v4
@@ -1907,7 +1908,7 @@ jobs:
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           key: ${{ needs.read-config.outputs.project-key }}-${{ runner.os }}-${{ steps.map-key.outputs.hash || github.sha }}
       - name: Upload project snapshot artifact for individual repos
-        if: always() && steps.levels.outputs.succeeded != '0'
+        if: always() && steps.levels.outputs.succeeded != '0' && needs.read-config.outputs.snapshot-artifact != 'false'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:

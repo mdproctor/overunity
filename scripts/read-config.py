@@ -121,6 +121,7 @@ def resolve_config(raw):
         'OVERUNITY_TEST_FLAGS': build.get('test-flags', ''),
         'OVERUNITY_SKIP_QUALITY_GATES': 'true' if build.get('skip-quality-gates', False) else 'false',
         'OVERUNITY_MAVEN_VERSION': build.get('maven-version', '3.9.12'),
+        'OVERUNITY_SNAPSHOT_ARTIFACT': str(build.get('snapshot-artifact', True)).lower(),
         'OVERUNITY_MIRROR_SEED': ' '.join(build.get('mirror-seed', [])),
         'OVERUNITY_MIRROR_PRIME': ' '.join(build.get('mirror-prime', [])),
         'OVERUNITY_EVENTS_BACKEND': events.get('backend', 'none'),
