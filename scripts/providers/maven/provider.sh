@@ -750,7 +750,7 @@ def walk_reactor(pom_path, rel_prefix=''):
             yield from walk_reactor(sub_pom, sub_rel)
 
 reactor = set(walk_reactor(os.path.join(repo, 'pom.xml')))
-quarkus = []
+quarkus = set()
 for mod in sorted(reactor):
     pom = os.path.join(repo, mod, 'pom.xml')
     try:
@@ -758,11 +758,19 @@ for mod in sorted(reactor):
         for plugin in root.findall('.//m:plugin', ns):
             aid = plugin.find('m:artifactId', ns)
             if aid is not None and 'quarkus-maven-plugin' in (aid.text or ''):
-                quarkus.append(mod)
+                quarkus.add(mod)
+                # Include sibling deployment/ module if it exists in reactor.
+                # Quarkus extension verification needs deployment modules in
+                # the reactor, not just resolved from ~/.m2.
+                parent = os.path.dirname(mod)
+                if parent:
+                    deploy = parent + '/deployment'
+                    if deploy in reactor:
+                        quarkus.add(deploy)
                 break
     except Exception:
         pass
-print(','.join(quarkus))
+print(','.join(sorted(quarkus)))
 "
 }
 
