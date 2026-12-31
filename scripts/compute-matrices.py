@@ -366,6 +366,7 @@ def build_matrix(level, repo_name='', build_mode='compile'):
             entry['test_only'] = 'true'
         includes.append(entry)
 
+    includes = _apply_os_java_matrix(level, includes, build_mode)
     return {'include': includes}
 
 
