@@ -1866,9 +1866,27 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: "m2-*"
-          path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
+          path: /tmp/m2-finalize-artifacts
           merge-multiple: true
         continue-on-error: true
+      - name: Merge artifacts into cache
+        if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
+        run: |
+          PROVIDER="${{ steps.provider.outputs.provider }}"
+          export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
+          export OVERUNITY_CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
+          export OVERUNITY_CACHE_PATH="${OVERUNITY_CACHE_PATH/#\~/$HOME}"
+          export OVERUNITY_ARTIFACT_GROUP="${{ needs.read-config.outputs.artifact-group }}"
+          export OVERUNITY_ARTIFACT_SWEEP_PATH="${{ needs.read-config.outputs.artifact-sweep-path || needs.read-config.outputs.artifact-group }}"
+          source .overunity/scripts/providers/maven/provider.sh
+          provider_restore_artifacts /tmp/m2-finalize-artifacts
+          if [ "$PROVIDER" != "maven" ]; then
+            source ".overunity/scripts/providers/$PROVIDER/provider.sh"
+            if declare -f provider_restore_artifacts > /dev/null 2>&1; then
+              provider_restore_artifacts /tmp/m2-finalize-artifacts
+            fi
+          fi
+          rm -rf /tmp/m2-finalize-artifacts
       - name: Count merged artifacts
         if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
         id: artifacts

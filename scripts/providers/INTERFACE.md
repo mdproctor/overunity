@@ -20,6 +20,9 @@ source "scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh"
 | `provider_artifact_paths` | — | Path string | Paths to upload between levels |
 | `provider_artifact_extensions` | — | Extension list | File extensions to track (e.g. `.jar .pom`) |
 | `provider_validate_artifacts` | `path` | (side effects) | Validate build outputs, delete corrupt ones |
+| `provider_snapshot_before` | — | (side effects) | Record baseline before build for diff-based artifact collection |
+| `provider_collect_artifacts` | `staging_dir repos` | (side effects) | Collect build output into staging dir for upload |
+| `provider_restore_artifacts` | `artifact_dir` | (side effects) | Merge downloaded artifacts into the provider's cache |
 | `provider_install_base` | — | (side effects) | Install base/parent modules |
 | `provider_code_failure_patterns` | — | Grep pattern | Patterns that indicate real code failures |
 | `provider_test_failure_patterns` | — | Grep pattern | Patterns that indicate test failures |

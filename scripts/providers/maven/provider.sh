@@ -721,6 +721,75 @@ print(f'''<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 "
 }
 
+provider_snapshot_before() {
+  touch /tmp/overunity-artifact-snapshot.txt
+}
+
+provider_collect_artifacts() {
+  local staging_dir="$1"
+  local repos="$2"
+  local cache_path="${OVERUNITY_CACHE_PATH:-$HOME/.m2/repository}"
+  local artifact_group="${OVERUNITY_ARTIFACT_GROUP:-}"
+  local sweep_path="${OVERUNITY_ARTIFACT_SWEEP_PATH:-}"
+  local artifact_path="$cache_path${artifact_group:+/$artifact_group}"
+  local artifact_sweep="$artifact_path"
+  if [ -n "$sweep_path" ] && [ "$sweep_path" != "$artifact_group" ]; then
+    artifact_sweep="$cache_path/$sweep_path"
+  fi
+
+  mkdir -p "$staging_dir"
+  for repo in $repos; do
+    [ "$repo" = "." ] && continue
+    for prefix in "${artifact_group##*/}-${repo}" "${repo}"; do
+      for dir in "$artifact_path"/${prefix}*/; do
+        [ -d "$dir" ] || continue
+        local rel="${dir#$artifact_path/}"
+        cp -r "$dir" "$staging_dir/$rel"
+      done
+    done
+  done
+  if [ -d "$artifact_path" ]; then
+    find "$artifact_path" -type f 2>/dev/null | while IFS= read -r f; do
+      local rel="${f#$artifact_sweep/}"
+      local dest="$staging_dir/$rel"
+      [ -f "$dest" ] && continue
+      mkdir -p "$(dirname "$dest")"
+      cp "$f" "$dest"
+    done
+  fi
+  if [ -f /tmp/overunity-artifact-snapshot.txt ] && [ -d "$artifact_sweep" ] && [ "$artifact_sweep" != "$artifact_path" ]; then
+    find "$artifact_sweep" -type f -newer /tmp/overunity-artifact-snapshot.txt 2>/dev/null | while IFS= read -r f; do
+      local rel="${f#$artifact_sweep/}"
+      local dest="$staging_dir/$rel"
+      [ -f "$dest" ] && continue
+      mkdir -p "$(dirname "$dest")"
+      cp "$f" "$dest"
+    done
+  fi
+  find "$staging_dir" -name '*-20*.jar' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.jar' 2>/dev/null | xargs rm -f 2>/dev/null || true
+  find "$staging_dir" -name '*-20*.pom' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.pom' 2>/dev/null | xargs rm -f 2>/dev/null || true
+}
+
+provider_restore_artifacts() {
+  local artifact_dir="$1"
+  local cache_path="${OVERUNITY_CACHE_PATH:-$HOME/.m2/repository}"
+  local sweep_path="${OVERUNITY_ARTIFACT_SWEEP_PATH:-${OVERUNITY_ARTIFACT_GROUP:-}}"
+  local m2_path="$cache_path${sweep_path:+/$sweep_path}"
+
+  mkdir -p "$m2_path"
+  for dir in "$artifact_dir"/*/; do
+    [ -d "$dir" ] || continue
+    cp -r "$dir"* "$m2_path/" 2>/dev/null || true
+  done
+  local timestamp
+  timestamp=$(date -u +%Y%m%d%H%M%S)
+  find "$m2_path" -type d -name '*-SNAPSHOT' 2>/dev/null | while IFS= read -r snap_dir; do
+    local meta="$snap_dir/maven-metadata-local.xml"
+    [ -f "$meta" ] && continue
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<metadata>\n  <versioning>\n    <snapshot>\n      <localCopy>true</localCopy>\n    </snapshot>\n    <lastUpdated>%s</lastUpdated>\n  </versioning>\n</metadata>\n' "$timestamp" > "$meta"
+  done
+}
+
 provider_augment_modules() {
   # Return comma-separated list of modules that need Quarkus augmentation.
   # Walks the reactor tree (same as provider_discover_modules) and filters

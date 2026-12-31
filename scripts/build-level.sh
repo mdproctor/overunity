@@ -79,6 +79,7 @@ case "$PROVIDER" in
   *)            export OVERUNITY_BUILD_FLAGS="" ;;
 esac
 export OVERUNITY_BUILD_EXTRA="$BUILD_ARGS"
+export OVERUNITY_ARTIFACT_SWEEP_PATH="${OVERUNITY_ARTIFACT_SWEEP_PATH:-}"
 export OVERUNITY_TEST_ONLY="${TEST_ONLY:-false}"
 # Build scripts see compile/test, never full. The pipeline-level build_mode=full
 # controls which LEVELS run structurally — build scripts in compile levels should
@@ -187,20 +188,13 @@ if [ "$BUILD_MODE" != "dry" ] && [ -n "$ARTIFACT_GROUP" ] && [ "$TEST_ONLY" != "
   bash "$SCRIPTS_PATH/purge-level-snapshots.sh" "$CACHE_PATH/$ARTIFACT_GROUP" $REPOS
 fi
 
-# Snapshot marker for artifact collection — files newer than this are build products
-touch /tmp/m2-snapshot.txt
+# Provider snapshot — baseline for diff-based artifact collection
+if [ "$TEST_ONLY" != "true" ]; then
+  provider_snapshot_before
+fi
 
 # Build
 ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
-# Sweep path for artifact collection — broader than ARTIFACT_PATH for multi-group projects.
-# artifact-sweep-path: org captures org/kie + org/jbpm + org/drools + org/optaplanner.
-# Defaults to ARTIFACT_PATH when not set (single-group projects).
-SWEEP_PATH="${OVERUNITY_ARTIFACT_SWEEP_PATH:-}"
-if [ -n "$SWEEP_PATH" ] && [ "$SWEEP_PATH" != "$ARTIFACT_GROUP" ]; then
-  ARTIFACT_SWEEP="$CACHE_PATH/$SWEEP_PATH"
-else
-  ARTIFACT_SWEEP="$ARTIFACT_PATH"
-fi
 SKIP_FLAG=""
 if [ "$BUILD_MODE" = "compile" ]; then
   SKIP_FLAG="$(provider_skip_tests_flag)"
@@ -378,57 +372,12 @@ done
 
 TIMING_BUILD_END=$(date +%s)
 
-# Collect built artifacts — prefix matching (reliable) + snapshot sweep (irregular names)
-# Only Maven/Gradle providers produce JARs worth uploading. pnpm/npm providers
-# download Maven artifacts from previous levels but don't modify them — uploading
-# them back is a pure round-trip (2.2 GB × N slices = wasted bandwidth).
-PRODUCES_M2_ARTIFACTS=true
-case "$PROVIDER" in
-  npm|pnpm) PRODUCES_M2_ARTIFACTS=false ;;
-esac
-if [ "$TEST_ONLY" != "true" ] && [ "$PRODUCES_M2_ARTIFACTS" = "true" ]; then
+# Collect built artifacts via provider lifecycle hook.
+# Each provider implements provider_collect_artifacts to put its build output
+# into the staging directory. Maven sweeps ~/.m2, pnpm collects dist/ dirs, etc.
+if [ "$TEST_ONLY" != "true" ]; then
   mkdir -p /tmp/m2-upload
-  for repo in $REPOS; do
-    if [ "$repo" = "." ]; then
-      continue
-    fi
-    for prefix in "${ARTIFACT_GROUP##*/}-${repo}" "${repo}"; do
-      for dir in "$ARTIFACT_PATH"/${prefix}*/; do
-        [ -d "$dir" ] || continue
-        rel="${dir#$ARTIFACT_PATH/}"
-        cp -r "$dir" "/tmp/m2-upload/$rel"
-      done
-    done
-  done
-  # Collect all files from ARTIFACT_PATH unconditionally.
-  # artifact-group is excluded from the warm cache, so ARTIFACT_PATH starts empty
-  # on each runner. Everything there after the build was installed this run.
-  # This correctly captures artifacts with reproducible build timestamps
-  # (project.build.outputTimestamp sets archive entry times, not filesystem mtime,
-  # but some Maven plugins may set mtime too — unconditional sweep avoids this).
-  if [ -d "$ARTIFACT_PATH" ]; then
-    find "$ARTIFACT_PATH" -type f 2>/dev/null | while IFS= read -r f; do
-      rel="${f#$ARTIFACT_SWEEP/}"  # strip from ARTIFACT_SWEEP so merge to ARTIFACT_SWEEP works
-      dest="/tmp/m2-upload/$rel"
-      [ -f "$dest" ] && continue
-      mkdir -p "$(dirname "$dest")"
-      cp "$f" "$dest"
-    done
-  fi
-  # Sweep ARTIFACT_SWEEP for multi-group projects (e.g. org/jbpm, org/drools
-  # alongside org/kie). These may overlap with warm cache so use timestamp check.
-  if [ -f /tmp/m2-snapshot.txt ] && [ -d "$ARTIFACT_SWEEP" ] && [ "$ARTIFACT_SWEEP" != "$ARTIFACT_PATH" ]; then
-    find "$ARTIFACT_SWEEP" -type f -newer /tmp/m2-snapshot.txt 2>/dev/null | while IFS= read -r f; do
-      rel="${f#$ARTIFACT_SWEEP/}"
-      dest="/tmp/m2-upload/$rel"
-      [ -f "$dest" ] && continue
-      mkdir -p "$(dirname "$dest")"
-      cp "$f" "$dest"
-    done
-  fi
-  # Strip timestamped SNAPSHOT files (keep only *-SNAPSHOT.jar/pom)
-  find /tmp/m2-upload -name '*-20*.jar' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.jar' 2>/dev/null | xargs rm -f 2>/dev/null || true
-  find /tmp/m2-upload -name '*-20*.pom' -path '*SNAPSHOT*' -type f -not -name '*SNAPSHOT.pom' 2>/dev/null | xargs rm -f 2>/dev/null || true
+  provider_collect_artifacts /tmp/m2-upload "$REPOS"
   NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l || echo 0)
   echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
 else

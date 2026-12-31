@@ -245,30 +245,35 @@ jobs:
       - name: Merge artifacts into cache
         if: inputs.build_mode != 'dry'
         run: |
-          # m2-* artifacts are always Maven JARs — always install to ~/.m2/repository
-          # regardless of the current level's provider (pnpm, npm, rust etc. need them too
-          # when they depend on Maven output from a previous level)
-          # Use artifact-sweep-path for merge destination when set (multi-group projects).
-          # Falls back to artifact-group for single-group projects (backward compatible).
-          SWEEP="${{ steps.config.outputs.artifact-sweep-path || steps.config.outputs.artifact-group }}"
-          M2_PATH="$HOME/.m2/repository${SWEEP:+/$SWEEP}"
-          mkdir -p "$M2_PATH"
+          # Restore artifacts via provider lifecycle hook.
+          # Each provider implements provider_restore_artifacts to merge downloaded
+          # artifacts into its ecosystem's cache (Maven→~/.m2, pnpm→workspace dist/, etc.).
+          # Multi-provider levels (e.g. pnpm level consuming Maven L1 output) always
+          # need Maven restore too — upstream artifacts are Maven JARs regardless of
+          # the current level's provider.
+          SCRIPTS_PATH=".overunity/scripts"
+          PROVIDER="${{ steps.provider.outputs.provider }}"
+          export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
+          export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
+          export OVERUNITY_ARTIFACT_GROUP="${{ steps.config.outputs.artifact-group }}"
+          export OVERUNITY_ARTIFACT_SWEEP_PATH="${{ steps.config.outputs.artifact-sweep-path || steps.config.outputs.artifact-group }}"
+          # Always restore as Maven first (upstream levels may be Maven regardless of this level's provider)
+          source "$SCRIPTS_PATH/providers/maven/provider.sh"
           for dir in /tmp/m2-artifacts/m2-*/; do
             [ -d "$dir" ] || continue
-            cp -r "$dir"* "$M2_PATH/" 2>/dev/null || true
+            provider_restore_artifacts "$dir"
           done
+          # Then restore via current provider if different
+          if [ "$PROVIDER" != "maven" ]; then
+            source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
+            if declare -f provider_restore_artifacts > /dev/null 2>&1; then
+              for dir in /tmp/m2-artifacts/m2-*/; do
+                [ -d "$dir" ] || continue
+                provider_restore_artifacts "$dir"
+              done
+            fi
+          fi
           rm -rf /tmp/m2-artifacts
-          # Create maven-metadata-local.xml for SNAPSHOT versioned directories.
-          # cp -r copies .pom/.jar files but NOT this metadata file, which mvn install
-          # creates automatically. Without it, Maven's BOM import resolution
-          # (<scope>import</scope>) fails for SNAPSHOT versions with "absent" even
-          # when the .pom file IS physically present. Release versions need no metadata.
-          TIMESTAMP=$(date -u +%Y%m%d%H%M%S)
-          find "$M2_PATH" -type d -name '*-SNAPSHOT' 2>/dev/null | while IFS= read -r snap_dir; do
-            meta="$snap_dir/maven-metadata-local.xml"
-            [ -f "$meta" ] && continue
-            printf '<?xml version="1.0" encoding="UTF-8"?>\n<metadata>\n  <versioning>\n    <snapshot>\n      <localCopy>true</localCopy>\n    </snapshot>\n    <lastUpdated>%s</lastUpdated>\n  </versioning>\n</metadata>\n' "$TIMESTAMP" > "$meta"
-          done
       - name: Download slice plan
         if: inputs.build_mode != 'dry' && matrix.slice_label != ''
         uses: actions/download-artifact@v4

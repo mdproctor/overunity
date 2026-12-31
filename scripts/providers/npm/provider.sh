@@ -64,6 +64,36 @@ provider_validate_artifacts() {
   :
 }
 
+provider_snapshot_before() {
+  :
+}
+
+provider_collect_artifacts() {
+  local staging_dir="$1"
+  local repos="$2"
+  mkdir -p "$staging_dir"
+  for repo in $repos; do
+    [ -d "$repo" ] || continue
+    find "$repo" -name "dist" -type d -not -path "*/node_modules/*" -not -path "*/target/*" 2>/dev/null | while IFS= read -r dist_dir; do
+      local rel="${dist_dir}"
+      local dest="$staging_dir/$rel"
+      mkdir -p "$dest"
+      cp -r "$dist_dir"/* "$dest/" 2>/dev/null || true
+    done
+  done
+}
+
+provider_restore_artifacts() {
+  local artifact_dir="$1"
+  find "$artifact_dir" -name "dist" -type d 2>/dev/null | while IFS= read -r dist_dir; do
+    local rel="${dist_dir#$artifact_dir/}"
+    if [ -d "$(dirname "$rel")" ]; then
+      mkdir -p "$rel"
+      cp -r "$dist_dir"/* "$rel/" 2>/dev/null || true
+    fi
+  done
+}
+
 provider_install_base() {
   local base_modules="${OVERUNITY_BASE_MODULES:-}"
   for mod in $base_modules; do

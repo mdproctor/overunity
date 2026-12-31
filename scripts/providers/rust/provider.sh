@@ -53,6 +53,33 @@ provider_validate_artifacts() {
   :
 }
 
+provider_snapshot_before() {
+  touch /tmp/overunity-artifact-snapshot.txt
+}
+
+provider_collect_artifacts() {
+  local staging_dir="$1"
+  local repos="$2"
+  local cache_path="${OVERUNITY_CACHE_PATH:-$(provider_cache_paths | head -1)}"
+  mkdir -p "$staging_dir"
+  if [ -f /tmp/overunity-artifact-snapshot.txt ]; then
+    find "$cache_path" -type f -newer /tmp/overunity-artifact-snapshot.txt 2>/dev/null | while IFS= read -r f; do
+      local rel="${f#$cache_path/}"
+      local dest="$staging_dir/$rel"
+      [ -f "$dest" ] && continue
+      mkdir -p "$(dirname "$dest")"
+      cp "$f" "$dest"
+    done
+  fi
+}
+
+provider_restore_artifacts() {
+  local artifact_dir="$1"
+  local cache_path="${OVERUNITY_CACHE_PATH:-$(provider_cache_paths | head -1)}"
+  mkdir -p "$cache_path"
+  cp -r "$artifact_dir"/* "$cache_path/" 2>/dev/null || true
+}
+
 provider_install_base() {
   :
 }
