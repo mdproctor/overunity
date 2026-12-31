@@ -9481,6 +9481,111 @@ def _():
     assert l2 is not None and l2.get('include'), \
         f'L2 matrix should be present on nightly:\n{result.stdout}'
 
+# ── matrix-expanded: os-matrix/java-matrix expansion tests ───────
+
+OS_MATRIX_PIPELINE_PATH = os.path.join(SCRIPT_DIR, 'fixtures', 'sample-os-matrix.yaml')
+
+@test('matrix-expanded: returns True when matrix-when omitted')
+def _():
+    level = {'mode': 'test', 'os-matrix': ['ubuntu-latest']}
+    assert _cm.matrix_expanded(level, 'full') is True
+
+@test('matrix-expanded: returns True when build_mode in matrix-when')
+def _():
+    level = {'mode': 'test', 'matrix-when': ['nightly'], 'os-matrix': ['ubuntu-latest']}
+    assert _cm.matrix_expanded(level, 'nightly') is True
+
+@test('matrix-expanded: returns False when build_mode not in matrix-when')
+def _():
+    level = {'mode': 'test', 'matrix-when': ['nightly'], 'os-matrix': ['ubuntu-latest']}
+    assert _cm.matrix_expanded(level, 'full') is False
+
+@test('matrix-expanded: sliced test level produces os*java*slices entries when active')
+def _():
+    level = {
+        'id': 'L2', 'mode': 'test', 'slices': 2,
+        'os-matrix': ['ubuntu-latest', 'macos-latest'],
+        'java-matrix': ['17', '21'],
+    }
+    matrix = _cm.build_matrix(level, build_mode='full')
+    includes = matrix.get('include', [])
+    # 2 os × 2 java × 2 slices = 8 entries
+    assert len(includes) == 8, f'expected 8 entries, got {len(includes)}: {includes}'
+
+@test('matrix-expanded: entry names follow base-os_short-javaVER format')
+def _():
+    level = {
+        'id': 'L2', 'mode': 'test', 'slices': 1,
+        'os-matrix': ['ubuntu-latest'],
+        'java-matrix': ['17'],
+    }
+    matrix = _cm.build_matrix(level, build_mode='full')
+    name = matrix['include'][0]['name']
+    assert 'ubuntu' in name, f'expected os_short in name: {name}'
+    assert 'java17' in name, f'expected javaVER in name: {name}'
+    assert 'latest' not in name, f'-latest should be stripped: {name}'
+
+@test('matrix-expanded: expanded entries have os and java_version fields')
+def _():
+    level = {
+        'id': 'L2', 'mode': 'test', 'slices': 1,
+        'os-matrix': ['macos-latest'],
+        'java-matrix': ['21'],
+    }
+    matrix = _cm.build_matrix(level, build_mode='full')
+    entry = matrix['include'][0]
+    assert entry.get('os') == 'macos-latest', f'os missing: {entry}'
+    assert entry.get('java_version') == '21', f'java_version missing: {entry}'
+
+@test('matrix-expanded: depends_on_runners suppressed on expanded entries')
+def _():
+    level = {
+        'id': 'L2', 'mode': 'test', 'slices': 1,
+        'os-matrix': ['ubuntu-latest'],
+        'java-matrix': ['17'],
+        'depends-on-runners': ['base'],
+    }
+    matrix = _cm.build_matrix(level, build_mode='full')
+    for entry in matrix.get('include', []):
+        assert 'depends_on_runners' not in entry, \
+            f'depends_on_runners must not appear on expanded entry: {entry}'
+
+@test('matrix-expanded: single-combo when matrix-when not matched (regression)')
+def _():
+    level = {
+        'id': 'L2', 'mode': 'test', 'slices': 2,
+        'os-matrix': ['ubuntu-latest', 'macos-latest'],
+        'java-matrix': ['17', '21'],
+        'matrix-when': ['nightly'],
+        'depends-on-runners': ['base'],
+    }
+    matrix = _cm.build_matrix(level, build_mode='full')
+    includes = matrix.get('include', [])
+    # matrix-when=[nightly] on full → NOT expanded → 2 slices only
+    assert len(includes) == 2, f'expected 2 (not expanded), got {len(includes)}'
+    # depends_on_runners must still propagate on non-expanded
+    for entry in includes:
+        assert 'depends_on_runners' in entry, \
+            f'depends_on_runners must propagate on non-expanded: {entry}'
+
+@test('matrix-expanded: compile level with os-matrix emits warning, unchanged matrix')
+def _():
+    level = {
+        'id': 'L1',
+        'os-matrix': ['ubuntu-latest', 'macos-latest'],
+        'stacks': [{'name': 'base', 'repos': ['repo-a']}],
+    }
+    import io, contextlib
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        matrix = _cm.build_matrix(level, build_mode='full')
+    warn = buf.getvalue()
+    assert 'warn' in warn.lower() or 'ignored' in warn.lower(), \
+        f'expected warning for os-matrix on compile level: {warn!r}'
+    includes = matrix.get('include', [])
+    assert len(includes) == 1, f'expected 1 entry (not expanded): {includes}'
+    assert 'os' not in includes[0], f'os field must not appear: {includes[0]}'
+
 # ── Cascade graph tests ──────────────────────────────────────────
 
 COMPUTE_CASCADE = os.path.join(REPO_ROOT, 'scripts', 'compute-cascade-graph.py')

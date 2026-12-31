@@ -1,0 +1,14 @@
+levels:
+  - id: L1
+    stacks:
+      - name: base
+        repos: [repo-a]
+
+  - id: L2
+    mode: test
+    slices: 2
+    os-matrix: [ubuntu-latest, macos-latest]
+    java-matrix: ['17', '21']
+    matrix-when: [nightly]
+    depends-on-runners: [base]
+    stacks: []

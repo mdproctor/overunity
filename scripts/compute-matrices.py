@@ -20,6 +20,14 @@ import subprocess
 SLICE_LABELS = 'abcdefghijklmnopqrstuvwxyz'
 
 
+def matrix_expanded(level, build_mode):
+    """Return True if os-matrix/java-matrix should be expanded for this build_mode."""
+    matrix_when = level.get('matrix-when')
+    if matrix_when is None:
+        return True  # always expand if matrix fields declared and no when guard
+    return build_mode in matrix_when
+
+
 def level_runs_in_mode(level, build_mode):
     """Return True if this level should run for the given build_mode.
 
@@ -154,7 +162,46 @@ def load_pipeline(path='pipeline.yaml'):
         return yaml.safe_load(f)
 
 
-def build_matrix(level, repo_name=''):
+def _apply_os_java_matrix(level, includes, build_mode):
+    """Expand includes by os-matrix × java-matrix when the level and mode call for it.
+
+    Only applies to mode:test levels. Compile levels receive a warning and pass through.
+    When matrix is NOT active (matrix-when doesn't match), returns includes unchanged.
+    Suppresses depends_on_runners on expanded entries (D4 — avoids exceeding DAG slot limit).
+    """
+    os_list = level.get('os-matrix', [])
+    java_list = level.get('java-matrix', [])
+    if not os_list and not java_list:
+        return includes
+
+    is_test_level = level.get('mode', '') == 'test'
+    if not is_test_level:
+        return includes
+
+    if not matrix_expanded(level, build_mode):
+        return includes
+
+    # When only one axis is declared, the other defaults to a single value so the
+    # cross-product still produces one entry per existing include (not zero).
+    # os always appears in expanded entries so reactor.yml matrix.os is consistent.
+    expanded = []
+    for entry in includes:
+        for os_val in (os_list or ['ubuntu-latest']):
+            for java_val in (java_list or ['']):
+                new_entry = dict(entry)
+                os_short = os_val.replace('-latest', '')
+                suffix = f'-{os_short}'
+                if java_val:
+                    suffix += f'-java{java_val}'
+                    new_entry['java_version'] = java_val
+                new_entry['os'] = os_val
+                new_entry['name'] = f"{entry['name']}{suffix}"
+                new_entry.pop('depends_on_runners', None)
+                expanded.append(new_entry)
+    return expanded
+
+
+def build_matrix(level, repo_name='', build_mode='compile'):
     """Build a GitHub Actions matrix JSON for a level.
 
     Sliced levels (slices > 0) get a slice matrix: {slice: [a, b, c, ...]}.
@@ -163,6 +210,12 @@ def build_matrix(level, repo_name=''):
     """
     level_id = level['id']
     stacks = level.get('stacks', [])
+
+    # Warn early for os-matrix/java-matrix on non-test levels (independent of sliced/non-sliced)
+    is_test_level = level.get('mode', '') == 'test'
+    if not is_test_level and (level.get('os-matrix') or level.get('java-matrix')):
+        print(f'WARN: level {level_id}: os-matrix/java-matrix ignored on non-test levels '
+              f"(add 'mode: test' to enable)", file=sys.stderr)
 
     if level.get('slices'):
         n_slices = level['slices']
@@ -226,6 +279,7 @@ def build_matrix(level, repo_name=''):
             if test_level:
                 entry['test_only'] = 'true'
             includes.append(entry)
+        includes = _apply_os_java_matrix(level, includes, build_mode)
         return {'include': includes}
 
     build_file_overrides = level.get('build-file', {})
@@ -654,9 +708,9 @@ def main():
             continue
 
         if level.get('slices') and level_id != 'L0':
-            matrices[key] = build_matrix(level, repo_name=args.repo_name)
+            matrices[key] = build_matrix(level, repo_name=args.repo_name, build_mode=args.build_mode)
         elif not level.get('slices'):
-            matrix = build_matrix(level, repo_name=args.repo_name)
+            matrix = build_matrix(level, repo_name=args.repo_name, build_mode=args.build_mode)
 
             # When build_mode=full and a stack has test_slices, compile-only at this level
             if args.build_mode == 'full':
@@ -699,7 +753,7 @@ def main():
         for level in pipeline.get('levels', []):
             level_id = level['id']
             key = 't_' + level_id.lower()
-            matrix = build_matrix(level, repo_name=args.repo_name)
+            matrix = build_matrix(level, repo_name=args.repo_name, build_mode=args.build_mode)
             for entry in matrix.get('include', []):
                 entry['test_only'] = 'true'
                 entry.pop('skip_tests', None)
