@@ -259,13 +259,8 @@ jobs:
           fi
       - id: cache-pattern
         run: |
-          case "${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}" in
-            maven|gradle) echo "pattern=**/*.xml" >> "$GITHUB_OUTPUT" ;;
-            npm) echo "pattern=**/package-lock.json" >> "$GITHUB_OUTPUT" ;;
-            rust) echo "pattern=**/Cargo.lock" >> "$GITHUB_OUTPUT" ;;
-            dotnet) echo "pattern=**/*.csproj" >> "$GITHUB_OUTPUT" ;;
-            *) echo "pattern=**/*.xml" >> "$GITHUB_OUTPUT" ;;
-          esac
+          source .overunity/scripts/providers/${{ steps.config.outputs.OVERUNITY_BUILD_PROVIDER }}/provider.sh
+          echo "pattern=$(provider_cache_key_pattern)" >> "$GITHUB_OUTPUT"
   # Gate: abort this run if another is already in progress (default)
   gate:
     name: "Concurrency gate"
@@ -309,7 +304,7 @@ jobs:
           repository: mdproctor/overunity
           path: .overunity
           ref: main
-      - if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+      - if: inputs.build_mode != 'dry' && steps.provider.outputs.needs_jdk == 'true'
         uses: actions/setup-java@v4
         with:
           java-version: ${{ needs.read-config.outputs.java-version }}
@@ -323,24 +318,15 @@ jobs:
           source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
           echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
           echo "build_file=$(provider_build_file)" >> $GITHUB_OUTPUT
+          if provider_needs_jdk; then echo "needs_jdk=true" >> $GITHUB_OUTPUT; else echo "needs_jdk=false" >> $GITHUB_OUTPUT; fi
+          if provider_needs_node; then echo "needs_node=true" >> $GITHUB_OUTPUT; else echo "needs_node=false" >> $GITHUB_OUTPUT; fi
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
-      - name: Configure Maven settings
-        if: needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle'
+      - name: Configure provider settings
+        if: inputs.build_mode != 'dry'
         run: |
-          mkdir -p "$HOME/.m2"
-          SETTINGS="$HOME/.m2/settings.xml"
-          if [ ! -f "$SETTINGS" ]; then
-            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
-          fi
-          ARGS="$SETTINGS"
-          if [ -n "$MAVEN_MIRROR_URL" ]; then
-            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
-          fi
-          if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
-          fi
-          python3 .overunity/scripts/configure-maven-settings.py $ARGS --offline
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          provider_configure_settings
         env:
           MAVEN_MIRROR_URL: ${{ needs.read-config.outputs.maven-mirror }}
           MAVEN_PROXY_URL: ${{ needs.read-config.outputs.maven-proxy }}
@@ -533,28 +519,16 @@ jobs:
         with:
           path: ~/.overunity-bin-cache
           key: overunity-bin-cache-${{ runner.os }}-${{ hashFiles('overunity.yaml') }}
-      - name: Warm npm cache for Quinoa repos
+      - name: Warm provider dependencies
         if: always() && hashFiles('.gitmodules') != ''
         continue-on-error: true
         timeout-minutes: 5
         run: |
           PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
           [ -f "$PIPELINE" ] || exit 0
-          for repo in $(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in (_s['repos'] if isinstance(_s,dict) else _s)])))))"); do
-            for pkg in "$repo/package.json" "$repo/src/main/webui/package.json"; do
-              if [ -f "$pkg" ]; then
-                DIR=$(dirname "$pkg")
-                echo "::notice::Warming npm for $DIR"
-                if [ -f "$DIR/yarn.lock" ]; then
-                  (cd "$DIR" && corepack enable && yarn install --immutable 2>/dev/null || yarn install 2>/dev/null || true)
-                elif [ -f "$DIR/package-lock.json" ]; then
-                  (cd "$DIR" && npm ci 2>/dev/null || npm install 2>/dev/null || true)
-                else
-                  (cd "$DIR" && npm install 2>/dev/null || true)
-                fi
-              fi
-            done
-          done
+          REPOS=$(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in (_s['repos'] if isinstance(_s,dict) else _s)])))))")
+          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
+          provider_warm_dependencies "$REPOS" "$PIPELINE"
       # Playwright setup — runs always (even on cache hit) because browsers may not
       # be in an older cache. The npx call is fast when browsers already exist.
       - name: Warm Playwright browsers
@@ -579,7 +553,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ needs.read-config.outputs.extra-cache-key }}-${{ runner.os }}
       - name: Seed Maven artifact store
-        if: always() && needs.read-config.outputs.maven-proxy != '' && needs.read-config.outputs.mirror-seed != '' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: always() && needs.read-config.outputs.maven-proxy != '' && needs.read-config.outputs.mirror-seed != '' && steps.provider.outputs.needs_jdk == 'true'
         continue-on-error: true
         run: |
           bash .overunity/scripts/backends/cache/r2-mirror/seed-maven-mirror.sh "$MAVEN_PROXY_URL" "$MAVEN_MIRROR_TOKEN" $MIRROR_SEED_PATHS
@@ -844,6 +818,7 @@ jobs:
           echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
           echo "build_file=$(provider_build_file)" >> $GITHUB_OUTPUT
           echo "skip_tests_flag=$(provider_skip_tests_flag)" >> $GITHUB_OUTPUT
+          if provider_needs_jdk; then echo "needs_jdk=true" >> $GITHUB_OUTPUT; else echo "needs_jdk=false" >> $GITHUB_OUTPUT; fi
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
       - name: Compute artifact map cache key
@@ -922,7 +897,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Set up Java
-        if: inputs.build_mode != 'dry' && (needs.read-config.outputs.build-provider == 'maven' || needs.read-config.outputs.build-provider == 'gradle')
+        if: inputs.build_mode != 'dry' && steps.provider.outputs.needs_jdk == 'true'
         uses: actions/setup-java@v4
         with:
           java-version: ${{ needs.read-config.outputs.java-version }}
@@ -1878,13 +1853,14 @@ jobs:
           export OVERUNITY_CACHE_PATH="${OVERUNITY_CACHE_PATH/#\~/$HOME}"
           export OVERUNITY_ARTIFACT_GROUP="${{ needs.read-config.outputs.artifact-group }}"
           export OVERUNITY_ARTIFACT_SWEEP_PATH="${{ needs.read-config.outputs.artifact-sweep-path || needs.read-config.outputs.artifact-group }}"
-          source .overunity/scripts/providers/maven/provider.sh
+          source ".overunity/scripts/providers/$PROVIDER/provider.sh"
           provider_restore_artifacts /tmp/m2-finalize-artifacts
-          if [ "$PROVIDER" != "maven" ]; then
-            source ".overunity/scripts/providers/$PROVIDER/provider.sh"
-            if declare -f provider_restore_artifacts > /dev/null 2>&1; then
+          if [ "$PROVIDER" != "maven" ] && [ -n "$OVERUNITY_ARTIFACT_GROUP" ]; then
+            (
+              export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
+              source .overunity/scripts/providers/maven/provider.sh
               provider_restore_artifacts /tmp/m2-finalize-artifacts
-            fi
+            )
           fi
           rm -rf /tmp/m2-finalize-artifacts
       - name: Count merged artifacts

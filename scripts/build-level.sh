@@ -73,11 +73,11 @@ TIMING_LEVEL_START=$(date +%s)
 export OVERUNITY_ARTIFACT_GROUP="${ARTIFACT_GROUP:-}"
 export OVERUNITY_CACHE_PATH="$CACHE_PATH"
 export OVERUNITY_BUILD_PROVIDER="$PROVIDER"
-# Build flags (e.g. -DskipTests) are maven/gradle-specific — clear for other providers
-case "$PROVIDER" in
-  maven|gradle) export OVERUNITY_BUILD_FLAGS="$BUILD_FLAGS" ;;
-  *)            export OVERUNITY_BUILD_FLAGS="" ;;
-esac
+if provider_accepts_build_flags; then
+  export OVERUNITY_BUILD_FLAGS="$BUILD_FLAGS"
+else
+  export OVERUNITY_BUILD_FLAGS=""
+fi
 export OVERUNITY_BUILD_EXTRA="$BUILD_ARGS"
 export OVERUNITY_ARTIFACT_SWEEP_PATH="${OVERUNITY_ARTIFACT_SWEEP_PATH:-}"
 export OVERUNITY_TEST_ONLY="${TEST_ONLY:-false}"
@@ -185,7 +185,7 @@ TIMING_SETUP_END=$(date +%s)
 # Ensures artifact collection captures fresh builds, not stale warm-cache copies.
 # Skip for test-only jobs — they use pre-compiled artifacts from the compile level.
 if [ "$BUILD_MODE" != "dry" ] && [ -n "$ARTIFACT_GROUP" ] && [ "$TEST_ONLY" != "true" ]; then
-  bash "$SCRIPTS_PATH/purge-level-snapshots.sh" "$CACHE_PATH/$ARTIFACT_GROUP" $REPOS
+  provider_purge_stale "$CACHE_PATH/$ARTIFACT_GROUP" $REPOS
 fi
 
 # Provider snapshot — baseline for diff-based artifact collection

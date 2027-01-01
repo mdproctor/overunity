@@ -201,10 +201,55 @@ def _():
 
 # ── Configure settings ──────────────────────────────────────────
 
+@test('maven: provider_configure_settings creates settings.xml when missing')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        settings_path = os.path.join(tmpdir, 'settings.xml')
+        run_provider_fn_output('maven', f'provider_configure_settings "{settings_path}"')
+        assert os.path.exists(settings_path), 'settings.xml not created'
+        with open(settings_path) as f:
+            content = f.read()
+        assert '<settings' in content, f'not a valid settings.xml: {content}'
+
+@test('maven: provider_configure_settings preserves existing settings.xml')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        settings_path = os.path.join(tmpdir, 'settings.xml')
+        original = '<?xml version="1.0"?><settings><profiles><profile><id>test</id></profile></profiles></settings>'
+        with open(settings_path, 'w') as f:
+            f.write(original)
+        run_provider_fn_output('maven', f'provider_configure_settings "{settings_path}"')
+        with open(settings_path) as f:
+            content = f.read()
+        assert 'test' in content, 'existing profile should be preserved'
+
 @test('npm: provider_configure_settings is a no-op')
 def _():
     r = run_provider_fn('npm', 'provider_configure_settings')
     assert r.returncode == 0
+
+@test('gradle: provider_configure_settings is a no-op')
+def _():
+    r = run_provider_fn('gradle', 'provider_configure_settings')
+    assert r.returncode == 0
+
+@test('rust: provider_configure_settings is a no-op')
+def _():
+    r = run_provider_fn('rust', 'provider_configure_settings')
+    assert r.returncode == 0
+
+
+# ── Cache key pattern completeness ───────────────────────────────
+
+@test('custom: provider_cache_key_pattern returns **/*')
+def _():
+    out = run_provider_fn_output('custom', 'provider_cache_key_pattern')
+    assert out == '**/*', f'got: {out}'
+
+@test('pnpm: provider_cache_key_pattern inherits from npm')
+def _():
+    out = run_provider_fn_output('pnpm', 'provider_cache_key_pattern')
+    assert out == '**/package-lock.json', f'got: {out}'
 
 
 # ── Purge stale ──────────────────────────────────────────────────
@@ -222,9 +267,48 @@ def _():
         assert not os.path.exists(stale), 'stale dir should be removed'
         assert os.path.exists(keep), 'unrelated dir should be kept'
 
+@test('maven: provider_purge_stale matches both suffix and prefix patterns')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        suffix_match = os.path.join(tmpdir, 'casehub-engine')
+        os.makedirs(suffix_match)
+        open(os.path.join(suffix_match, 'dummy.jar'), 'w').close()
+        prefix_match = os.path.join(tmpdir, 'engine-core')
+        os.makedirs(prefix_match)
+        open(os.path.join(prefix_match, 'dummy.jar'), 'w').close()
+        keep = os.path.join(tmpdir, 'other-lib')
+        os.makedirs(keep)
+        run_provider_fn_output('maven', f'provider_purge_stale "{tmpdir}" engine')
+        assert not os.path.exists(suffix_match), 'suffix match (*-engine*) should be removed'
+        assert not os.path.exists(prefix_match), 'prefix match (engine*) should be removed'
+        assert os.path.exists(keep), 'unrelated dir should be kept'
+
+@test('maven: provider_purge_stale no-ops on missing dir')
+def _():
+    r = run_provider_fn('maven', 'provider_purge_stale /tmp/nonexistent-dir-xyz repo1')
+    assert r.returncode == 0, 'should succeed on missing artifact dir'
+
 @test('npm: provider_purge_stale is a no-op')
 def _():
     r = run_provider_fn('npm', 'provider_purge_stale /tmp/nonexistent repo1')
+    assert r.returncode == 0
+
+
+# ── Warm dependencies ───────────────────────────────────────────
+
+@test('maven: provider_warm_dependencies is a no-op')
+def _():
+    r = run_provider_fn('maven', 'provider_warm_dependencies "repo1 repo2" ""')
+    assert r.returncode == 0
+
+@test('rust: provider_warm_dependencies is a no-op')
+def _():
+    r = run_provider_fn('rust', 'provider_warm_dependencies "repo1" ""')
+    assert r.returncode == 0
+
+@test('npm: provider_warm_dependencies skips missing repos')
+def _():
+    r = run_provider_fn('npm', 'provider_warm_dependencies "/tmp/nonexistent-repo-xyz" ""')
     assert r.returncode == 0
 
 
@@ -239,6 +323,162 @@ def _():
 def _():
     r = run_provider_fn('pnpm', 'provider_accepts_build_flags')
     assert r.returncode == 1
+
+@test('pnpm: inherits provider_purge_stale from npm (no-op)')
+def _():
+    r = run_provider_fn('pnpm', 'provider_purge_stale /tmp/nonexistent repo1')
+    assert r.returncode == 0
+
+@test('pnpm: inherits provider_warm_dependencies from npm')
+def _():
+    r = run_provider_fn('pnpm', 'provider_warm_dependencies "/tmp/nonexistent" ""')
+    assert r.returncode == 0
+
+
+# ── build-level.yml integration ──────────────────────────────────
+
+@test('build-level.yml: uses provider_needs_jdk for Java gate')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    assert 'needs_jdk' in content, 'missing provider_needs_jdk-based gate'
+
+@test('build-level.yml: uses provider_needs_node for Node gate')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    assert 'needs_node' in content, 'missing provider_needs_node-based gate'
+
+@test('build-level.yml: uses provider_setup_toolchain not inline corepack/pnpm')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    assert 'setup_toolchain' in content, 'missing provider_setup_toolchain call'
+
+@test('build-level.yml: uses provider_configure_settings not inline settings.xml')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    assert 'provider_configure_settings' in content, 'missing provider_configure_settings call'
+
+@test('build-level.yml: uses provider_accepts_build_flags for flag gating')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    assert 'accepts_build_flags' in content, 'missing provider_accepts_build_flags-based gate'
+
+@test('build-level.yml: no hardcoded maven/gradle in Java setup if-condition')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        lines = f.readlines()
+    for i, line in enumerate(lines):
+        if 'setup-java' in line.lower() and i > 0:
+            prev = lines[i-1].strip() if i > 0 else ''
+            prev2 = lines[i-2].strip() if i > 1 else ''
+            context = prev2 + prev
+            assert "== 'maven'" not in context, \
+                f'Java setup still uses hardcoded provider name near line {i+1}'
+
+@test('build-level.yml: no hardcoded pnpm/npm in toolchain setup')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    assert "== 'pnpm'" not in content or 'effective-provider' not in content.split("== 'pnpm'")[0].split('\n')[-1], \
+        'toolchain step still checks provider name for pnpm'
+
+
+# ── build-level.sh integration ───────────────────────────────────
+
+@test('build-level.sh: no case switch for build flags')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    assert 'case "$PROVIDER"' not in content, 'stale case switch for build flags'
+
+@test('build-level.sh: uses provider_accepts_build_flags')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    assert 'provider_accepts_build_flags' in content, 'missing provider_accepts_build_flags call'
+
+@test('build-level.sh: uses provider_purge_stale not purge-level-snapshots.sh')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    assert 'purge-level-snapshots.sh' not in content, 'stale purge-level-snapshots.sh reference'
+    assert 'provider_purge_stale' in content, 'missing provider_purge_stale call'
+
+
+# ── reactor.yml integration ──────────────────────────────────────
+
+@test('reactor.yml: cache-pattern uses provider_cache_key_pattern')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        content = f.read()
+    assert 'cache_key_pattern' in content, 'missing provider_cache_key_pattern call'
+
+@test('reactor.yml: no case-switch for cache pattern')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        content = f.read()
+    assert 'maven|gradle) echo "pattern=' not in content, \
+        'stale case switch for cache pattern'
+
+@test('reactor.yml: uses provider_configure_settings')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        content = f.read()
+    assert 'provider_configure_settings' in content, \
+        'missing provider_configure_settings call in reactor.yml'
+
+@test('reactor.yml: uses provider_warm_dependencies not inline npm warming')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        content = f.read()
+    assert 'provider_warm_dependencies' in content, \
+        'missing provider_warm_dependencies call'
+
+@test('reactor.yml: prepare Java setup uses needs_jdk not provider name')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        lines = f.readlines()
+    in_prepare = False
+    for i, line in enumerate(lines):
+        if '"Prepare + base build"' in line:
+            in_prepare = True
+        if in_prepare and 'setup-java' in line.lower():
+            context = ''.join(lines[max(0,i-3):i+1])
+            assert 'needs_jdk' in context or "== 'maven'" not in context, \
+                f'prepare Java setup still uses hardcoded provider name at line {i+1}'
+            break
+
+
+# ── Final sweep ──────────────────────────────────────────────────
+
+@test('orchestration files: no remaining case $PROVIDER switches')
+def _():
+    for path in [
+        'scripts/build-level.sh',
+        '.github/workflows/build-level.yml',
+        '.github/workflows/reactor.yml',
+    ]:
+        with open(os.path.join(REPO_ROOT, path)) as f:
+            content = f.read()
+        for line_no, line in enumerate(content.split('\n'), 1):
+            if 'case "$PROVIDER"' in line or "case '$PROVIDER'" in line:
+                assert False, f'{path}:{line_no} has case switch on provider name'
+
+@test('INTERFACE.md documents all setup lifecycle hooks')
+def _():
+    with open(os.path.join(PROVIDERS_DIR, 'INTERFACE.md')) as f:
+        content = f.read()
+    for hook in [
+        'provider_needs_jdk', 'provider_needs_node',
+        'provider_setup_toolchain', 'provider_configure_settings',
+        'provider_cache_key_pattern', 'provider_accepts_build_flags',
+        'provider_purge_stale', 'provider_warm_dependencies',
+    ]:
+        assert hook in content, f'INTERFACE.md missing documentation for {hook}'
 
 
 # ── Run ──────────────────────────────────────────────────────────

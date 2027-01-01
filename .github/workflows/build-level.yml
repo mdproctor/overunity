@@ -126,9 +126,16 @@ jobs:
         run: |
           override="${{ matrix.level_provider }}"
           global="${{ steps.config.outputs.build-provider }}"
-          echo "provider=${override:-$global}" >> "$GITHUB_OUTPUT"
+          PROVIDER="${override:-$global}"
+          echo "provider=$PROVIDER" >> "$GITHUB_OUTPUT"
+          source .overunity/scripts/providers/$PROVIDER/provider.sh
+          if provider_needs_jdk; then echo "needs_jdk=true" >> "$GITHUB_OUTPUT"; else echo "needs_jdk=false" >> "$GITHUB_OUTPUT"; fi
+          if provider_needs_node; then echo "needs_node=true" >> "$GITHUB_OUTPUT"; else echo "needs_node=false" >> "$GITHUB_OUTPUT"; fi
+          echo "setup_toolchain=$(provider_setup_toolchain)" >> "$GITHUB_OUTPUT"
+          echo "cache_key_pattern=$(provider_cache_key_pattern)" >> "$GITHUB_OUTPUT"
+          if provider_accepts_build_flags; then echo "accepts_build_flags=true" >> "$GITHUB_OUTPUT"; else echo "accepts_build_flags=false" >> "$GITHUB_OUTPUT"; fi
       - name: Set up Java
-        if: inputs.build_mode != 'dry' && (steps.effective-provider.outputs.provider == 'maven' || steps.effective-provider.outputs.provider == 'gradle')
+        if: inputs.build_mode != 'dry' && steps.effective-provider.outputs.needs_jdk == 'true'
         uses: actions/setup-java@v6
         with:
           java-version: ${{ matrix.java_version || steps.config.outputs.java-version }}
@@ -141,9 +148,7 @@ jobs:
       - name: Check if repos need Node
         id: needs-node
         run: |
-          # pnpm/npm providers always need Node regardless of checked-out files
-          PROVIDER="${{ steps.effective-provider.outputs.provider }}"
-          if [[ "$PROVIDER" == "pnpm" || "$PROVIDER" == "npm" ]]; then
+          if [ "${{ steps.effective-provider.outputs.needs_node }}" = "true" ]; then
             echo "result=true" >> $GITHUB_OUTPUT
             exit 0
           fi
@@ -158,17 +163,13 @@ jobs:
         if: inputs.build_mode != 'dry' && steps.needs-node.outputs.result == 'true'
         uses: actions/setup-node@v4
         with: { node-version: '${{ steps.config.outputs.node-version || ''22'' }}' }
-      - name: Enable Corepack or install pnpm
+      - name: Setup provider toolchain
         if: inputs.build_mode != 'dry' && steps.needs-node.outputs.result == 'true'
         shell: bash
         run: |
-          if [[ "${{ steps.effective-provider.outputs.provider }}" == "pnpm" ]]; then
-            # Install pnpm directly (not via corepack) so pnpm can self-manage its version
-            # from the project's packageManager field. Corepack strict mode prevents version
-            # switching, but direct npm install allows pnpm to auto-switch.
-            npm install -g pnpm --foreground-scripts
-          else
-            corepack enable
+          TOOLCHAIN_CMD="${{ steps.effective-provider.outputs.setup_toolchain }}"
+          if [ -n "$TOOLCHAIN_CMD" ]; then
+            eval "$TOOLCHAIN_CMD"
           fi
       - name: Compute npm cache key
         if: inputs.build_mode != 'dry' && steps.needs-node.outputs.result == 'true'
@@ -245,30 +246,26 @@ jobs:
       - name: Merge artifacts into cache
         if: inputs.build_mode != 'dry'
         run: |
-          # Restore artifacts via provider lifecycle hook.
-          # Upstream artifacts (m2-*) are always Maven JARs — restore with Maven provider
-          # first, then with the current level's provider for its own artifact types.
           SCRIPTS_PATH=".overunity/scripts"
           PROVIDER="${{ steps.effective-provider.outputs.provider }}"
           export OVERUNITY_ARTIFACT_GROUP="${{ steps.config.outputs.artifact-group }}"
           export OVERUNITY_ARTIFACT_SWEEP_PATH="${{ steps.config.outputs.artifact-sweep-path || steps.config.outputs.artifact-group }}"
-          # Maven restore: always needed (upstream levels produce Maven JARs)
-          export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
-          source "$SCRIPTS_PATH/providers/maven/provider.sh"
-          maven_restore_artifacts() { provider_restore_artifacts "$@"; }
+          source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
+          export OVERUNITY_CACHE_PATH="$(provider_cache_paths | head -1)"
+          export OVERUNITY_CACHE_PATH="${OVERUNITY_CACHE_PATH/#\~/$HOME}"
           for dir in /tmp/m2-artifacts/m2-*/; do
             [ -d "$dir" ] || continue
-            maven_restore_artifacts "$dir"
+            provider_restore_artifacts "$dir"
           done
-          # Current provider restore: for non-Maven providers, source and call separately
-          if [ "$PROVIDER" != "maven" ]; then
-            PROVIDER_CACHE="$(source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh" && provider_cache_paths | head -1)"
-            export OVERUNITY_CACHE_PATH="${PROVIDER_CACHE:-$HOME/.m2/repository}"
-            source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
-            for dir in /tmp/m2-artifacts/m2-*/; do
-              [ -d "$dir" ] || continue
-              provider_restore_artifacts "$dir"
-            done
+          if [ "$PROVIDER" != "maven" ] && [ -n "$OVERUNITY_ARTIFACT_GROUP" ]; then
+            (
+              export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
+              source "$SCRIPTS_PATH/providers/maven/provider.sh"
+              for dir in /tmp/m2-artifacts/m2-*/; do
+                [ -d "$dir" ] || continue
+                provider_restore_artifacts "$dir"
+              done
+            )
           fi
           rm -rf /tmp/m2-artifacts
       - name: Download slice plan
@@ -282,12 +279,11 @@ jobs:
       - name: Compute effective build flags
         id: effective-flags
         run: |
-          PROVIDER="${{ steps.effective-provider.outputs.provider }}"
           LEVEL_FLAGS="${{ matrix.level_flags }}"
           GLOBAL_FLAGS="${{ inputs.build_flags }}"
           if [ -n "$LEVEL_FLAGS" ]; then
             echo "flags=$LEVEL_FLAGS" >> "$GITHUB_OUTPUT"
-          elif [ "$PROVIDER" = "maven" ] || [ "$PROVIDER" = "gradle" ]; then
+          elif [ "${{ steps.effective-provider.outputs.accepts_build_flags }}" = "true" ]; then
             echo "flags=$GLOBAL_FLAGS" >> "$GITHUB_OUTPUT"
           else
             echo "flags=" >> "$GITHUB_OUTPUT"
@@ -302,24 +298,13 @@ jobs:
           # inside submodule paths before git submodule update runs.
           echo "$ARTIFACT_INSTALL" > /tmp/overunity-artifact-install.json
           echo "artifact-install config written ($(echo "$ARTIFACT_INSTALL" | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null || echo 0) entries)"
-      - name: Configure Maven settings
-        if: steps.effective-provider.outputs.provider == 'maven' || steps.effective-provider.outputs.provider == 'gradle'
+      - name: Configure provider settings
+        if: inputs.build_mode != 'dry'
         run: |
-          mkdir -p "$HOME/.m2"
-          SETTINGS="$HOME/.m2/settings.xml"
-          if [ ! -f "$SETTINGS" ]; then
-            echo '<?xml version="1.0"?><settings></settings>' > "$SETTINGS"
-          fi
-          ARGS="$SETTINGS"
-          if [ -n "$MAVEN_MIRROR_URL" ]; then
-            ARGS="$ARGS --mirror-url $MAVEN_MIRROR_URL"
-          fi
-          if [ -n "$MAVEN_PROXY_URL" ]; then
-            ARGS="$ARGS --proxy-url $MAVEN_PROXY_URL"
-          fi
-          python3 .overunity/scripts/configure-maven-settings.py $ARGS --offline
-          if [ -n "$GH_PAT" ]; then
-            python3 .overunity/scripts/add-github-maven-auth.py "$SETTINGS" "$GITHUB_ACTOR" "$GH_PAT"
+          source .overunity/scripts/providers/${{ steps.effective-provider.outputs.provider }}/provider.sh
+          provider_configure_settings
+          if [ -n "$GH_PAT" ] && [ -f "$HOME/.m2/settings.xml" ]; then
+            python3 .overunity/scripts/add-github-maven-auth.py "$HOME/.m2/settings.xml" "$GITHUB_ACTOR" "$GH_PAT"
           fi
         env:
           MAVEN_MIRROR_URL: ${{ steps.config.outputs.maven-mirror }}
@@ -342,9 +327,7 @@ jobs:
       - name: Restore tool binary cache
         if: >-
           steps.config.outputs.warm-binaries != '[]' &&
-          steps.config.outputs.warm-binaries != '' &&
-          (steps.effective-provider.outputs.provider == 'pnpm' ||
-           steps.effective-provider.outputs.provider == 'npm')
+          steps.config.outputs.warm-binaries != ''
         uses: actions/cache/restore@v4
         with:
           path: ~/.overunity-bin-cache
@@ -353,9 +336,7 @@ jobs:
       - name: Install cached tool binaries
         if: >-
           steps.config.outputs.warm-binaries != '[]' &&
-          steps.config.outputs.warm-binaries != '' &&
-          (steps.effective-provider.outputs.provider == 'pnpm' ||
-           steps.effective-provider.outputs.provider == 'npm')
+          steps.config.outputs.warm-binaries != ''
         run: |
           BIN_CACHE="$HOME/.overunity-bin-cache"
           if [ -d "$BIN_CACHE" ] && [ -n "$(ls -A "$BIN_CACHE" 2>/dev/null)" ]; then
