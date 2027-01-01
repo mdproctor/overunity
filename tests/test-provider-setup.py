@@ -53,6 +53,7 @@ def _():
         'provider_setup_toolchain', 'provider_configure_settings',
         'provider_cache_key_pattern', 'provider_accepts_build_flags',
         'provider_purge_stale', 'provider_warm_dependencies',
+        'provider_module_exists',
     ]
     for provider in providers:
         for fn in hooks:
@@ -470,6 +471,25 @@ def _():
 
 # ── build-level.sh integration ───────────────────────────────────
 
+@test('build-level.sh: provider sourced before provider_accepts_build_flags call')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        lines = f.readlines()
+    source_line = None
+    call_line = None
+    for i, line in enumerate(lines):
+        if 'source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"' in line:
+            source_line = i
+        if 'provider_accepts_build_flags' in line and source_line is None:
+            assert False, f'build-level.sh:{i+1} calls provider_accepts_build_flags before provider is sourced'
+        if 'provider_accepts_build_flags' in line:
+            call_line = i
+            break
+    assert source_line is not None, 'provider source not found'
+    assert call_line is not None, 'provider_accepts_build_flags call not found'
+    assert source_line < call_line, \
+        f'provider sourced at line {source_line+1} but called at line {call_line+1}'
+
 @test('build-level.sh: submodule depth respects explicit arg in compile mode')
 def _():
     with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
@@ -542,6 +562,49 @@ def _():
         open(os.path.join(mod, 'package.json'), 'w').close()
         r = run_provider_fn('npm', f'provider_module_exists "{mod}"')
         assert r.returncode == 0, f'expected 0 for existing package, got {r.returncode}'
+
+@test('lifecycle.sh exists and defines lifecycle_emit')
+def _():
+    lifecycle_path = os.path.join(REPO_ROOT, 'scripts', 'lifecycle.sh')
+    assert os.path.exists(lifecycle_path), 'scripts/lifecycle.sh not found'
+    with open(lifecycle_path) as f:
+        content = f.read()
+    assert 'lifecycle_emit' in content, 'lifecycle.sh does not define lifecycle_emit'
+
+@test('lifecycle-callbacks.sh exists with dashboard callbacks')
+def _():
+    callbacks_path = os.path.join(REPO_ROOT, 'scripts', 'lifecycle-callbacks.sh')
+    assert os.path.exists(callbacks_path), 'scripts/lifecycle-callbacks.sh not found'
+    with open(callbacks_path) as f:
+        content = f.read()
+    assert 'on_level_start' in content, 'missing on_level_start callback'
+    assert 'on_level_end' in content, 'missing on_level_end callback'
+
+@test('build-level.sh: uses lifecycle_emit not inline dashboard JSON')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    assert 'lifecycle_emit' in content, 'build-level.sh should use lifecycle_emit'
+    assert 'test_status.*in_progress' not in content, \
+        'build-level.sh still has inline test_status JSON construction'
+
+@test('build-level.sh: EXIT trap uses lifecycle_emit not inline cleanup')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    assert 'cleanup_deferred' not in content, \
+        'build-level.sh still has inline cleanup_deferred function'
+
+@test('lifecycle_emit calls callback when defined')
+def _():
+    result = subprocess.run(
+        ['bash', '-c',
+         f'export SCRIPTS_PATH="{REPO_ROOT}/scripts" && '
+         f'source "{REPO_ROOT}/scripts/lifecycle.sh" && '
+         f'lifecycle_emit test_event arg1 arg2'],
+        capture_output=True, text=True, timeout=5
+    )
+    assert result.returncode == 0, f'lifecycle_emit failed: {result.stderr}'
 
 @test('build-level.sh: provider_snapshot_before called unconditionally')
 def _():

@@ -69,6 +69,10 @@ if [ -z "$OVERUNITY_TEST_CMD_OVERRIDES" ]; then TEST_CMD_OVERRIDES="{}"; else TE
 # Timing breakdown — capture wall-clock seconds at each lifecycle boundary
 TIMING_LEVEL_START=$(date +%s)
 
+# Source provider and lifecycle
+source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
+source "$SCRIPTS_PATH/lifecycle.sh"
+
 # Export for scripts
 export OVERUNITY_ARTIFACT_GROUP="${ARTIFACT_GROUP:-}"
 export OVERUNITY_CACHE_PATH="$CACHE_PATH"
@@ -96,9 +100,6 @@ if [ "$BUILD_FILE_OVERRIDES" != "{}" ] && [ "$(echo $REPOS | wc -w)" -eq 1 ]; th
     echo "::notice::Custom build file: $CUSTOM_BF (from overunity.yaml)"
   fi
 fi
-
-# Source provider
-source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
 
 # Init submodules (skip if no .gitmodules — not a submodule repo)
 if [ "$BUILD_MODE" != "dry" ] && [ -f .gitmodules ]; then
@@ -251,57 +252,9 @@ REPO_COUNT=$(echo $REPOS | wc -w)
 
 TIMING_BUILD_START=$(date +%s)
 
-if [ "$TEST_ONLY" = "true" ] && [ "$BUILD_MODE" != "dry" ]; then
-  BATCH="["
-  FIRST=true
-  for repo in $REPOS; do
-    if [ "$FIRST" = true ]; then FIRST=false; else BATCH="$BATCH,"; fi
-    BATCH="$BATCH{\"name\":\"$repo\",\"test_status\":\"in_progress\",\"test_started\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
-  done
-  BATCH="$BATCH]"
-  bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH" 2>/dev/null || true
-fi
-
 rm -f /tmp/phase-result-*.json
-
-cleanup_deferred() {
-  local file_count=0
-  BATCH="["
-  FIRST=true
-  for f in /tmp/phase-result-*.json; do
-    [ -f "$f" ] || continue
-    file_count=$((file_count + 1))
-    if [ "$FIRST" = true ]; then FIRST=false; else BATCH="$BATCH,"; fi
-    BATCH="$BATCH$(cat "$f")"
-  done
-  BATCH="$BATCH]"
-  echo "::notice::[deferred] found $file_count phase result files, batch=${#BATCH} bytes"
-  if [ "$BATCH" != "[]" ]; then
-    # dashboard_write_phases now returns 200 for stale skips and genuine writes alike.
-    # Non-200 is a real infra failure. The '|| true' is gone — failures are visible.
-    if bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH"; then
-      echo "::notice::[deferred] batch update sent"
-      # Self-healing resend: multiple level jobs finishing simultaneously race to write
-      # the same KV key. The last writer wins — earlier writes are silently lost, leaving
-      # phases with no compile/test data or stuck test_status:in_progress.
-      # Wait 15s for concurrent writes to settle, then resend. The resend is a safe
-      # merge (fromKV:true in the worker): it reads the full current state (including
-      # all concurrent writes), merges only THIS job's phases, and writes back.
-      # This fills any gap without overwriting anyone else's data.
-      sleep 15
-      if bash "$SCRIPTS_PATH/update-progress.sh" phase-batch "$BATCH"; then
-        echo "::notice::[deferred] self-heal resend complete"
-      else
-        echo "::warning::[deferred] self-heal resend failed — data may be incomplete"
-      fi
-    else
-      echo "::error::[deferred] batch dashboard update failed — phase data may be missing from the dashboard"
-    fi
-  else
-    echo "::notice::[deferred] no deferred results to send"
-  fi
-}
-trap cleanup_deferred EXIT
+lifecycle_emit "level_start" "$LEVEL" "$REPOS"
+trap 'lifecycle_emit "level_end" "$LEVEL"' EXIT
 
 # Strip stale module exclusions — modules that no longer exist in the repo
 if echo "$BUILD_EXTRA" | grep -q '\-pl !'; then
