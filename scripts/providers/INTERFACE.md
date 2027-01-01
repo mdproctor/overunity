@@ -46,6 +46,35 @@ from the consumer's pipeline.yaml or overunity.yaml.
 Build-file overrides depend on this. A provider that ignores the
 argument breaks the override mechanism for its consumers.
 
+## Setup Lifecycle Hooks
+
+These hooks let the orchestration layer query provider requirements
+instead of hardcoding provider names in `if:` conditions and `case`
+switches.
+
+| Function | Args | Returns | Purpose |
+|----------|------|---------|---------|
+| `provider_needs_jdk` | — | exit 0=yes, 1=no | Does this provider need a JDK? |
+| `provider_needs_node` | — | exit 0=yes, 1=no | Does this provider need Node.js? |
+| `provider_setup_toolchain` | — | Command string (stdout) | Toolchain setup commands (e.g. `corepack enable`). Empty = no-op. |
+| `provider_configure_settings` | `[settings_path]` | (side effects) | Create/configure build tool settings (e.g. Maven settings.xml). Reads `MAVEN_MIRROR_URL`, `MAVEN_PROXY_URL` from env. |
+| `provider_cache_key_pattern` | — | Glob pattern (stdout) | File pattern for cache key hash (e.g. `**/*.xml`) |
+| `provider_accepts_build_flags` | — | exit 0=yes, 1=no | Should orchestration pass build-flags to this provider? |
+| `provider_purge_stale` | `artifact_path repos...` | (side effects) | Remove stale artifacts for listed repos before build |
+| `provider_warm_dependencies` | `repos pipeline_path` | (side effects) | Warm dependency caches for repos (e.g. npm install for Quinoa repos) |
+
+### Exit code convention
+
+Functions that declare a capability (`provider_needs_jdk`,
+`provider_needs_node`, `provider_accepts_build_flags`) use shell exit
+codes: 0 = yes/true, 1 = no/false. This follows the Unix convention
+where 0 is success (the capability is present).
+
+```bash
+# Usage in workflow YAML (via a Resolve provider step):
+if provider_needs_jdk; then echo "needs_jdk=true"; else echo "needs_jdk=false"; fi
+```
+
 ## Optional Functions
 
 | Function | Args | Returns | Purpose |

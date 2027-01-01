@@ -254,3 +254,34 @@ provider_slice_flags() {
 }
 
 provider_verify_artifacts() { return 0; }
+
+# ── Setup lifecycle hooks ────────────────────────────────────────
+
+provider_needs_jdk() { return 1; }
+provider_needs_node() { return 0; }
+provider_setup_toolchain() { echo "corepack enable"; }
+provider_configure_settings() { :; }
+provider_cache_key_pattern() { echo "**/package-lock.json"; }
+provider_accepts_build_flags() { return 1; }
+provider_purge_stale() { :; }
+
+provider_warm_dependencies() {
+  local repos="$1"
+  local pipeline_path="${2:-}"
+  for repo in $repos; do
+    for pkg in "$repo/package.json" "$repo/src/main/webui/package.json"; do
+      if [ -f "$pkg" ]; then
+        local dir
+        dir=$(dirname "$pkg")
+        echo "::notice::Warming npm for $dir"
+        if [ -f "$dir/yarn.lock" ]; then
+          (cd "$dir" && corepack enable && yarn install --immutable 2>/dev/null || yarn install 2>/dev/null || true)
+        elif [ -f "$dir/package-lock.json" ]; then
+          (cd "$dir" && npm ci 2>/dev/null || npm install 2>/dev/null || true)
+        else
+          (cd "$dir" && npm install 2>/dev/null || true)
+        fi
+      fi
+    done
+  done
+}

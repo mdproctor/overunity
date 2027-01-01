@@ -3,6 +3,7 @@
 ## Project Type
 
 type: custom
+GitHub repo: mdproctor/overunity
 **Stage:** pre-release
 
 ## What This Is

@@ -148,3 +148,14 @@ provider_module_graph() { :; }
 provider_generate_slice_file() { :; }
 provider_slice_flags() { local modules="$1"; echo "-pl $modules"; }
 provider_verify_artifacts() { return 0; }
+
+# ── Setup lifecycle hooks ────────────────────────────────────────
+
+provider_needs_jdk() { return 1; }
+provider_needs_node() { return 1; }
+provider_setup_toolchain() { echo ""; }
+provider_configure_settings() { :; }
+provider_cache_key_pattern() { echo "**/*"; }
+provider_accepts_build_flags() { return 1; }
+provider_purge_stale() { :; }
+provider_warm_dependencies() { :; }

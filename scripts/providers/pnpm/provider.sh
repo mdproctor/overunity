@@ -11,6 +11,7 @@ source "$PNPM_PROVIDER_DIR/../npm/provider.sh"
 # Explicit stubs listed here so static tooling can verify interface compliance.
 provider_clear_resolution_cache() { :; }
 provider_check_base_cached() { return 0; }
+provider_setup_toolchain() { echo "npm install -g pnpm --foreground-scripts"; }
 
 provider_test_cmd() {
   # pnpm workspace test: slice flags (--filter per package) are appended by

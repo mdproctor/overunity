@@ -949,6 +949,50 @@ provider_rerun_failed_tests_cmd() {
   echo "mvn test -f $build_file -Dtest=$tests ${OVERUNITY_BUILD_FLAGS:-} --batch-mode -ntp"
 }
 
+# ── Setup lifecycle hooks ────────────────────────────────────────
+
+provider_needs_jdk() { return 0; }
+provider_needs_node() { return 1; }
+provider_setup_toolchain() { echo ""; }
+
+provider_configure_settings() {
+  local settings_path="${1:-$HOME/.m2/settings.xml}"
+  mkdir -p "$(dirname "$settings_path")"
+  if [ ! -f "$settings_path" ]; then
+    echo '<?xml version="1.0"?><settings></settings>' > "$settings_path"
+  fi
+  local args="$settings_path"
+  if [ -n "${MAVEN_MIRROR_URL:-}" ]; then
+    args="$args --mirror-url $MAVEN_MIRROR_URL"
+  fi
+  if [ -n "${MAVEN_PROXY_URL:-}" ]; then
+    args="$args --proxy-url $MAVEN_PROXY_URL"
+  fi
+  local scripts_dir
+  scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  python3 "$scripts_dir/configure-maven-settings.py" $args --offline
+}
+
+provider_cache_key_pattern() { echo "**/*.xml"; }
+provider_accepts_build_flags() { return 0; }
+
+provider_purge_stale() {
+  local artifact_path="$1"
+  shift
+  if [ -z "$artifact_path" ] || [ ! -d "$artifact_path" ]; then
+    return 0
+  fi
+  for repo in "$@"; do
+    for dir in "$artifact_path"/*-"${repo}"*/ "$artifact_path"/"${repo}"*/; do
+      [ -d "$dir" ] || continue
+      rm -rf "$dir"
+      echo "::notice::Purged stale SNAPSHOT: $(basename "$dir")"
+    done
+  done
+}
+
+provider_warm_dependencies() { :; }
+
 # ── Build flag assembly ───────────────────────────────────────────
 
 provider_build_flags() {
