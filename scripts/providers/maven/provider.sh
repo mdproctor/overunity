@@ -856,6 +856,11 @@ provider_test_slice_flags() {
   echo "-pl $modules"
 }
 
+provider_apply_slice_excludes() {
+  # Maven -pl is already exclusive — excludes are implicit. No-op.
+  echo "$1"
+}
+
 provider_verify_artifacts() {
   local repo="$1" cache_path="$2" artifact_group="$3"
   local group_id="${artifact_group//\//.}"

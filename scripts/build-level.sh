@@ -234,12 +234,10 @@ print('')
     SLICE_FLAGS=$(provider_slice_flags "$SLICE_MODULES")
   fi
   if [ -n "$SLICE_EXCLUDES" ]; then
-    EXCLUDE_FLAGS=""
-    IFS='|' read -ra EXCL_ARRAY <<< "$SLICE_EXCLUDES"
-    for excl in "${EXCL_ARRAY[@]}"; do
-      [ -n "$excl" ] && SLICE_FLAGS="$SLICE_FLAGS --filter \"!$excl\""
-    done
     echo "::notice::Slice excludes: $SLICE_EXCLUDES"
+    if declare -f provider_apply_slice_excludes > /dev/null 2>&1; then
+      SLICE_FLAGS=$(provider_apply_slice_excludes "$SLICE_FLAGS" "$SLICE_EXCLUDES")
+    fi
   fi
   echo "::notice::Slice mode: label=$SLICE_LABEL, $SLICE_COUNT modules, flags: $SLICE_FLAGS"
   BUILD_EXTRA="${BUILD_EXTRA:+$BUILD_EXTRA }$SLICE_FLAGS"

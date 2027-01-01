@@ -253,6 +253,16 @@ provider_slice_flags() {
   echo "--workspace-concurrency=1$filters"
 }
 
+provider_apply_slice_excludes() {
+  local flags="$1"
+  local excludes="$2"
+  IFS='|' read -ra EXCL_ARRAY <<< "$excludes"
+  for excl in "${EXCL_ARRAY[@]}"; do
+    [ -n "$excl" ] && flags="$flags --filter \"!$excl\""
+  done
+  echo "$flags"
+}
+
 provider_verify_artifacts() { return 0; }
 
 # ── Setup lifecycle hooks ────────────────────────────────────────

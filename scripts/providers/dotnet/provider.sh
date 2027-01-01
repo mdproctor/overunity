@@ -207,6 +207,10 @@ provider_discover_modules() { :; }
 provider_module_graph() { :; }
 provider_generate_slice_file() { :; }
 provider_slice_flags() { local modules="$1"; echo "-pl $modules"; }
+provider_apply_slice_excludes() {
+  echo "$1"
+}
+
 provider_verify_artifacts() { return 0; }
 
 # ── Setup lifecycle hooks ────────────────────────────────────────
