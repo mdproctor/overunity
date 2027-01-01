@@ -436,6 +436,18 @@ def _():
         content = f.read()
     assert 'accepts_build_flags' in content, 'missing provider_accepts_build_flags-based gate'
 
+@test('build-level.yml: upload not gated on build_mode test')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    lines = content.split('\n')
+    for i, line in enumerate(lines):
+        if 'upload-artifact' in line:
+            context = '\n'.join(lines[max(0,i-3):i+1])
+            assert "!= 'test'" not in context, \
+                f'build-level.yml:{i+1} upload still gated on build_mode != test'
+            break
+
 @test('build-level.yml: no hardcoded maven/gradle in Java setup if-condition')
 def _():
     with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
@@ -457,6 +469,43 @@ def _():
 
 
 # ── build-level.sh integration ───────────────────────────────────
+
+@test('build-level.sh: provider_snapshot_before called unconditionally')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    lines = content.split('\n')
+    for i, line in enumerate(lines):
+        if 'provider_snapshot_before' in line:
+            context = '\n'.join(lines[max(0,i-3):i+1])
+            assert 'TEST_ONLY' not in context, \
+                f'build-level.sh:{i+1} provider_snapshot_before gated on TEST_ONLY'
+            break
+    else:
+        assert False, 'provider_snapshot_before not found'
+
+@test('build-level.sh: provider_collect_artifacts called unconditionally')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    lines = content.split('\n')
+    for i, line in enumerate(lines):
+        if 'provider_collect_artifacts' in line:
+            context = '\n'.join(lines[max(0,i-3):i+1])
+            assert 'TEST_ONLY' not in context, \
+                f'build-level.sh:{i+1} provider_collect_artifacts gated on TEST_ONLY'
+            break
+    else:
+        assert False, 'provider_collect_artifacts not found'
+
+@test('build-level.sh: skip flag resolved in single block')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    skip_flag_blocks = [i for i, line in enumerate(content.split('\n'))
+                        if 'SKIP_FLAG="$(provider_skip_tests_flag)"' in line]
+    assert len(skip_flag_blocks) <= 1, \
+        f'provider_skip_tests_flag called {len(skip_flag_blocks)} times — should be 1'
 
 @test('build-level.sh: no case switch for build flags')
 def _():

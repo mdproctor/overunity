@@ -187,18 +187,12 @@ if [ "$BUILD_MODE" != "dry" ] && [ -n "$ARTIFACT_GROUP" ] && [ "$TEST_ONLY" != "
   provider_purge_stale "$CACHE_PATH/$ARTIFACT_GROUP" $REPOS
 fi
 
-# Provider snapshot — baseline for diff-based artifact collection
-if [ "$TEST_ONLY" != "true" ]; then
-  provider_snapshot_before
-fi
+provider_snapshot_before
 
 # Build
 ARTIFACT_PATH="$CACHE_PATH${ARTIFACT_GROUP:+/$ARTIFACT_GROUP}"
 SKIP_FLAG=""
-if [ "$BUILD_MODE" = "compile" ]; then
-  SKIP_FLAG="$(provider_skip_tests_flag)"
-fi
-if [ "$SKIP_TESTS" = "true" ]; then
+if [ "$BUILD_MODE" = "compile" ] || [ "$SKIP_TESTS" = "true" ]; then
   SKIP_FLAG="$(provider_skip_tests_flag)"
 fi
 
@@ -374,15 +368,10 @@ TIMING_BUILD_END=$(date +%s)
 # Collect built artifacts via provider lifecycle hook.
 # Each provider implements provider_collect_artifacts to put its build output
 # into the staging directory. Maven sweeps ~/.m2, pnpm collects dist/ dirs, etc.
-if [ "$TEST_ONLY" != "true" ]; then
-  mkdir -p /tmp/artifacts-upload
-  provider_collect_artifacts /tmp/artifacts-upload "$REPOS"
-  NEW=$(find /tmp/artifacts-upload -type f 2>/dev/null | wc -l || echo 0)
-  echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
-else
-  echo "::notice::[$LEVEL] Test-only mode — skipping artifact collection"
-  mkdir -p /tmp/artifacts-upload
-fi
+mkdir -p /tmp/artifacts-upload
+provider_collect_artifacts /tmp/artifacts-upload "$REPOS"
+NEW=$(find /tmp/artifacts-upload -type f 2>/dev/null | wc -l || echo 0)
+echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
 
 TIMING_ARTIFACT_END=$(date +%s)
 TIMING_SETUP=$(( TIMING_SETUP_END - TIMING_LEVEL_START ))
