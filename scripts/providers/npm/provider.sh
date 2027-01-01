@@ -265,6 +265,8 @@ provider_cache_key_pattern() { echo "**/package-lock.json"; }
 provider_accepts_build_flags() { return 1; }
 provider_purge_stale() { :; }
 
+provider_module_exists() { [ -f "$1/package.json" ]; }
+
 provider_warm_dependencies() {
   local repos="$1"
   local pipeline_path="${2:-}"

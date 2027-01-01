@@ -57,7 +57,7 @@ done
 
 CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
 if [ "$BUILD_MODE" = "compile" ]; then
-  SUBMODULE_DEPTH="1"
+  SUBMODULE_DEPTH="${SUBMODULE_DEPTH:-1}"
 else
   SUBMODULE_DEPTH="${SUBMODULE_DEPTH:-50}"
 fi
@@ -81,10 +81,7 @@ fi
 export OVERUNITY_BUILD_EXTRA="$BUILD_ARGS"
 export OVERUNITY_ARTIFACT_SWEEP_PATH="${OVERUNITY_ARTIFACT_SWEEP_PATH:-}"
 export OVERUNITY_TEST_ONLY="${TEST_ONLY:-false}"
-# Build scripts see compile/test, never full. The pipeline-level build_mode=full
-# controls which LEVELS run structurally — build scripts in compile levels should
-# always build, regardless of whether the pipeline also runs test levels.
-if [ "${TEST_ONLY:-false}" = "true" ]; then
+if [ "$BUILD_MODE" = "test" ] || [ "${TEST_ONLY:-false}" = "true" ]; then
   export OVERUNITY_BUILD_MODE="test"
 else
   export OVERUNITY_BUILD_MODE="compile"
@@ -313,7 +310,7 @@ if echo "$BUILD_EXTRA" | grep -q '\-pl !'; then
     if echo "$arg" | grep -q '^!'; then
       MOD="${arg#!}"
       REPO_DIR=$(echo $REPOS | awk '{print $1}')
-      if [ -f "$REPO_DIR/$MOD/$BUILD_FILE" ] || [ -f "$MOD/$BUILD_FILE" ]; then
+      if provider_module_exists "$REPO_DIR/$MOD" || provider_module_exists "$MOD"; then
         CLEANED_EXTRA="$CLEANED_EXTRA $arg"
       else
         echo "::notice::Stripped stale exclusion: $MOD (module no longer exists)"

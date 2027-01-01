@@ -219,3 +219,4 @@ provider_cache_key_pattern() { echo "**/*.csproj"; }
 provider_accepts_build_flags() { return 1; }
 provider_purge_stale() { :; }
 provider_warm_dependencies() { :; }
+provider_module_exists() { ls "$1"/*.csproj "$1"/*.sln 2>/dev/null | head -1 > /dev/null; }

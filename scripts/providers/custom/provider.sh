@@ -159,3 +159,4 @@ provider_cache_key_pattern() { echo "**/*"; }
 provider_accepts_build_flags() { return 1; }
 provider_purge_stale() { :; }
 provider_warm_dependencies() { :; }
+provider_module_exists() { [ -d "$1" ]; }

@@ -62,6 +62,7 @@ switches.
 | `provider_accepts_build_flags` | — | exit 0=yes, 1=no | Should orchestration pass build-flags to this provider? |
 | `provider_purge_stale` | `artifact_path repos...` | (side effects) | Remove stale artifacts for listed repos before build |
 | `provider_warm_dependencies` | `repos pipeline_path` | (side effects) | Warm dependency caches for repos (e.g. npm install for Quinoa repos) |
+| `provider_module_exists` | `module_dir` | exit 0=yes, 1=no | Does a module exist at this path? Checks for provider-specific build file (pom.xml, package.json, Cargo.toml, etc.) |
 
 ### Exit code convention
 

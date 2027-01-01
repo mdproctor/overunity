@@ -229,6 +229,7 @@ provider_cache_key_pattern() { echo "**/*.gradle*"; }
 provider_accepts_build_flags() { return 0; }
 provider_purge_stale() { :; }
 provider_warm_dependencies() { :; }
+provider_module_exists() { [ -f "$1/build.gradle" ] || [ -f "$1/build.gradle.kts" ]; }
 
 provider_build_flags() {
   local BUILD_MODE="${1:-compile}"

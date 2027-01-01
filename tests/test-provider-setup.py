@@ -470,6 +470,79 @@ def _():
 
 # ── build-level.sh integration ───────────────────────────────────
 
+@test('build-level.sh: submodule depth respects explicit arg in compile mode')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    lines = content.split('\n')
+    for i, line in enumerate(lines):
+        if 'SUBMODULE_DEPTH' in line and '"1"' in line:
+            assert 'SUBMODULE_DEPTH:-' in line or '${SUBMODULE_DEPTH:-' in line, \
+                f'build-level.sh:{i+1} compile mode overrides explicit submodule-depth arg'
+
+@test('build-level.sh: OVERUNITY_BUILD_MODE checks BUILD_MODE=test not just TEST_ONLY')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    lines = content.split('\n')
+    for i, line in enumerate(lines):
+        if 'OVERUNITY_BUILD_MODE' in line and '"test"' in line and 'export' in line:
+            context = '\n'.join(lines[max(0,i-3):i+1])
+            assert '$BUILD_MODE' in context or '"$BUILD_MODE"' in context, \
+                f'build-level.sh:{i+1} OVERUNITY_BUILD_MODE derived only from TEST_ONLY, not BUILD_MODE'
+            break
+
+@test('build-level.sh: stale exclusion uses provider_module_exists not BUILD_FILE check')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        lines = f.readlines()
+    in_exclusion = False
+    for i, line in enumerate(lines):
+        if 'stale' in line.lower() and 'exclusion' in line.lower():
+            in_exclusion = True
+        if in_exclusion:
+            assert '$BUILD_FILE' not in line, \
+                f'build-level.sh:{i+1} stale exclusion still uses $BUILD_FILE directly'
+            if 'provider_module_exists' in line:
+                break
+            if line.strip() == 'fi' and in_exclusion:
+                assert False, 'stale exclusion block ended without provider_module_exists'
+    assert in_exclusion, 'stale exclusion section not found'
+
+@test('all providers implement provider_module_exists')
+def _():
+    providers = ['maven', 'npm', 'pnpm', 'gradle', 'rust', 'dotnet', 'custom']
+    for provider in providers:
+        result = subprocess.run(
+            ['bash', '-c', f'source {PROVIDERS_DIR}/{provider}/provider.sh && type -t provider_module_exists'],
+            capture_output=True, text=True, timeout=5
+        )
+        assert result.returncode == 0 and 'function' in result.stdout, \
+            f'{provider} missing provider_module_exists'
+
+@test('maven: provider_module_exists checks for pom.xml')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        mod = os.path.join(tmpdir, 'mymodule')
+        os.makedirs(mod)
+        open(os.path.join(mod, 'pom.xml'), 'w').close()
+        r = run_provider_fn('maven', f'provider_module_exists "{mod}"')
+        assert r.returncode == 0, f'expected 0 for existing module, got {r.returncode}'
+
+@test('maven: provider_module_exists returns 1 for missing module')
+def _():
+    r = run_provider_fn('maven', 'provider_module_exists "/tmp/nonexistent-mod-xyz"')
+    assert r.returncode == 1, f'expected 1 for missing module, got {r.returncode}'
+
+@test('npm: provider_module_exists checks for package.json')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        mod = os.path.join(tmpdir, 'mypackage')
+        os.makedirs(mod)
+        open(os.path.join(mod, 'package.json'), 'w').close()
+        r = run_provider_fn('npm', f'provider_module_exists "{mod}"')
+        assert r.returncode == 0, f'expected 0 for existing package, got {r.returncode}'
+
 @test('build-level.sh: provider_snapshot_before called unconditionally')
 def _():
     with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:

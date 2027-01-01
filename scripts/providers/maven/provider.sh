@@ -992,6 +992,7 @@ provider_purge_stale() {
 }
 
 provider_warm_dependencies() { :; }
+provider_module_exists() { [ -f "$1/pom.xml" ]; }
 
 # ── Build flag assembly ───────────────────────────────────────────
 
