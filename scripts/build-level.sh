@@ -112,38 +112,37 @@ if [ "$BUILD_MODE" != "dry" ] && [ -f .gitmodules ]; then
   fi
 fi
 
-# Run artifact-install: copy L0 Maven artifacts to custom target paths
+# Run artifact-install: copy L0 artifacts to custom target paths
 # Done AFTER submodule checkout so targets inside submodule dirs are valid
 if [ "$BUILD_MODE" != "dry" ] && [ -f /tmp/overunity-artifact-install.json ]; then
-  python3 - << 'PYEOF'
+  INSTALL_CACHE_PATH="$CACHE_PATH"
+  INSTALL_CACHE_PATH="${INSTALL_CACHE_PATH/#\~/$HOME}"
+  OVERUNITY_INSTALL_CACHE="$INSTALL_CACHE_PATH" python3 -c '
 import json, os, shutil, sys
-
-config_file = '/tmp/overunity-artifact-install.json'
+config_file = "/tmp/overunity-artifact-install.json"
 try:
     with open(config_file) as f:
         installs = json.load(f)
 except Exception as e:
-    print(f'artifact-install: could not read config: {e}')
+    print(f"artifact-install: could not read config: {e}")
     sys.exit(0)
-
 if not installs:
     sys.exit(0)
-
-m2_base = os.path.expanduser('~/.m2/repository')
+cache_base = os.environ.get("OVERUNITY_INSTALL_CACHE", os.path.expanduser("~/.m2/repository"))
 for install in installs:
-    filter_path = install.get('filter', '').strip('/')
-    target = install.get('target', '')
+    filter_path = install.get("filter", "").strip("/")
+    target = install.get("target", "")
     if not filter_path or not target:
         continue
-    src = os.path.join(m2_base, filter_path)
+    src = os.path.join(cache_base, filter_path)
     if os.path.isdir(src):
         os.makedirs(target, exist_ok=True)
         shutil.copytree(src, target, dirs_exist_ok=True)
-        jar_count = sum(1 for _, _, files in os.walk(target) for f in files if f.endswith('.jar'))
-        print(f'artifact-install: {filter_path} -> {target} ({jar_count} jars)')
+        file_count = sum(1 for _, _, files in os.walk(target) for f in files)
+        print(f"artifact-install: {filter_path} -> {target} ({file_count} files)")
     else:
-        print(f'artifact-install: WARNING {src} not found (L0 artifacts not in ~/.m2)')
-PYEOF
+        print(f"artifact-install: WARNING {src} not found (L0 artifacts not in cache)")
+'
 fi
 
 # Verify base module artifacts are in cache (built by prepare job, downloaded by workflow)
@@ -376,13 +375,13 @@ TIMING_BUILD_END=$(date +%s)
 # Each provider implements provider_collect_artifacts to put its build output
 # into the staging directory. Maven sweeps ~/.m2, pnpm collects dist/ dirs, etc.
 if [ "$TEST_ONLY" != "true" ]; then
-  mkdir -p /tmp/m2-upload
-  provider_collect_artifacts /tmp/m2-upload "$REPOS"
-  NEW=$(find /tmp/m2-upload -type f 2>/dev/null | wc -l || echo 0)
+  mkdir -p /tmp/artifacts-upload
+  provider_collect_artifacts /tmp/artifacts-upload "$REPOS"
+  NEW=$(find /tmp/artifacts-upload -type f 2>/dev/null | wc -l || echo 0)
   echo "::notice::Uploading $NEW artifacts for repos: $REPOS"
 else
   echo "::notice::[$LEVEL] Test-only mode — skipping artifact collection"
-  mkdir -p /tmp/m2-upload
+  mkdir -p /tmp/artifacts-upload
 fi
 
 TIMING_ARTIFACT_END=$(date +%s)

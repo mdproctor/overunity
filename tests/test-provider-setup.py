@@ -335,6 +335,75 @@ def _():
     assert r.returncode == 0
 
 
+# ── Artifact naming ──────────────────────────────────────────────
+
+@test('build-level.sh: staging dir uses artifacts- not m2- prefix')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    assert '/tmp/m2-upload' not in content, 'build-level.sh still uses m2-upload staging dir'
+    assert '/tmp/artifacts-upload' in content, 'build-level.sh should use artifacts-upload staging dir'
+
+@test('build-level.yml: upload artifact name uses artifacts- prefix')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    assert '"m2-${{ inputs.level }}' not in content, 'upload still uses m2- prefix'
+    assert '"artifacts-${{ inputs.level }}' in content, 'upload should use artifacts- prefix'
+
+@test('build-level.yml: download accepts both m2-* and artifacts-* patterns')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    assert 'artifacts-*' in content, 'download should accept artifacts-* pattern'
+
+@test('build-level.yml: merge step handles artifacts- dir names')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'build-level.yml')) as f:
+        content = f.read()
+    assert '/tmp/m2-artifacts/m2-*/' not in content, 'merge still uses m2- dir glob'
+
+@test('reactor.yml: base artifact upload uses artifacts- prefix')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        content = f.read()
+    assert 'name: m2-L0-base' not in content, 'base upload still uses m2- prefix'
+    assert 'artifacts-L0-base' in content, 'base upload should use artifacts- prefix'
+
+@test('reactor.yml: finalize download accepts both patterns')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        content = f.read()
+    lines = content.split('\n')
+    for i, line in enumerate(lines):
+        if 'Merge artifacts into cache' in line and i > 1500:
+            context = '\n'.join(lines[i:i+25])
+            assert '/tmp/m2-finalize-artifacts/m2-*/' not in context, \
+                'finalize merge still uses m2- dir glob'
+            break
+
+@test('build-level.sh: no hardcoded ~/.m2 in artifact-install')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    lines = content.split('\n')
+    in_artifact_install = False
+    for i, line in enumerate(lines):
+        if 'artifact-install' in line and 'python3' in line:
+            in_artifact_install = True
+        if in_artifact_install:
+            if "~/.m2/repository" in line or "m2_base" in line:
+                assert False, f'build-level.sh:{i+1} still has hardcoded ~/.m2 in artifact-install'
+        if in_artifact_install and line.strip() == 'fi':
+            break
+
+@test('reactor.yml: artifact extensions fallback removed')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        content = f.read()
+    assert "echo '.jar .pom'" not in content, 'stale .jar .pom fallback in reactor.yml'
+
+
 # ── build-level.yml integration ──────────────────────────────────
 
 @test('build-level.yml: uses provider_needs_jdk for Java gate')

@@ -95,8 +95,8 @@ runs:
         echo "PROVIDER_SKIP_TESTS_FLAG=$(provider_skip_tests_flag)" >> $GITHUB_ENV
         echo "PROVIDER_CODE_FAILURE_PATTERNS=$(provider_code_failure_patterns)" >> $GITHUB_ENV
         echo "PROVIDER_TEST_FAILURE_PATTERNS=$(provider_test_failure_patterns)" >> $GITHUB_ENV
-        echo "PROVIDER_ARTIFACT_EXTENSIONS=$(provider_artifact_extensions 2>/dev/null || echo '.jar .pom')" >> $GITHUB_ENV
-        echo "PROVIDER_BUILD_FILE=$(provider_build_file 2>/dev/null || echo 'pom.xml')" >> $GITHUB_ENV
+        echo "PROVIDER_ARTIFACT_EXTENSIONS=$(provider_artifact_extensions)" >> $GITHUB_ENV
+        echo "PROVIDER_BUILD_FILE=$(provider_build_file)" >> $GITHUB_ENV
         CACHE_PATH="${{ inputs.cache-path }}"
         if [ -z "$CACHE_PATH" ]; then
           CACHE_PATH="$(provider_cache_paths | head -1)"
@@ -161,7 +161,7 @@ runs:
       uses: actions/download-artifact@v4
       continue-on-error: ${{ github.event.inputs.resume_from != '' }}
       with:
-        pattern: "m2-*"
+        pattern: "artifacts-*"
         path: ${{ env.RESOLVED_CACHE_PATH }}/${{ inputs.artifact-group }}
         merge-multiple: true
 
@@ -198,7 +198,7 @@ runs:
         FIND_ARGS=""
         for ext in $EXTENSIONS; do FIND_ARGS="$FIND_ARGS -name '*$ext' -o"; done
         FIND_ARGS="${FIND_ARGS% -o}"
-        eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-before.txt 2>/dev/null || touch /tmp/m2-before.txt
+        eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/artifacts-before.txt 2>/dev/null || touch /tmp/artifacts-before.txt
 
     - name: Build
       shell: bash
@@ -255,29 +255,29 @@ runs:
         FIND_ARGS=""
         for ext in $EXTENSIONS; do FIND_ARGS="$FIND_ARGS -name '*$ext' -o"; done
         FIND_ARGS="${FIND_ARGS% -o}"
-        eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/m2-after.txt 2>/dev/null || touch /tmp/m2-after.txt
-        mkdir -p /tmp/m2-upload
-        comm -13 <(sort /tmp/m2-before.txt) <(sort /tmp/m2-after.txt) | while read f; do
+        eval "find \"$ARTIFACT_PATH\" -type f \( $FIND_ARGS \)" > /tmp/artifacts-after.txt 2>/dev/null || touch /tmp/artifacts-after.txt
+        mkdir -p /tmp/artifacts-upload
+        comm -13 <(sort /tmp/artifacts-before.txt) <(sort /tmp/artifacts-after.txt) | while read f; do
           rel="${f#$ARTIFACT_PATH/}"
-          mkdir -p "/tmp/m2-upload/$(dirname "$rel")"
-          cp "$f" "/tmp/m2-upload/$rel"
+          mkdir -p "/tmp/artifacts-upload/$(dirname "$rel")"
+          cp "$f" "/tmp/artifacts-upload/$rel"
         done
-        NEW=$(find /tmp/m2-upload -type f | wc -l)
-        echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/m2-before.txt) before, $(wc -l < /tmp/m2-after.txt) after)"
+        NEW=$(find /tmp/artifacts-upload -type f | wc -l)
+        echo "::notice::Uploading $NEW new artifacts (was $(wc -l < /tmp/artifacts-before.txt) before, $(wc -l < /tmp/artifacts-after.txt) after)"
 
     - name: Compute artifact name
       id: artifact-name
       shell: bash
       run: |
         SAFE_NAME=$(echo "${{ inputs.name }}" | tr ', ' '--')
-        echo "safe-name=m2-${{ inputs.level }}-${SAFE_NAME}" >> "$GITHUB_OUTPUT"
+        echo "safe-name=artifacts-${{ inputs.level }}-${SAFE_NAME}" >> "$GITHUB_OUTPUT"
 
     - name: Upload artifacts
       if: github.event.inputs.build_mode != 'dry'
       uses: actions/upload-artifact@v4
       with:
         name: ${{ steps.artifact-name.outputs.safe-name }}
-        path: /tmp/m2-upload
+        path: /tmp/artifacts-upload
         retention-days: 1
         compression-level: 1
         if-no-files-found: warn

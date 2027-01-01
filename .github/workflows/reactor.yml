@@ -966,7 +966,7 @@ jobs:
         if: inputs.build_mode != 'dry'
         uses: actions/upload-artifact@v4
         with:
-          name: m2-L0-base
+          name: artifacts-L0-base
           path: ${{ steps.provider.outputs.cache_path }}/${{ needs.read-config.outputs.artifact-group }}
           retention-days: 1
           compression-level: 1
@@ -1688,7 +1688,7 @@ jobs:
         run: |
           source .overunity/scripts/providers/${OVERUNITY_BUILD_PROVIDER}/provider.sh
           echo "cache_path=$(provider_cache_paths | head -1)" >> $GITHUB_OUTPUT
-          echo "artifact_extensions=$(provider_artifact_extensions 2>/dev/null || echo '.jar .pom')" >> $GITHUB_OUTPUT
+          echo "artifact_extensions=$(provider_artifact_extensions)" >> $GITHUB_OUTPUT
         env:
           OVERUNITY_BASE_MODULES: ${{ needs.read-config.outputs.base-modules }}
       - name: Configure git
@@ -1840,8 +1840,16 @@ jobs:
         if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
         uses: actions/download-artifact@v4
         with:
+          pattern: "artifacts-*"
+          path: /tmp/build-finalize-artifacts
+          merge-multiple: true
+        continue-on-error: true
+      - name: Download build artifacts (backward compat)
+        if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
+        uses: actions/download-artifact@v4
+        with:
           pattern: "m2-*"
-          path: /tmp/m2-finalize-artifacts
+          path: /tmp/build-finalize-artifacts
           merge-multiple: true
         continue-on-error: true
       - name: Merge artifacts into cache
@@ -1854,15 +1862,19 @@ jobs:
           export OVERUNITY_ARTIFACT_GROUP="${{ needs.read-config.outputs.artifact-group }}"
           export OVERUNITY_ARTIFACT_SWEEP_PATH="${{ needs.read-config.outputs.artifact-sweep-path || needs.read-config.outputs.artifact-group }}"
           source ".overunity/scripts/providers/$PROVIDER/provider.sh"
-          provider_restore_artifacts /tmp/m2-finalize-artifacts
-          if [ "$PROVIDER" != "maven" ] && [ -n "$OVERUNITY_ARTIFACT_GROUP" ]; then
-            (
-              export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
-              source .overunity/scripts/providers/maven/provider.sh
-              provider_restore_artifacts /tmp/m2-finalize-artifacts
-            )
+          if [ -d /tmp/build-finalize-artifacts ]; then
+            provider_restore_artifacts /tmp/build-finalize-artifacts
           fi
-          rm -rf /tmp/m2-finalize-artifacts
+          if [ "$PROVIDER" != "maven" ] && [ -n "$OVERUNITY_ARTIFACT_GROUP" ]; then
+            if [ -d /tmp/build-finalize-artifacts ]; then
+              (
+                export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
+                source .overunity/scripts/providers/maven/provider.sh
+                provider_restore_artifacts /tmp/build-finalize-artifacts
+              )
+            fi
+          fi
+          rm -rf /tmp/build-finalize-artifacts
       - name: Count merged artifacts
         if: always() && inputs.build_mode != 'test' && (steps.levels.outputs.succeeded != '0' || needs.prepare.result == 'success')
         id: artifacts

@@ -220,29 +220,63 @@ jobs:
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          pattern: "m2-*"
-          path: /tmp/m2-artifacts
+          pattern: "artifacts-*"
+          path: /tmp/build-artifacts
           repository: ${{ inputs.source_repository }}
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+          merge-multiple: true
+      - name: Download cascade upstream artifacts (backward compat)
+        if: inputs.source_repository != '' && inputs.source_run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: "m2-*"
+          path: /tmp/build-artifacts
+          repository: ${{ inputs.source_repository }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+          merge-multiple: true
       - name: Download source build artifacts
         if: inputs.build_mode == 'test' && inputs.source_run_id != '' && inputs.source_repository == ''
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          pattern: "m2-*"
-          path: /tmp/m2-artifacts
+          pattern: "artifacts-*"
+          path: /tmp/build-artifacts
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+          merge-multiple: true
+      - name: Download source build artifacts (backward compat)
+        if: inputs.build_mode == 'test' && inputs.source_run_id != '' && inputs.source_repository == ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: "m2-*"
+          path: /tmp/build-artifacts
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+          merge-multiple: true
       - name: Download build artifacts
         if: inputs.build_mode != 'dry' && (inputs.build_mode != 'test' || inputs.source_run_id == '')
         uses: actions/download-artifact@v4
         continue-on-error: ${{ inputs.single_repo == 'true' || inputs.resume_from != '' }}
         with:
-          pattern: "m2-*"
-          path: /tmp/m2-artifacts
+          pattern: "artifacts-*"
+          path: /tmp/build-artifacts
           run-id: ${{ inputs.source_run_id || github.run_id }}
           github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+          merge-multiple: true
+      - name: Download build artifacts (backward compat)
+        if: inputs.build_mode != 'dry' && (inputs.build_mode != 'test' || inputs.source_run_id == '')
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: "m2-*"
+          path: /tmp/build-artifacts
+          run-id: ${{ inputs.source_run_id || github.run_id }}
+          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
+          merge-multiple: true
       - name: Merge artifacts into cache
         if: inputs.build_mode != 'dry'
         run: |
@@ -253,21 +287,19 @@ jobs:
           source "$SCRIPTS_PATH/providers/$PROVIDER/provider.sh"
           export OVERUNITY_CACHE_PATH="$(provider_cache_paths | head -1)"
           export OVERUNITY_CACHE_PATH="${OVERUNITY_CACHE_PATH/#\~/$HOME}"
-          for dir in /tmp/m2-artifacts/m2-*/; do
-            [ -d "$dir" ] || continue
-            provider_restore_artifacts "$dir"
-          done
-          if [ "$PROVIDER" != "maven" ] && [ -n "$OVERUNITY_ARTIFACT_GROUP" ]; then
-            (
-              export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
-              source "$SCRIPTS_PATH/providers/maven/provider.sh"
-              for dir in /tmp/m2-artifacts/m2-*/; do
-                [ -d "$dir" ] || continue
-                provider_restore_artifacts "$dir"
-              done
-            )
+          if [ -d /tmp/build-artifacts ]; then
+            provider_restore_artifacts /tmp/build-artifacts
           fi
-          rm -rf /tmp/m2-artifacts
+          if [ "$PROVIDER" != "maven" ] && [ -n "$OVERUNITY_ARTIFACT_GROUP" ]; then
+            if [ -d /tmp/build-artifacts ]; then
+              (
+                export OVERUNITY_CACHE_PATH="$HOME/.m2/repository"
+                source "$SCRIPTS_PATH/providers/maven/provider.sh"
+                provider_restore_artifacts /tmp/build-artifacts
+              )
+            fi
+          fi
+          rm -rf /tmp/build-artifacts
       - name: Download slice plan
         if: inputs.build_mode != 'dry' && matrix.slice_label != ''
         uses: actions/download-artifact@v4
@@ -373,7 +405,7 @@ jobs:
       - name: Upload artifacts
         if: ${{ inputs.build_mode != 'dry' && inputs.build_mode != 'test' && !inputs.skip }}
         uses: actions/upload-artifact@v4
-        with: { name: "m2-${{ inputs.level }}-${{ matrix.name }}", path: /tmp/m2-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
+        with: { name: "artifacts-${{ inputs.level }}-${{ matrix.name }}", path: /tmp/artifacts-upload, retention-days: 1, compression-level: 1, if-no-files-found: warn }
       - name: Check performance baseline
         if: ${{ always() && steps.build-timer.outputs.start != '' && !inputs.skip }}
         run: |
