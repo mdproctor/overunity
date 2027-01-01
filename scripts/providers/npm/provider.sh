@@ -253,6 +253,10 @@ provider_slice_flags() {
   echo "--workspace-concurrency=1$filters"
 }
 
+provider_preflight_check() {
+  :
+}
+
 provider_test_setup() {
   local repo="$1"
   if [ -f "$repo/pnpm-lock.yaml" ] || [ -f "$repo/pnpm-workspace.yaml" ]; then

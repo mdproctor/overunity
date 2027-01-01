@@ -180,6 +180,13 @@ if [ "$TEST_ONLY" = "true" ]; then
   done
 fi
 
+# Pre-flight dependency check — fail fast if warm cache is incomplete
+if [ "$BUILD_MODE" != "dry" ] && declare -f provider_preflight_check > /dev/null 2>&1; then
+  for repo in $REPOS; do
+    provider_preflight_check "$repo" "$CACHE_PATH"
+  done
+fi
+
 # Clear resolution cache before build to prevent 429 cascades
 if [ "$BUILD_MODE" != "dry" ]; then
   provider_clear_resolution_cache

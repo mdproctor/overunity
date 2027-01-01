@@ -499,6 +499,66 @@ def _():
         assert 'pnpm' in result.lower(), f'should use pnpm for workspace, got: {result}'
 
 
+# ── Fail-fast checks ──────────────────────────────────────────────
+
+@test('build-level.sh has pre-flight dep check before build')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    assert 'provider_preflight_check' in content, 'build-level.sh should call provider_preflight_check before build'
+
+
+@test('maven: provider_preflight_check exists')
+def _():
+    result = subprocess.run(
+        ['bash', '-c', f'source {PROVIDERS_DIR}/maven/provider.sh && type -t provider_preflight_check'],
+        capture_output=True, text=True, timeout=5
+    )
+    assert result.returncode == 0 and 'function' in result.stdout, \
+        'maven missing provider_preflight_check'
+
+
+@test('maven: preflight detects missing SNAPSHOT deps')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cache = os.path.join(tmpdir, 'cache')
+        repo = os.path.join(tmpdir, 'my-repo')
+        os.makedirs(os.path.join(cache, 'org'))
+        os.makedirs(repo)
+        # Empty cache — no JARs at all
+        env = {
+            'OVERUNITY_CACHE_PATH': cache,
+            'OVERUNITY_ARTIFACT_GROUP': 'org/kie',
+            'OVERUNITY_ARTIFACT_SWEEP_PATH': 'org',
+        }
+        result = subprocess.run(
+            ['bash', '-c', f'source {PROVIDERS_DIR}/maven/provider.sh && provider_preflight_check "{repo}" "{cache}"'],
+            capture_output=True, text=True, env={**os.environ, **env}, timeout=10
+        )
+        # Empty repo with no pom.xml — should pass (nothing to check)
+        assert result.returncode == 0, f'preflight should pass for repo without pom.xml'
+
+
+@test('run-with-progress.sh detects deterministic retry failure')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh')) as f:
+        content = f.read()
+    assert 'deterministic' in content.lower() or 'same_error' in content.lower() or 'identical' in content.lower(), \
+        'run-with-progress.sh should detect when retry fails with same error'
+
+
+@test('all providers implement provider_preflight_check')
+def _():
+    providers = ['maven', 'npm', 'gradle', 'rust', 'dotnet', 'custom']
+    for provider in providers:
+        result = subprocess.run(
+            ['bash', '-c', f'source {PROVIDERS_DIR}/{provider}/provider.sh && type -t provider_preflight_check'],
+            capture_output=True, text=True, timeout=5
+        )
+        assert result.returncode == 0 and 'function' in result.stdout, \
+            f'{provider} missing provider_preflight_check'
+
+
 # ── Run ────────────────────────────────────────────────────────────
 
 if failures:

@@ -489,6 +489,26 @@ run_with_healing() {
     echo "[HEAL_RESULT] success classes=$HEAL_CLASSES" >> "$LOGFILE"
     emit_heal_attempt "success" "$HEAL_CLASSES" "$LOGFILE" "$PHASE" "${GITHUB_RUN_ID:-0}"
   else
+    # Deterministic failure detection: if retry fails with identical error class,
+    # the failure is structural (not transient). Flag it so dashboards and
+    # auto-retry don't waste another cycle on the same root cause.
+    RETRY_CLASSES=""
+    if [ -n "$HEAL_RULES" ]; then
+      while read -r line; do
+        [ -z "$line" ] && continue
+        local cls pattern
+        cls=$(printf '%s' "$line" | cut -f1)
+        pattern=$(printf '%s' "$line" | cut -f2)
+        [ -z "$cls" ] || [ -z "$pattern" ] && continue
+        if grep -qE "$pattern" "$LOGFILE" 2>/dev/null; then
+          case ",$RETRY_CLASSES," in *",$cls,"*) ;; *) RETRY_CLASSES="${RETRY_CLASSES:+$RETRY_CLASSES,}$cls" ;; esac
+        fi
+      done <<< "$HEAL_RULES"
+    fi
+    if [ "$RETRY_CLASSES" = "$HEAL_CLASSES" ] && [ -n "$HEAL_CLASSES" ]; then
+      echo "::error::[$PHASE] Deterministic failure — retry hit identical error ($HEAL_CLASSES). Not transient."
+      echo "[HEAL_DETERMINISTIC] true classes=$HEAL_CLASSES" >> "$LOGFILE"
+    fi
     echo "[FAILURE_CLASS] infra_failure" >> "$LOGFILE"
     echo "[HEAL_RESULT] failure classes=$HEAL_CLASSES" >> "$LOGFILE"
     emit_heal_attempt "failure" "$HEAL_CLASSES" "$LOGFILE" "$PHASE" "${GITHUB_RUN_ID:-0}"

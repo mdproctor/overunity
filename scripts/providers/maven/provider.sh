@@ -858,6 +858,40 @@ provider_test_slice_flags() {
   echo "-pl $modules"
 }
 
+provider_preflight_check() {
+  local repo="$1"
+  local cache_path="${OVERUNITY_CACHE_PATH:-$HOME/.m2/repository}"
+  local artifact_group="${OVERUNITY_ARTIFACT_GROUP:-}"
+  local artifact_path="$cache_path${artifact_group:+/$artifact_group}"
+  [ -f "$repo/pom.xml" ] || return 0
+  local manifest="$cache_path/.warm-manifest.txt"
+  if [ -f "$manifest" ]; then
+    local missing=0
+    local checked=0
+    while IFS= read -r rel_path; do
+      [ -z "$rel_path" ] && continue
+      checked=$((checked + 1))
+      if [ ! -f "$cache_path/$rel_path" ]; then
+        missing=$((missing + 1))
+        if [ "$missing" -le 5 ]; then
+          echo "::error::Preflight: missing from warm cache: $rel_path"
+        fi
+      fi
+    done < "$manifest"
+    if [ "$missing" -gt 0 ]; then
+      echo "::error::Preflight: $missing of $checked warm-cache files missing from $cache_path. Build will fail on dependency resolution."
+      return 1
+    fi
+    echo "::notice::Preflight: $checked warm-cache files verified"
+  else
+    local snap_dirs
+    snap_dirs=$(find "$artifact_path" -type d -name '*-SNAPSHOT' 2>/dev/null | head -1)
+    if [ -z "$snap_dirs" ] && [ -n "$artifact_group" ]; then
+      echo "::warning::Preflight: no SNAPSHOT artifacts in $artifact_path — warm cache may be incomplete (no manifest found)"
+    fi
+  fi
+}
+
 provider_test_setup() {
   # Maven test deps come from ~/.m2 — no workspace setup needed.
   :

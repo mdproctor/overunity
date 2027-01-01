@@ -207,6 +207,10 @@ provider_discover_modules() { :; }
 provider_module_graph() { :; }
 provider_generate_slice_file() { :; }
 provider_slice_flags() { local modules="$1"; echo "-pl $modules"; }
+provider_preflight_check() {
+  :
+}
+
 provider_test_setup() {
   :
 }
