@@ -28,13 +28,15 @@ provider_build_cmd() {
 provider_test_cmd() {
   local repo="$1"
   local pom="${2:-$repo/pom.xml}"
-  # mvn test not mvn verify: verify triggers the package phase which runs
-  # Quarkus augmentation including Quinoa. Test-level CI jobs don't have
-  # Node.js or npm packages (submodules: false prevents needs-node detection).
-  # Quinoa's quarkus.quinoa.enabled is a build-time property that can't be
-  # overridden via -D system properties. mvn test avoids the package phase
-  # entirely while still running all Surefire tests including @QuarkusTest.
-  echo "mvn test -fae -T 1C --batch-mode -ntp -f $pom"
+  # mvn verify (not mvn test): some modules have maven-dependency-plugin:unpack
+  # bound to test phase that needs packaged reactor artifacts (MDEP-98).
+  # mvn test skips the package phase, breaking those modules.
+  #
+  # -Dquarkus.build.skip + generate-code.skip: prevents Quarkus augmentation
+  # during verify. Test runners don't have Node.js, so Quinoa (Quarkus frontend
+  # build) would fail. Augmented JARs are pre-installed in ~/.m2 from the
+  # compile level's augment-assemble step — no re-augmentation needed.
+  echo "mvn verify -fae -T 1C --batch-mode -ntp -f $pom -Dquarkus.build.skip=true -Dquarkus.generate-code.skip=true"
 }
 
 provider_skip_tests_flag() {
