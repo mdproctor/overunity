@@ -377,6 +377,97 @@ def _():
     assert 'provider_restore_artifacts' in content, 'missing provider_restore_artifacts call'
 
 
+# ── Test lifecycle hooks ───────────────────────────────────────────
+
+@test('maven: provider_test_cmd uses mvn verify with quarkus skip')
+def _():
+    result = run_provider_fn('maven', 'provider_test_cmd myrepo myrepo/pom.xml')
+    assert 'verify' in result, f'expected mvn verify, got: {result}'
+    assert 'test' not in result.split()[1], f'should be verify not test: {result}'
+    assert '-Dquarkus.build.skip=true' in result, f'missing quarkus.build.skip: {result}'
+    assert '-Dquarkus.generate-code.skip=true' in result, f'missing generate-code.skip: {result}'
+
+
+@test('maven: provider_test_cmd does not use mvn test (MDEP-98)')
+def _():
+    result = run_provider_fn('maven', 'provider_test_cmd myrepo')
+    parts = result.split()
+    assert parts[0] == 'mvn', f'expected mvn command: {result}'
+    assert parts[1] == 'verify', f'expected verify phase, got {parts[1]} — mvn test breaks MDEP-98'
+
+
+@test('npm: provider_test_setup installs dependencies')
+def _():
+    if subprocess.run(['bash', '-c', f'source {PROVIDERS_DIR}/npm/provider.sh && type -t provider_test_setup'],
+                      capture_output=True, text=True).returncode != 0:
+        raise AssertionError('npm provider missing provider_test_setup')
+    result = run_provider_fn('npm', 'provider_test_setup myrepo')
+    assert 'install' in result.lower() or 'ci' in result.lower(), \
+        f'test setup should install deps, got: {result}'
+
+
+@test('maven: provider_test_setup is no-op')
+def _():
+    result = run_provider_fn('maven', 'provider_test_setup myrepo')
+    assert result == '' or result == 'true', f'maven test setup should be no-op, got: {result}'
+
+
+@test('all providers implement provider_test_setup')
+def _():
+    providers = ['maven', 'npm', 'gradle', 'rust', 'dotnet', 'custom']
+    for provider in providers:
+        result = subprocess.run(
+            ['bash', '-c', f'source {PROVIDERS_DIR}/{provider}/provider.sh && type -t provider_test_setup'],
+            capture_output=True, text=True, timeout=5
+        )
+        assert result.returncode == 0 and 'function' in result.stdout, \
+            f'{provider} missing provider_test_setup'
+
+
+@test('build-level.sh calls provider_test_setup before test')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
+        content = f.read()
+    assert 'provider_test_setup' in content, 'build-level.sh should call provider_test_setup'
+
+
+@test('npm: provider_check_test_ready succeeds after test_setup + restore')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo = os.path.join(tmpdir, 'my-repo')
+        pkg_dir = os.path.join(repo, 'packages', 'foo')
+        os.makedirs(pkg_dir)
+        # Create package.json (so npm ci/install can find it)
+        import json
+        with open(os.path.join(pkg_dir, 'package.json'), 'w') as f:
+            json.dump({'name': 'foo', 'version': '1.0.0'}, f)
+        # Create dist/ (as if restored from artifacts)
+        dist_dir = os.path.join(pkg_dir, 'dist')
+        os.makedirs(dist_dir)
+        with open(os.path.join(dist_dir, 'index.js'), 'w') as f:
+            f.write('compiled')
+
+        result = subprocess.run(
+            ['bash', '-c', f'source {PROVIDERS_DIR}/npm/provider.sh && provider_check_test_ready "{repo}" ""'],
+            capture_output=True, text=True, timeout=5
+        )
+        assert result.returncode == 0, f'check_test_ready should pass with dist/ present'
+
+
+@test('maven: provider_apply_slice_excludes is no-op')
+def _():
+    result = run_provider_fn('maven', 'provider_apply_slice_excludes "-pl a,b,c" "x|y|z"')
+    assert '-pl a,b,c' in result, f'maven should return flags unchanged, got: {result}'
+    assert '--filter' not in result, f'maven should not add --filter: {result}'
+
+
+@test('npm: provider_apply_slice_excludes appends filter negations')
+def _():
+    result = run_provider_fn('npm', 'provider_apply_slice_excludes "--filter a" "pkg-x|pkg-y"')
+    assert '--filter "!pkg-x"' in result, f'missing exclude for pkg-x: {result}'
+    assert '--filter "!pkg-y"' in result, f'missing exclude for pkg-y: {result}'
+
+
 # ── Run ────────────────────────────────────────────────────────────
 
 if failures:

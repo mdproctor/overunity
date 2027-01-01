@@ -858,6 +858,11 @@ provider_test_slice_flags() {
   echo "-pl $modules"
 }
 
+provider_test_setup() {
+  # Maven test deps come from ~/.m2 — no workspace setup needed.
+  :
+}
+
 provider_apply_slice_excludes() {
   # Maven -pl is already exclusive — excludes are implicit. No-op.
   echo "$1"

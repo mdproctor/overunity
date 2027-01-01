@@ -161,8 +161,17 @@ if [ "$BUILD_MODE" != "dry" ] && [ "${OVERUNITY_DEEP_VALIDATE:-}" = "true" ]; th
   fi
 fi
 
-# Pre-test artifact validation
+# Pre-test setup and validation
 if [ "$TEST_ONLY" = "true" ]; then
+  if declare -f provider_test_setup > /dev/null 2>&1; then
+    for repo in $REPOS; do
+      SETUP_CMD=$(provider_test_setup "$repo")
+      if [ -n "$SETUP_CMD" ]; then
+        echo "::notice::[$LEVEL] Running test setup for $repo"
+        eval "$SETUP_CMD"
+      fi
+    done
+  fi
   for repo in $REPOS; do
     if ! provider_check_test_ready "$repo" "$CACHE_PATH"; then
       echo "::error::[$LEVEL] No compiled artifacts found for '$repo'. Run a compile build first."

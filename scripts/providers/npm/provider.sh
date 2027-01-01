@@ -27,7 +27,7 @@ provider_check_base_installed() {
 provider_check_test_ready() {
   local repo="$1"
   local cache_path="$2"
-  [ -d "$repo/node_modules" ] || [ -d "$repo/dist" ]
+  [ -d "$repo/node_modules" ] || [ -d "$repo/dist" ] || find "$repo" -maxdepth 3 -name "dist" -type d -not -path "*/node_modules/*" 2>/dev/null | grep -q .
 }
 
 provider_build_file() {
@@ -251,6 +251,11 @@ provider_slice_flags() {
     [ -n "$pkg" ] && printf ' --filter "./%s"' "$pkg"
   done)
   echo "--workspace-concurrency=1$filters"
+}
+
+provider_test_setup() {
+  local repo="$1"
+  echo "npm ci --prefix $repo"
 }
 
 provider_apply_slice_excludes() {
