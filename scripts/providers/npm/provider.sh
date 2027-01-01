@@ -65,7 +65,7 @@ provider_validate_artifacts() {
 }
 
 provider_snapshot_before() {
-  :
+  touch /tmp/overunity-artifact-snapshot.txt
 }
 
 provider_collect_artifacts() {
@@ -74,22 +74,35 @@ provider_collect_artifacts() {
   mkdir -p "$staging_dir"
   for repo in $repos; do
     [ -d "$repo" ] || continue
-    find "$repo" -name "dist" -type d -not -path "*/node_modules/*" -not -path "*/target/*" 2>/dev/null | while IFS= read -r dist_dir; do
-      local rel="${dist_dir}"
-      local dest="$staging_dir/$rel"
-      mkdir -p "$dest"
-      cp -r "$dist_dir"/* "$dest/" 2>/dev/null || true
-    done
+    # Collect all build output directories (dist/, build/, lib/, standalone/)
+    # that appeared or changed after the snapshot, excluding node_modules and target.
+    if [ -f /tmp/overunity-artifact-snapshot.txt ]; then
+      find "$repo" \( -name "dist" -o -name "build" -o -name "lib" -o -name "standalone" \) -type d -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r out_dir; do
+        find "$out_dir" -type f -newer /tmp/overunity-artifact-snapshot.txt 2>/dev/null | while IFS= read -r f; do
+          local dest="$staging_dir/$f"
+          mkdir -p "$(dirname "$dest")"
+          cp "$f" "$dest"
+        done
+      done
+    else
+      find "$repo" \( -name "dist" -o -name "build" -o -name "lib" \) -type d -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r out_dir; do
+        local dest="$staging_dir/$out_dir"
+        mkdir -p "$dest"
+        cp -r "$out_dir"/* "$dest/" 2>/dev/null || true
+      done
+    fi
   done
 }
 
 provider_restore_artifacts() {
   local artifact_dir="$1"
-  find "$artifact_dir" -name "dist" -type d 2>/dev/null | while IFS= read -r dist_dir; do
-    local rel="${dist_dir#$artifact_dir/}"
+  # Restore build output directories (dist/, build/, lib/, standalone/)
+  # into the workspace at their original relative paths.
+  find "$artifact_dir" \( -name "dist" -o -name "build" -o -name "lib" -o -name "standalone" \) -type d -not -path "*/node_modules/*" 2>/dev/null | while IFS= read -r out_dir; do
+    local rel="${out_dir#$artifact_dir/}"
     if [ -d "$(dirname "$rel")" ]; then
       mkdir -p "$rel"
-      cp -r "$dist_dir"/* "$rel/" 2>/dev/null || true
+      cp -r "$out_dir"/* "$rel/" 2>/dev/null || true
     fi
   done
 }

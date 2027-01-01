@@ -206,9 +206,13 @@ def _():
 
 # ── npm/pnpm lifecycle hooks ──────────────────────────────────────
 
-@test('npm: snapshot_before is a no-op')
+@test('npm: snapshot_before creates marker file')
 def _():
+    marker = '/tmp/overunity-artifact-snapshot.txt'
+    if os.path.exists(marker):
+        os.unlink(marker)
     run_provider_fn('npm', 'provider_snapshot_before')
+    assert os.path.exists(marker), 'marker not created'
 
 
 @test('npm: collect_artifacts captures dist/ directories')
@@ -301,6 +305,38 @@ def _():
 
 
 # ── All providers have required hooks ──────────────────────────────
+
+@test('npm: collect_artifacts captures build/ directories (webpack output)')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        staging = os.path.join(tmpdir, 'staging')
+        repo_dir = os.path.join(tmpdir, 'my-repo')
+        # Create a webpack package with build/ output
+        build_dir = os.path.join(repo_dir, 'packages', 'editor', 'build')
+        os.makedirs(build_dir)
+        with open(os.path.join(build_dir, 'bundle.js'), 'w') as f:
+            f.write('webpack bundle content')
+        # Create a tsc package with dist/ output
+        dist_dir = os.path.join(repo_dir, 'packages', 'utils', 'dist')
+        os.makedirs(dist_dir)
+        with open(os.path.join(dist_dir, 'index.js'), 'w') as f:
+            f.write('tsc output')
+
+        # Snapshot, then touch files to be newer
+        run_provider_fn('npm', 'provider_snapshot_before', cwd=tmpdir)
+        import time; time.sleep(0.1)
+        for root, dirs, files in os.walk(repo_dir):
+            for f in files:
+                os.utime(os.path.join(root, f))
+
+        run_provider_fn('npm', f'provider_collect_artifacts "{staging}" "my-repo"', cwd=tmpdir)
+
+        # Both dist/ and build/ should be collected
+        collected_dist = os.path.join(staging, 'my-repo', 'packages', 'utils', 'dist', 'index.js')
+        collected_build = os.path.join(staging, 'my-repo', 'packages', 'editor', 'build', 'bundle.js')
+        assert os.path.exists(collected_dist), f'dist/ not collected at {collected_dist}'
+        assert os.path.exists(collected_build), f'build/ not collected at {collected_build}'
+
 
 @test('all providers implement lifecycle hooks')
 def _():
