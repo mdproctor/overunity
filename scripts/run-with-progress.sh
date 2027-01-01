@@ -517,7 +517,7 @@ for r in data:
 # or doing a dry run. Without this, you have to dig into build flags.
 if [ "${DRY_RUN:-}" = "true" ]; then
   DISPLAY_MODE="dry-run"
-elif [ "${TEST_ONLY:-}" = "true" ]; then
+elif [ "${OVERUNITY_TEST_ONLY:-}" = "true" ]; then
   DISPLAY_MODE="test-only"
 elif _SKIP_FLAG="$(type -t provider_skip_tests_flag >/dev/null 2>&1 && provider_skip_tests_flag || echo '-DskipTests')"; [ "${SKIP_TESTS:-}" = "true" ] || { [ -n "$_SKIP_FLAG" ] && echo "$*" | grep -qF "$_SKIP_FLAG"; }; then
   DISPLAY_MODE="compile-only"

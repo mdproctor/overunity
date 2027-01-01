@@ -1207,7 +1207,7 @@ jobs:
   # Existing level matrix jobs are unchanged for stacks without depends-on-runners:.
 
   runner-slot-01:
-    needs: [read-config, config, prepare]
+    needs: [read-config, config, prepare, level1]
     if: >-
       always() && !cancelled()
       && needs.config.result == 'success'

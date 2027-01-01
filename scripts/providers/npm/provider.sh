@@ -255,7 +255,11 @@ provider_slice_flags() {
 
 provider_test_setup() {
   local repo="$1"
-  echo "npm ci --prefix $repo"
+  if [ -f "$repo/pnpm-lock.yaml" ] || [ -f "$repo/pnpm-workspace.yaml" ]; then
+    echo "pnpm install --dir $repo"
+  else
+    echo "npm ci --prefix $repo"
+  fi
 }
 
 provider_apply_slice_excludes() {

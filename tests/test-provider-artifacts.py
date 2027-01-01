@@ -468,6 +468,37 @@ def _():
     assert '--filter "!pkg-y"' in result, f'missing exclude for pkg-y: {result}'
 
 
+# ── Scheduling gaps (#182) ─────────────────────────────────────────
+
+@test('reactor.yml: runner-slot-01 depends on level1')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        content = f.read()
+    import re
+    match = re.search(r'runner-slot-01:\s*\n\s*needs:\s*\[([^\]]+)\]', content)
+    assert match, 'runner-slot-01 needs: not found'
+    needs = match.group(1)
+    assert 'level1' in needs, f'runner-slot-01 must depend on level1, got: {needs}'
+
+
+@test('run-with-progress.sh: checks OVERUNITY_TEST_ONLY not TEST_ONLY')
+def _():
+    with open(os.path.join(REPO_ROOT, 'scripts', 'run-with-progress.sh')) as f:
+        content = f.read()
+    assert 'OVERUNITY_TEST_ONLY' in content, 'should check OVERUNITY_TEST_ONLY'
+
+
+@test('npm: provider_test_setup detects pnpm workspace')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo = os.path.join(tmpdir, 'my-repo')
+        os.makedirs(repo)
+        with open(os.path.join(repo, 'pnpm-lock.yaml'), 'w') as f:
+            f.write('lockfileVersion: 9\n')
+        result = run_provider_fn('npm', f'provider_test_setup "{repo}"')
+        assert 'pnpm' in result.lower(), f'should use pnpm for workspace, got: {result}'
+
+
 # ── Run ────────────────────────────────────────────────────────────
 
 if failures:
