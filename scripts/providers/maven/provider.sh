@@ -127,7 +127,7 @@ provider_warm_cache_repo() {
   if [ -n "$group" ]; then
     exclude="-DexcludeGroupIds=$(echo "$group" | tr '/' '.')"
   fi
-  echo "mvn dependency:go-offline $exclude -f $build_file --batch-mode -ntp -q"
+  echo "mvn dependency:go-offline $exclude -f $build_file --batch-mode -ntp"
 }
 
 provider_check_base_installed() {
