@@ -864,7 +864,7 @@ provider_preflight_check() {
   local artifact_group="${OVERUNITY_ARTIFACT_GROUP:-}"
   local artifact_path="$cache_path${artifact_group:+/$artifact_group}"
   [ -f "$repo/pom.xml" ] || return 0
-  local manifest="$cache_path/.warm-manifest.txt"
+  local manifest="/tmp/warm-manifest.txt"
   if [ -f "$manifest" ]; then
     local missing=0
     local checked=0
@@ -879,7 +879,8 @@ provider_preflight_check() {
       fi
     done < "$manifest"
     if [ "$missing" -gt 0 ]; then
-      echo "::warning::Preflight: $missing of $checked warm-cache files not in $cache_path (build cache may provide them)"
+      echo "::error::Preflight: $missing of $checked warm-cache files missing from $cache_path. Air-gap violated — deps should all come from warm cache."
+      return 1
     fi
     echo "::notice::Preflight: $checked warm-cache files verified"
   else

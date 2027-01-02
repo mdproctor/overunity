@@ -571,9 +571,17 @@ jobs:
         run: |
           CACHE_PATH="${{ steps.provider.outputs.cache_path }}"
           CACHE_PATH="${CACHE_PATH/#\~/$HOME}"
-          find "$CACHE_PATH" -type f \( -name "*.jar" -o -name "*.pom" \) 2>/dev/null | sed "s|^$CACHE_PATH/||" | sort > "$CACHE_PATH/.warm-manifest.txt"
-          COUNT=$(wc -l < "$CACHE_PATH/.warm-manifest.txt" | tr -d ' ')
+          find "$CACHE_PATH" -type f \( -name "*.jar" -o -name "*.pom" \) 2>/dev/null | sed "s|^$CACHE_PATH/||" | sort > /tmp/warm-manifest.txt
+          COUNT=$(wc -l < /tmp/warm-manifest.txt | tr -d ' ')
           echo "::notice::Warm cache manifest: $COUNT files indexed"
+      - name: Upload warm cache manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: warm-cache-manifest
+          path: /tmp/warm-manifest.txt
+          retention-days: 1
+          compression-level: 1
       - name: Save dependency cache
         if: always() && (steps.cache-restore.outputs.cache-hit != 'true' || (steps.download.outputs.delta != '' && steps.download.outputs.delta > 10240) || steps.l0-restore.outputs.restored == 'true')
         uses: actions/cache/save@v5

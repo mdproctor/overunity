@@ -215,6 +215,15 @@ jobs:
           key: ${{ steps.config.outputs.project-key }}-${{ runner.os }}-dummy-never-matches
           restore-keys: |
             ${{ steps.config.outputs.project-key }}-${{ runner.os }}-
+      - name: Download warm cache manifest
+        if: inputs.build_mode != 'dry'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: warm-cache-manifest
+          path: /tmp
+          run-id: ${{ inputs.source_run_id || github.run_id }}
+          github-token: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Download cascade upstream artifacts
         if: inputs.source_repository != '' && inputs.source_run_id != ''
         uses: actions/download-artifact@v4
