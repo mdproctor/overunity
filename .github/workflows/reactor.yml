@@ -436,20 +436,8 @@ jobs:
           if [ -n "$INIT_CMD" ]; then
             eval "$INIT_CMD" 2>/dev/null || true
           fi
-          for repo in $(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in (_s['repos'] if isinstance(_s,dict) else _s)])))))"); do
-            if [ -f "$repo/$BUILD_FILE" ]; then
-              WARM_CMD=$(provider_warm_cache_repo "$repo" "$repo/$BUILD_FILE")
-              if [ -n "$WARM_CMD" ]; then
-                ( eval "$WARM_CMD" 2>/dev/null && echo "  ✓ $repo" || echo "::warning::Warm cache incomplete for $repo" ) &
-              fi
-            fi
-          done
-          wait
-          # Run extra warm commands (project-specific plugin resolution etc.)
-          # Failures exit immediately — a failed warm command means downstream levels
-          # will fail too (e.g. BOM POMs not installed → L1 self-heal retry → L2 Maven
-          # resolution errors). Failing here gives a clear error at the right place.
-          # If a command is genuinely optional, suffix it with || true in the config.
+          # Extra warm commands FIRST — they checkout submodules and install BOMs.
+          # go-offline needs submodules checked out to find pom.xml files.
           EXTRA_WARM="${OVERUNITY_EXTRA_WARM_COMMANDS:-}"
           if [ -n "$EXTRA_WARM" ]; then
             echo "Running extra warm commands..."
@@ -460,6 +448,18 @@ jobs:
               echo "  ✓ succeeded"
             done
           fi
+          # Per-repo dependency:go-offline — downloads ALL third-party deps.
+          # Runs AFTER extra-warm-commands so submodules are checked out.
+          for repo in $(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in (_s['repos'] if isinstance(_s,dict) else _s)])))))"); do
+            if [ -f "$repo/$BUILD_FILE" ]; then
+              WARM_CMD=$(provider_warm_cache_repo "$repo" "$repo/$BUILD_FILE")
+              if [ -n "$WARM_CMD" ]; then
+                echo "  → go-offline: $repo"
+                ( eval "$WARM_CMD" && echo "  ✓ $repo" || echo "::warning::Warm cache incomplete for $repo" ) &
+              fi
+            fi
+          done
+          wait
           # Warm Maven plugin JARs for additional POMs (hybrid pnpm+Maven builds).
           # dependency:go-offline only runs against repos with a root pom.xml.
           # warm-maven-poms covers POMs used by pnpm packages that run Maven internally.
