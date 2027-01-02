@@ -312,6 +312,21 @@ provider_warm_dependencies() {
     # Packages like jbpm-quarkus-devui run standalone mvn builds and need
     # their Maven deps pre-downloaded. Without this, level jobs hit the
     # blocked mirror and fail.
+    #
+    # For submodule repos: sparse-checkout only package dirs with pom.xml,
+    # minimizing clone time.
+    if [ ! -d "$repo" ] && [ -f .gitmodules ] && grep -q "$repo" .gitmodules 2>/dev/null; then
+      echo "::notice::Sparse-checkout submodule $repo for Maven POM discovery"
+      git clone --depth 1 --filter=blob:none --sparse "$(git config --file .gitmodules "submodule.$repo.url")" "/tmp/warm-$repo" 2>/dev/null || true
+      if [ -d "/tmp/warm-$repo" ]; then
+        local pom_dirs
+        pom_dirs=$(git -C "/tmp/warm-$repo" ls-tree -r --name-only HEAD | grep "pom.xml" | grep -v "node_modules" | while read -r p; do dirname "$p"; done | sort -u)
+        if [ -n "$pom_dirs" ]; then
+          git -C "/tmp/warm-$repo" sparse-checkout set $pom_dirs 2>/dev/null || true
+        fi
+        ln -sf "/tmp/warm-$repo" "$repo" 2>/dev/null || true
+      fi
+    fi
     if [ -d "$repo" ]; then
       find "$repo" -name "pom.xml" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r pom; do
         local pom_dir
