@@ -354,20 +354,25 @@ provider_warm_dependencies() {
       (cd "$repo/packages/maven-base" && cp pom.xml.template pom.xml && node install.js 2>/dev/null) || true
       if [ -f "$maven_base_pom" ]; then
         echo "::notice::Installing maven-base and resolving its plugins"
-        mvn install -f "$maven_base_pom" -Drevision=0.0.0-warm -N --batch-mode -ntp 2>/dev/null || true
-        mvn dependency:go-offline -fae -f "$maven_base_pom" -Drevision=0.0.0-warm --batch-mode -ntp 2>/dev/null || true
+        # Extract version properties from the generated POM (set by install.js)
+        local warm_props="-Drevision=0.0.1"
+        local kogito_ver
+        kogito_ver=$(grep -oP '<version.org.kie.kogito>\K[^<]+' "$maven_base_pom" 2>/dev/null)
+        [ -n "$kogito_ver" ] && warm_props="$warm_props -Dversion.org.kie.kogito=$kogito_ver"
+        local quarkus_ver
+        quarkus_ver=$(grep -oP '<version.quarkus>\K[^<]+' "$maven_base_pom" 2>/dev/null || grep -oP '<version\.quarkus>\K[^<]+' "$maven_base_pom" 2>/dev/null)
+        [ -n "$quarkus_ver" ] && warm_props="$warm_props -Dversion.quarkus=$quarkus_ver"
+        mvn install -f "$maven_base_pom" $warm_props -N --batch-mode -ntp 2>/dev/null || true
+        mvn dependency:go-offline -fae -f "$maven_base_pom" $warm_props --batch-mode -ntp 2>/dev/null || true
+        # resolve-plugins on ALL pnpm Maven POMs
+        find "$repo" -name "pom.xml" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r pom; do
+          local pom_dir
+          pom_dir=$(dirname "$pom")
+          if [ -f "$pom_dir/package.json" ]; then
+            mvn dependency:resolve-plugins -f "$pom" $warm_props --batch-mode -ntp -q 2>/dev/null || true
+          fi
+        done
       fi
     fi
-    # resolve-plugins on ALL pnpm Maven POMs — downloads plugins and their
-    # transitive deps. Uses resolve-plugins (not go-offline) because
-    # go-offline also tries to resolve project deps which don't exist at
-    # warm time. resolve-plugins only resolves PLUGIN deps.
-    find "$repo" -name "pom.xml" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r pom; do
-      local pom_dir
-      pom_dir=$(dirname "$pom")
-      if [ -f "$pom_dir/package.json" ]; then
-        mvn dependency:resolve-plugins -f "$pom" -Drevision=0.0.0-warm --batch-mode -ntp -q 2>/dev/null || true
-      fi
-    done
   done
 }
