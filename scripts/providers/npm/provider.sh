@@ -294,48 +294,37 @@ provider_warm_dependencies() {
   local repos="$1"
   local pipeline_path="${2:-}"
   for repo in $repos; do
-    for pkg in "$repo/package.json" "$repo/src/main/webui/package.json"; do
-      if [ -f "$pkg" ]; then
-        local dir
-        dir=$(dirname "$pkg")
-        echo "::notice::Warming npm for $dir"
-        if [ -f "$dir/yarn.lock" ]; then
-          (cd "$dir" && corepack enable && yarn install --immutable 2>/dev/null || yarn install 2>/dev/null || true)
-        elif [ -f "$dir/package-lock.json" ]; then
-          (cd "$dir" && npm ci 2>/dev/null || npm install 2>/dev/null || true)
-        else
-          (cd "$dir" && npm install 2>/dev/null || true)
-        fi
+    # Init submodule if not checked out
+    if [ ! -d "$repo" ] && [ -f .gitmodules ] && grep -q "$repo" .gitmodules 2>/dev/null; then
+      echo "::notice::Checking out submodule $repo for warming"
+      git submodule update --init --depth 1 "$repo" 2>&1 | tail -1 || true
+    fi
+    [ -d "$repo" ] || continue
+
+    # Install npm/pnpm dependencies (generates POMs from templates)
+    if [ -f "$repo/package.json" ]; then
+      echo "::notice::Warming npm/pnpm for $repo"
+      if [ -f "$repo/pnpm-lock.yaml" ] || [ -f "$repo/pnpm-workspace.yaml" ]; then
+        (cd "$repo" && corepack enable pnpm 2>/dev/null && pnpm install 2>/dev/null || true)
+      elif [ -f "$repo/yarn.lock" ]; then
+        (cd "$repo" && corepack enable && yarn install --immutable 2>/dev/null || yarn install 2>/dev/null || true)
+      elif [ -f "$repo/package-lock.json" ]; then
+        (cd "$repo" && npm ci 2>/dev/null || npm install 2>/dev/null || true)
+      else
+        (cd "$repo" && npm install 2>/dev/null || true)
+      fi
+    fi
+
+    # Auto-discover Maven POMs inside npm/pnpm packages.
+    # Must run AFTER pnpm install — POMs are generated from templates
+    # during install (maven-base/install.js sets version properties).
+    find "$repo" -name "pom.xml" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r pom; do
+      local pom_dir
+      pom_dir=$(dirname "$pom")
+      if [ -f "$pom_dir/package.json" ]; then
+        echo "::notice::Warming Maven deps for npm package: $pom"
+        mvn dependency:go-offline -f "$pom" --batch-mode -ntp -q 2>/dev/null || echo "::warning::go-offline failed for $pom"
       fi
     done
-    # Auto-discover Maven POMs inside npm/pnpm packages.
-    # Packages like jbpm-quarkus-devui run standalone mvn builds and need
-    # their Maven deps pre-downloaded. Without this, level jobs hit the
-    # blocked mirror and fail.
-    #
-    # For submodule repos: sparse-checkout only package dirs with pom.xml,
-    # minimizing clone time.
-    if [ ! -d "$repo" ] && [ -f .gitmodules ] && grep -q "$repo" .gitmodules 2>/dev/null; then
-      echo "::notice::Sparse-checkout submodule $repo for Maven POM discovery"
-      git clone --depth 1 --filter=blob:none --sparse "$(git config --file .gitmodules "submodule.$repo.url")" "/tmp/warm-$repo" 2>/dev/null || true
-      if [ -d "/tmp/warm-$repo" ]; then
-        local pom_dirs
-        pom_dirs=$(git -C "/tmp/warm-$repo" ls-tree -r --name-only HEAD | grep "pom.xml" | grep -v "node_modules" | while read -r p; do dirname "$p"; done | sort -u)
-        if [ -n "$pom_dirs" ]; then
-          git -C "/tmp/warm-$repo" sparse-checkout set $pom_dirs 2>/dev/null || true
-        fi
-        ln -sf "/tmp/warm-$repo" "$repo" 2>/dev/null || true
-      fi
-    fi
-    if [ -d "$repo" ]; then
-      find "$repo" -name "pom.xml" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r pom; do
-        local pom_dir
-        pom_dir=$(dirname "$pom")
-        if [ -f "$pom_dir/package.json" ]; then
-          echo "::notice::Warming Maven deps for npm package: $pom"
-          mvn dependency:go-offline -f "$pom" --batch-mode -ntp -q 2>/dev/null || echo "::warning::go-offline failed for $pom"
-        fi
-      done
-    fi
   done
 }

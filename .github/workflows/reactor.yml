@@ -519,6 +519,12 @@ jobs:
         with:
           path: ~/.overunity-bin-cache
           key: overunity-bin-cache-${{ runner.os }}-${{ hashFiles('overunity.yaml') }}
+      - name: Setup Node for provider warming
+        if: always() && needs.read-config.outputs.node-version != ''
+        continue-on-error: true
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.read-config.outputs.node-version || '20' }}
       - name: Warm provider dependencies
         if: always() && hashFiles('.gitmodules') != ''
         continue-on-error: true
