@@ -344,6 +344,13 @@ jobs:
         run: |
           source .overunity/scripts/providers/${{ steps.effective-provider.outputs.provider }}/provider.sh
           provider_configure_settings
+          # Always configure Maven settings — even non-Maven providers may have
+          # packages that run standalone Maven builds (e.g. pnpm Quarkus packages).
+          # The blocked mirror ensures air-gap for any Maven invocation.
+          if [ "${{ steps.effective-provider.outputs.provider }}" != "maven" ]; then
+            source .overunity/scripts/providers/maven/provider.sh
+            provider_configure_settings
+          fi
           if [ -n "$GH_PAT" ] && [ -f "$HOME/.m2/settings.xml" ]; then
             python3 .overunity/scripts/add-github-maven-auth.py "$HOME/.m2/settings.xml" "$GITHUB_ACTOR" "$GH_PAT"
           fi
