@@ -358,5 +358,16 @@ provider_warm_dependencies() {
         mvn dependency:go-offline -fae -f "$maven_base_pom" -Drevision=0.0.0-warm --batch-mode -ntp 2>/dev/null || true
       fi
     fi
+    # resolve-plugins on ALL pnpm Maven POMs — downloads plugins and their
+    # transitive deps. Uses resolve-plugins (not go-offline) because
+    # go-offline also tries to resolve project deps which don't exist at
+    # warm time. resolve-plugins only resolves PLUGIN deps.
+    find "$repo" -name "pom.xml" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r pom; do
+      local pom_dir
+      pom_dir=$(dirname "$pom")
+      if [ -f "$pom_dir/package.json" ]; then
+        mvn dependency:resolve-plugins -f "$pom" -Drevision=0.0.0-warm --batch-mode -ntp -q 2>/dev/null || true
+      fi
+    done
   done
 }
