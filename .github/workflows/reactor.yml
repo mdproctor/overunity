@@ -440,7 +440,7 @@ jobs:
             if [ -f "$repo/$BUILD_FILE" ]; then
               WARM_CMD=$(provider_warm_cache_repo "$repo" "$repo/$BUILD_FILE")
               if [ -n "$WARM_CMD" ]; then
-                ( eval "$WARM_CMD" 2>/dev/null || true; echo "  ✓ $repo" ) &
+                ( eval "$WARM_CMD" && echo "  ✓ $repo" || { echo "::error::Warm cache failed for $repo"; exit 1; } ) &
               fi
             fi
           done
@@ -470,7 +470,7 @@ jobs:
               [ -z "$pom" ] && continue
               [ -f "$pom" ] || continue
               echo "  → $pom"
-              mvn dependency:go-offline org.apache.maven.plugins:maven-clean-plugin::clean -f "$pom" --batch-mode -ntp -q 2>/dev/null || true
+              mvn dependency:go-offline org.apache.maven.plugins:maven-clean-plugin::clean -f "$pom" --batch-mode -ntp -q || echo "::warning::go-offline failed for $pom (downstream build may fail)"
             done
           fi
           ELAPSED=$(( $(date +%s) - START ))

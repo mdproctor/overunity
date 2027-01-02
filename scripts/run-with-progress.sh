@@ -595,6 +595,18 @@ elif [ "$DISPLAY_MODE" = "compile-only" ]; then
 elif [ "$DISPLAY_MODE" = "test-only" ]; then
   echo "[TIMING_BREAKDOWN] build_time=0 test_time=$PHASE_ELAPSED" >> "$LOGFILE"
 fi
+# Air-gap verification: scan log for HTTP downloads during build.
+# Any "Downloading from" in the log means Maven went to the network —
+# the warm cache was incomplete and the air-gap was violated.
+if [ "$DISPLAY_MODE" != "dry-run" ] && [ "${OVERUNITY_TEST_ONLY:-}" != "true" ]; then
+  DOWNLOAD_COUNT=$(grep -c "Downloading from" "$LOGFILE" 2>/dev/null || echo 0)
+  if [ "$DOWNLOAD_COUNT" -gt 0 ]; then
+    echo "::error::[$PHASE] Air-gap violated: $DOWNLOAD_COUNT downloads detected during build. Warm cache is incomplete."
+    grep "Downloading from" "$LOGFILE" 2>/dev/null | head -5
+    echo "::error::[$PHASE] Fix: add missing deps to warm cache (extra-warm-commands or dependency:go-offline)"
+    EXIT_CODE=1
+  fi
+fi
 echo "::notice::[$PHASE] completed in ${PHASE_ELAPSED}s (exit=$EXIT_CODE)"
 
 FINAL_SENT=1
