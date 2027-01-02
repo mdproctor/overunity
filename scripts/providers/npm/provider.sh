@@ -316,14 +316,30 @@ provider_warm_dependencies() {
     fi
 
     # Auto-discover Maven POMs inside npm/pnpm packages.
-    # Must run AFTER pnpm install — POMs are generated from templates
-    # during install (maven-base/install.js sets version properties).
+    # These packages run standalone mvn builds (deploy, Quarkus augmentation).
+    # Their Maven PLUGIN deps must be in the warm cache (blocked mirror in levels
+    # prevents downloading). Project deps come from L1 artifacts, not warm cache.
+    #
+    # Bootstrap chain: pom.xml.template → install.js generates pom.xml → install to ~/.m2
+    # install.js needs @kie-tools-scripts/build-env compiled first.
+    local maven_base_pom="$repo/packages/maven-base/pom.xml"
+    if [ -f "$repo/packages/maven-base/pom.xml.template" ] && [ ! -f "$maven_base_pom" ]; then
+      echo "::notice::Bootstrapping maven-base POM from template"
+      local build_env_dir="$repo/scripts/build-env"
+      if [ -d "$build_env_dir" ] && [ ! -d "$build_env_dir/dist" ]; then
+        (cd "$build_env_dir" && npx rimraf dist && npx tsc -p tsconfig.json 2>/dev/null) || true
+      fi
+      (cd "$repo/packages/maven-base" && cp pom.xml.template pom.xml && node install.js 2>/dev/null) || true
+      if [ -f "$maven_base_pom" ]; then
+        mvn install -f "$maven_base_pom" -Drevision=0.0.0-warm -N --batch-mode -ntp -q 2>/dev/null || true
+      fi
+    fi
     find "$repo" -name "pom.xml" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r pom; do
       local pom_dir
       pom_dir=$(dirname "$pom")
       if [ -f "$pom_dir/package.json" ]; then
-        echo "::notice::Warming Maven deps for npm package: $pom"
-        mvn dependency:go-offline -f "$pom" --batch-mode -ntp -q 2>/dev/null || echo "::warning::go-offline failed for $pom"
+        echo "::notice::Warming Maven plugins for npm package: $pom"
+        mvn dependency:resolve-plugins -f "$pom" -Drevision=0.0.0-warm --batch-mode -ntp -q 2>/dev/null || echo "::warning::resolve-plugins failed for $pom"
       fi
     done
   done
