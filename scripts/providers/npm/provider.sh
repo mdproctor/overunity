@@ -92,19 +92,39 @@ provider_collect_artifacts() {
       done
     fi
   done
+  # Also collect Maven JARs if Maven builds ran (pnpm Quarkus packages).
+  # These third-party deps need to reach the build cache so future runs
+  # don't re-download them.
+  if [ -f /tmp/overunity-artifact-snapshot.txt ] && [ -d "$HOME/.m2/repository" ]; then
+    local m2_new
+    m2_new=$(find "$HOME/.m2/repository" -type f -newer /tmp/overunity-artifact-snapshot.txt \( -name "*.jar" -o -name "*.pom" \) 2>/dev/null | wc -l)
+    if [ "$m2_new" -gt 0 ]; then
+      echo "::notice::Collecting $m2_new new Maven artifacts from pnpm builds"
+      find "$HOME/.m2/repository" -type f -newer /tmp/overunity-artifact-snapshot.txt \( -name "*.jar" -o -name "*.pom" \) 2>/dev/null | while IFS= read -r f; do
+        local rel="${f#$HOME/.m2/repository/}"
+        local dest="$staging_dir/.m2/$rel"
+        mkdir -p "$(dirname "$dest")"
+        cp "$f" "$dest"
+      done
+    fi
+  fi
 }
 
 provider_restore_artifacts() {
   local artifact_dir="$1"
   # Restore build output directories (dist/, build/, lib/, standalone/)
-  # into the workspace at their original relative paths.
-  find "$artifact_dir" \( -name "dist" -o -name "build" -o -name "lib" -o -name "standalone" \) -type d -not -path "*/node_modules/*" 2>/dev/null | while IFS= read -r out_dir; do
+  find "$artifact_dir" \( -name "dist" -o -name "build" -o -name "lib" -o -name "standalone" \) -type d -not -path "*/node_modules/*" -not -path "*/.m2/*" 2>/dev/null | while IFS= read -r out_dir; do
     local rel="${out_dir#$artifact_dir/}"
     if [ -d "$(dirname "$rel")" ]; then
       mkdir -p "$rel"
       cp -r "$out_dir"/* "$rel/" 2>/dev/null || true
     fi
   done
+  # Restore Maven JARs from pnpm builds into ~/.m2
+  if [ -d "$artifact_dir/.m2" ]; then
+    mkdir -p "$HOME/.m2/repository"
+    cp -r "$artifact_dir/.m2/"* "$HOME/.m2/repository/" 2>/dev/null || true
+  fi
 }
 
 provider_install_base() {
