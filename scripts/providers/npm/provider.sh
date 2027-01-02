@@ -364,17 +364,6 @@ provider_warm_dependencies() {
         [ -n "$quarkus_ver" ] && warm_props="$warm_props -Dversion.quarkus=$quarkus_ver"
         mvn install -f "$maven_base_pom" $warm_props -N --batch-mode -ntp 2>/dev/null || true
         mvn dependency:go-offline -fae -f "$maven_base_pom" $warm_props --batch-mode -ntp 2>/dev/null || true
-        # Pre-download Maven distribution for wrapper plugin (reads version from env config)
-        local mvn_version
-        mvn_version=$(node -e "try{console.log(require('$repo/packages/maven-base/env').env.mvnw.mavenVersion)}catch(e){}" 2>/dev/null)
-        if [ -n "$mvn_version" ]; then
-          local wrapper_dest="$HOME/.m2/wrapper/dists/apache-maven-$mvn_version-bin"
-          if [ ! -d "$wrapper_dest" ]; then
-            echo "::notice::Pre-downloading Maven $mvn_version distribution for wrapper"
-            mkdir -p "$wrapper_dest"
-            curl -sfL "https://archive.apache.org/dist/maven/maven-3/$mvn_version/binaries/apache-maven-$mvn_version-bin.zip" -o "$wrapper_dest/apache-maven-$mvn_version-bin.zip" 2>/dev/null || echo "::warning::Failed to download Maven $mvn_version distribution"
-          fi
-        fi
         # resolve-plugins on ALL pnpm Maven POMs
         find "$repo" -name "pom.xml" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r pom; do
           local pom_dir
