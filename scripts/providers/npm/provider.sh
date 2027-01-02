@@ -301,11 +301,13 @@ provider_warm_dependencies() {
     fi
     [ -d "$repo" ] || continue
 
-    # Install npm/pnpm dependencies (generates POMs from templates)
+    # Install npm/pnpm dependencies. --ignore-scripts creates symlinks
+    # without running hooks (fast). The bootstrap chain below handles
+    # POM generation separately.
     if [ -f "$repo/package.json" ]; then
       echo "::notice::Warming npm/pnpm for $repo"
       if [ -f "$repo/pnpm-lock.yaml" ] || [ -f "$repo/pnpm-workspace.yaml" ]; then
-        (cd "$repo" && corepack enable pnpm 2>/dev/null && pnpm install 2>/dev/null || true)
+        (cd "$repo" && corepack enable pnpm 2>/dev/null && pnpm install --ignore-scripts 2>/dev/null || true)
       elif [ -f "$repo/yarn.lock" ]; then
         (cd "$repo" && corepack enable && yarn install --immutable 2>/dev/null || yarn install 2>/dev/null || true)
       elif [ -f "$repo/package-lock.json" ]; then
