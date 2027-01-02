@@ -125,6 +125,7 @@ def configure(settings_path, mirror_url=None, mirror_id='overunity-mirror',
         content = add_artifact_store(content, proxy_url)
     if offline:
         content = add_offline_profile(content)
+        content = _insert_into_section(content, 'mirrors', BLOCKED_MIRROR)
     path.write_text(content)
 
 
