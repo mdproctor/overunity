@@ -416,7 +416,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Verify and complete dependencies
         id: download
-        if: steps.cache-restore.outputs.cache-hit != 'true' && steps.l0-restore.outputs.restored != 'true'
+        if: always()
         timeout-minutes: 20
         continue-on-error: true
         run: |
