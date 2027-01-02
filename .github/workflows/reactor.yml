@@ -522,13 +522,31 @@ jobs:
       - name: Warm provider dependencies
         if: always() && hashFiles('.gitmodules') != ''
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           PIPELINE="${{ needs.read-config.outputs.pipeline-path }}"
           [ -f "$PIPELINE" ] || exit 0
           REPOS=$(python3 -c "import yaml;_p=yaml.safe_load(open('$PIPELINE'));print(' '.join(sorted(set(r for _l in _p['levels'] for r in (_l.get('repos') or [n for _s in _l['stacks'] for n in (_s['repos'] if isinstance(_s,dict) else _s)])))))")
-          source .overunity/scripts/providers/${{ needs.read-config.outputs.build-provider }}/provider.sh
-          provider_warm_dependencies "$REPOS" "$PIPELINE"
+          # Warm deps for ALL unique providers in the pipeline, not just the primary.
+          # Each provider discovers what its repos need (Maven deps, npm packages, etc.)
+          unique_providers=$(python3 -c "
+          import yaml
+          p = yaml.safe_load(open('$PIPELINE'))
+          providers = set()
+          providers.add('${{ needs.read-config.outputs.build-provider }}')
+          for level in p.get('levels', []):
+              if level.get('provider'):
+                  providers.add(level['provider'])
+              for stack in level.get('extra-stacks', []):
+                  if isinstance(stack, dict) and stack.get('provider'):
+                      providers.add(stack['provider'])
+          print(' '.join(sorted(providers)))
+          ")
+          for provider in $unique_providers; do
+            echo "::notice::Warming deps for provider: $provider"
+            source ".overunity/scripts/providers/$provider/provider.sh"
+            provider_warm_dependencies "$REPOS" "$PIPELINE"
+          done
       # Playwright setup — runs always (even on cache hit) because browsers may not
       # be in an older cache. The npx call is fast when browsers already exist.
       - name: Warm Playwright browsers

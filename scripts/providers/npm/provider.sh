@@ -308,5 +308,19 @@ provider_warm_dependencies() {
         fi
       fi
     done
+    # Auto-discover Maven POMs inside npm/pnpm packages.
+    # Packages like jbpm-quarkus-devui run standalone mvn builds and need
+    # their Maven deps pre-downloaded. Without this, level jobs hit the
+    # blocked mirror and fail.
+    if [ -d "$repo" ]; then
+      find "$repo" -name "pom.xml" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/.git/*" 2>/dev/null | while IFS= read -r pom; do
+        local pom_dir
+        pom_dir=$(dirname "$pom")
+        if [ -f "$pom_dir/package.json" ]; then
+          echo "::notice::Warming Maven deps for npm package: $pom"
+          mvn dependency:go-offline -f "$pom" --batch-mode -ntp -q 2>/dev/null || echo "::warning::go-offline failed for $pom"
+        fi
+      done
+    fi
   done
 }

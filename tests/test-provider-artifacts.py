@@ -501,6 +501,38 @@ def _():
 
 # ── Fail-fast checks ──────────────────────────────────────────────
 
+@test('npm: provider_warm_dependencies discovers Maven POMs')
+def _():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo = os.path.join(tmpdir, 'my-repo')
+        # Create a pnpm package with a Maven POM (like jbpm-quarkus-devui)
+        pkg = os.path.join(repo, 'packages', 'quarkus-app')
+        os.makedirs(pkg)
+        with open(os.path.join(pkg, 'pom.xml'), 'w') as f:
+            f.write('<project><modelVersion>4.0.0</modelVersion></project>')
+        with open(os.path.join(pkg, 'package.json'), 'w') as f:
+            f.write('{"name": "quarkus-app"}')
+        # Create a node_modules pom.xml (should be ignored)
+        nm = os.path.join(repo, 'node_modules', 'dep')
+        os.makedirs(nm)
+        with open(os.path.join(nm, 'pom.xml'), 'w') as f:
+            f.write('<project>ignore</project>')
+
+        result = run_provider_fn('npm', f'provider_warm_dependencies "{repo}" ""', cwd=tmpdir)
+        assert 'quarkus-app' in result or 'pom.xml' in result.lower() or 'go-offline' in result.lower() or 'maven' in result.lower(), \
+            f'warm_dependencies should discover Maven POM in quarkus-app, got: {result}'
+
+
+@test('reactor.yml warms all pipeline providers not just primary')
+def _():
+    with open(os.path.join(REPO_ROOT, '.github', 'workflows', 'reactor.yml')) as f:
+        content = f.read()
+    # Should iterate providers from pipeline, not just build-provider
+    assert 'unique_providers' in content or 'all_providers' in content or 'provider_list' in content or \
+        content.count('provider_warm_dependencies') > 1, \
+        'reactor.yml should warm dependencies for all pipeline providers, not just primary'
+
+
 @test('build-level.sh has pre-flight dep check before build')
 def _():
     with open(os.path.join(REPO_ROOT, 'scripts', 'build-level.sh')) as f:
